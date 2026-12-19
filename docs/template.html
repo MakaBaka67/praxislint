@@ -1,0 +1,118 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PraxisLint · Каталог практик</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f7;color:#192d3c;font:15px/1.5 system-ui,sans-serif}main{max-width:1530px;margin:auto;padding:2.5vw}header{padding:32px;background:#102e41;color:#f8fafc;border-radius:18px;display:flex;gap:20px;align-items:center;justify-content:space-between}h1{margin:12px 0;font-size:clamp(28px,3.1vw,46px);line-height:1.1;letter-spacing:-.04em}header p{max-width:74ch;color:#d6e3ec;margin:0}header span{font-weight:bold;letter-spacing:.08em;color:#8ef1c4}header b{font-size:56px;line-height:1.2;display:block;color:#93efc9}section,details{background:white;border:1px solid #d8e1e7;border-radius:12px;margin:14px 0;padding:16px}summary{cursor:pointer;font-weight:650}select,input,button,textarea{font:inherit;max-width:100%;border:1px solid #c4cfd7;border-radius:8px;background:white;color:inherit;padding:8px 11px}button,select{cursor:pointer}button:hover,summary:hover,a{color:#025d67}button:hover{background:#e2faf1}nav{display:flex;flex-wrap:wrap;gap:9px;align-items:center}#profiles{background:#e2faf1;border-color:#99d2be;font-weight:650}#q{flex:1;min-width:160px}#download{margin-left:auto;background:#154f51;color:white}small{font-size:13px;color:#536779;display:block;margin:6px 0}#facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(305px,100%),1fr));gap:10px;margin:16px 0}label{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #e7eef4;gap:4px;padding:6px;font-size:14px}label select{min-width:66px}label code{display:block;color:#007762}#counts{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}#counts button{font-size:14px;padding:6px 12px}button[aria-pressed=true]{outline:2px solid #10394b;outline-offset:1px}table{border-collapse:collapse;table-layout:fixed;background:white;width:100%}td,th{text-align:left;vertical-align:top;border-bottom:1px solid #dce5ec;padding:15px;overflow-wrap:anywhere}th{position:sticky;top:0;background:#1b4155;color:white;z-index:1;font-weight:550}th:first-child{width:15%}th:nth-child(2){width:26%}th:nth-child(3){width:21%}th:last-child{width:15%}td:nth-child(3){font-size:13px}td select,textarea{display:block;font-size:13px;width:100%}textarea{resize:vertical;margin-top:7px}em{display:inline-block;font-style:normal;border-radius:6px;padding:2px 7px;font-size:12px;font-weight:bold}.must{background:#ffe3da;color:#872f1e}.should{background:#e2eefc;color:#204c84}.may{background:#dcf7ec;color:#105f47}.unknown{background:#fff0bb;color:#725300}.na{background:#ebeff3;color:#576675}tr:hover{background:#f7fbfd}td div{margin-bottom:6px}td code{font-size:14px;font-weight:bold}#notice{margin-top:10px}#sticky{padding:12px 0}#help{max-width:94ch}#empty{padding:20px}#save{font-size:14px}
+@media(max-width:920px){header{display:block;padding:20px}header aside{display:none}thead{display:none}table,tbody,tr,td{display:block;width:100%}tr{border-bottom:8px solid #e7eef4;padding:10px 0}td{border:none;padding:6px 14px}td:first-child small{display:inline;margin-left:10px}td:nth-child(4):before{content:'Проверка · ';font-weight:bold}#download{margin:0}}
+@media print{header,th{color:black;background:white}header p{color:black}nav,details,#counts,#notice,#save{display:none}th{position:static}tr{break-inside:avoid}body{font-size:10pt}}
+</style>
+<main><header><div><span>PRAXISLINT　 /　 0.1　 /　 ПРОЕКТ ДЛЯ ОБСУЖДЕНИЯ</span><h1>Каталог инженерных практик</h1><p>Сравните требования для разных компонентов. Проверьте условия и отметьте предложения по каждой строке. Текущий выбор определяет план проверки, а не результат аудита.</p></div><aside><b id="total"></b>правил в каталоге</aside></header>
+<section><nav><select id="profiles" aria-label="Сценарий"></select><span id="scope"></span><button id="download">Выгрузить решения ↓</button></nav>
+<small id="save">Решения относятся к ID правил во всех примерах. До выгрузки они хранятся только в этой вкладке. Экспортируйте JSON перед закрытием.</small>
+<details><summary>Факты компонента и основания для выбора</summary><p>В примерах неотмеченные факты считаются исключёнными. Режим «Нет данных» оставляет их неизвестными. Измените любой факт для сравнения. Наведите указатель на признак, чтобы увидеть источник подтверждения.</p><div id="facts"></div></details>
+<details><summary>Как читать условия и результаты</summary><div id="help"><p><b>MUST</b> — необходимый результат по предложенной политике. <b>SHOULD</b> — рекомендуемая практика с возможностью обоснованного отступления. <b>MAY</b> — вариант. <b>Н/П</b> — условия исключены. <b>?</b> — нужны факты. Уровень не задаёт приоритет дефекта и не блокирует слияние автоматически.</p><p>Сначала проверьте MUST, затем SHOULD и MAY. Знак + означает совместное условие, запятая разделяет альтернативы. Указан подтверждённый минимум и возможное повышение. Там, где указан конкретный повод, например миграция или исправление дефекта, проверяйте только затронутую операцию.</p><p>Нормативные формулировки и уровни предложены авторами PraxisLint. Источники поясняют принципы. Проверки нужно адаптировать к проекту. «Нет данных» не означает нарушение.</p></div></details>
+<nav id="sticky"><input type="search" id="q" placeholder="ID, текст, источник, признак…" aria-label="Поиск"><select id="area" aria-label="Раздел"></select><select id="review" aria-label="Итог обсуждения"></select><button id="reset">Сбросить фильтры</button></nav>
+<div id="counts"></div><small id="notice" aria-live="polite"></small></section>
+<table><thead><tr><th>ID и область</th><th>Требование</th><th>Когда применять</th><th>Как проверить</th><th>Обсуждение</th></tr></thead><tbody id="rows"></tbody></table><div id="empty" hidden>Нет совпадений. Измените фильтры.</div>
+</main>
+<script>
+'use strict';
+const [facts,sources,rules,examples]=/*CATALOG*/;
+const $=id=>document.getElementById(id);
+const levels=['must','should','may'],labels={all:'Все',must:'MUST',should:'SHOULD',may:'MAY',unknown:'?',na:'Н/П'};
+const options=['Без решения','Принять','Изменить','Исключить','Обсудить'];
+const notes={}, controls={};
+let state={}, filter='all', mode='all', name='Весь каталог';
+function node(tag,txt,cls){
+ const n=document.createElement(tag);if(txt!=null)n.textContent=txt;if(cls)n.className=cls;return n
+}
+function add(s,val,txt){s.add(new Option(txt,val))}
+function evaluate(r,p){
+ let ceiling=null, unknown=new Set();
+ for(const l of levels){
+  if(r[l]==='-')continue;
+  const pending=new Set();
+  for(const term of r[l].split(',')){
+   const keys=term==='*'?[]:term.split('+');
+   if(keys.some(k=>p[k]===false))continue;
+   const missing=keys.filter(k=>p[k]==null);
+   if(!missing.length)return {level:l,ceiling:ceiling||l,unknown:[...unknown].sort()};
+   missing.forEach(k=>pending.add(k))
+  }
+  if(pending.size){ceiling=ceiling||l;pending.forEach(k=>unknown.add(k))}
+ }
+ return {level:ceiling?'unknown':'na',ceiling:ceiling||'na',unknown:[...unknown].sort()}
+}
+function choose(n){
+ name=n;mode=n==='Весь каталог'?'all':'profile';filter='all';
+ for(const k in facts){
+  state[k]=examples[n]?examples[n].includes(k):null;
+  controls[k].value=String(state[k])
+ }
+ draw()
+}
+function condition(pattern){
+ if(pattern==='*')return 'всегда';
+ return pattern.split(',').map(t=>t.split('+').map(k=>facts[k][0]).join(' + ')).join(' ИЛИ ')
+}
+function updateCount(){
+ $('save').textContent='Отмечено '+Object.keys(notes).length+' из '+rules.length+'. Решения общие для всех примеров. Выгрузите JSON перед закрытием вкладки, иначе пометки пропадут.'
+}
+function draw(){
+ const body=$('rows');body.replaceChildren();const counts={all:0,must:0,should:0,may:0,unknown:0,na:0};
+ let visible=0;
+ for(const r of rules){
+  const refs=r.sources.split(',').map(k=>sources[k]);
+  const conditions=levels.filter(l=>r[l]!=='-');
+  const key=[...Object.values(r),...refs.flat(),...conditions.map(l=>condition(r[l]))].join(' ').toLowerCase();
+  const note=notes[r.id]||{choice:options[0],text:''};
+  if(($('area').value&&$('area').value!==r.area)||($('review').value&&$('review').value!==note.choice)||!key.includes($('q').value.trim().toLowerCase()))continue;
+  const status=evaluate(r,state),l=mode==='all'?conditions[0]:status.level;
+  counts.all++;counts[l]++;if(filter!=='all'&&l!==filter)continue;
+  visible++;
+  const row=body.insertRow(),id=row.insertCell(),goal=row.insertCell(),when=row.insertCell(),test=row.insertCell(),review=row.insertCell();
+  id.append(node('code',r.id),node('small',r.area));
+  if(mode!=='all'){
+   id.append(node('em',labels[l],l));
+   if(status.ceiling!==l)id.append(node('small','Возможно '+labels[status.ceiling]+' · '+status.unknown.join(', ')))
+  }
+  goal.append(node('b',r.requirement));test.append(document.createTextNode(r.check));
+  for(const lv of conditions){const d=node('div');d.append(node('em',labels[lv],lv),document.createTextNode(' '+condition(r[lv])));d.title=r[lv];when.append(d)}
+  for(const [title,url] of refs){
+   const f=node('small');
+   if(url==='-')f.textContent=title;
+   else if(url.startsWith('https://')){const a=node('a',title+' ↗');a.target='_blank';a.rel='noopener noreferrer';a.href=url;f.append(a)}
+   test.append(f)
+  }
+  const s=node('select'),t=node('textarea');s.setAttribute('aria-label','Решение '+r.id);t.setAttribute('aria-label','Комментарий '+r.id);
+  options.forEach(v=>add(s,v,v));s.value=note.choice;t.placeholder='Комментарий';t.value=note.text;
+  function save(){if(s.value===options[0]&&!t.value)delete notes[r.id];else notes[r.id]={choice:s.value,text:t.value};updateCount()}
+  s.onchange=()=>{save();if($('review').value)draw()};t.oninput=save;review.append(s,t)
+ }
+ $('counts').replaceChildren();
+ for(const l in counts){
+  if(mode==='all'&&['unknown','na'].includes(l))continue;
+  const b=node('button',labels[l]+' · '+counts[l],l);b.setAttribute('aria-pressed',l===filter);b.onclick=()=>{filter=l;draw()};$('counts').append(b)
+ }
+ $('scope').textContent=mode==='all'?'Группировка по наивысшему возможному уровню':'Группировка по подтверждённому уровню';
+ $('notice').textContent='Видно '+visible+' из '+rules.length+'  ·  '+name;
+ $('empty').hidden=visible!==0;updateCount()
+}
+$('total').textContent=rules.length;
+for(const n of [name,'Нет данных',...Object.keys(examples)])add($('profiles'),n,n);
+add($('profiles'),'custom','Свой пример');$('profiles').lastChild.disabled=true;
+for(const [k,[desc,hint]] of Object.entries(facts)){
+ const el=node('label'),s=node('select'),d=node('span',desc);el.title=hint;
+ d.append(node('code',k));el.append(d,s);$('facts').append(el);
+ add(s,'true','Да');add(s,'false','Нет');add(s,'null','?');controls[k]=s;
+ s.onchange=()=>{state[k]=JSON.parse(s.value);mode='profile';name='Свой пример';$('profiles').value='custom';filter='all';draw()}
+}
+add($('area'),'','Все разделы');for(const a of new Set(rules.map(r=>r.area)))add($('area'),a,a);
+add($('review'),'','Все решения');options.forEach(v=>add($('review'),v,v));
+$('profiles').onchange=e=>choose(e.target.value);$('q').oninput=draw;$('area').onchange=$('review').onchange=draw;
+$('reset').onclick=()=>{filter='all';$('area').value=$('q').value=$('review').value='';draw()};
+$('download').onclick=()=>{
+ const obj={version:'0.1-draft',scenario:name,facts:state,decisions:notes};
+ const a=node('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));a.download='praxislint-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+};
+choose(name);
+</script></html>

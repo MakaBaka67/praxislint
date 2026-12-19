@@ -1,0 +1,11 @@
+{
+  "Локальный скрипт": [],
+  "Очистка данных": ["cli","job","critical","state","effect","destructive","unique","auth","prod"],
+  "Библиотека": ["team","lib","api","shared","ci","deps","agents"],
+  "Веб-интерфейс": ["team","ui","shared","remote","input","deploy","ci","deps","prod","boundary","agents"],
+  "API · CI / werf": ["team","shared","api","http","edge","service","remote","boundary","multi","deploy","ci","deps","prod","auth","input","agents"],
+  "API · GitOps": ["team","shared","api","http","edge","service","remote","boundary","multi","deploy","ci","deps","prod","auth","input","agents","pull"],
+  "Очередь · воркер": ["team","queue","job","remote","retry","effect","load","prod","critical","multi","deploy","state","concurrent"],
+  "Инфраструктура": ["team","agents","deploy","iac","k8s","state","ci","destructive","prod","critical","effect"],
+  "RAG · SaaS": ["team","agents","shared","boundary","multi","decision","service","api","http","edge","auth","tenant","private","input","file","remote","retry","effect","critical","prod","deploy","ci","deps","k8s","state","unique","concurrent","queue","cache","load","stream","ai","rag","tools","gpu"]
+}
