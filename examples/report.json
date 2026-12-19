@@ -1,0 +1,87 @@
+{
+  "revision": "demo-new",
+  "base": "demo-old",
+  "window": "demo-old..demo-new",
+  "mode": "diff",
+  "facts": [
+    {
+      "key": "state",
+      "value": true,
+      "source": "design.md#ledger"
+    }
+  ],
+  "adopted": [
+    "DAT-001",
+    "DAT-003"
+  ],
+  "operations": [
+    {
+      "component": "ledger",
+      "operation": "charge",
+      "paths": [
+        "web",
+        "worker",
+        "import"
+      ],
+      "events": [
+        "data.changed",
+        "code.changed"
+      ],
+      "complete": true,
+      "eventSource": "change.diff",
+      "facts": [
+        {
+          "key": "concurrent",
+          "value": true,
+          "source": "worker.md#delivery"
+        },
+        {
+          "key": "effect",
+          "value": true,
+          "source": "contract.md#charge"
+        },
+        {
+          "key": "localrace",
+          "value": false,
+          "source": "design.md#database-only"
+        }
+      ],
+      "observations": [
+        {
+          "id": "DAT-001",
+          "path": "web",
+          "status": "PASS",
+          "source": "test-results#web-sequential-parallel-lost-response-and-key-reuse"
+        },
+        {
+          "id": "DAT-001",
+          "path": "worker",
+          "status": "FAIL",
+          "source": "test-results#parallel",
+          "cause": "нет уникального ограничения",
+          "consequence": "двойная запись",
+          "fix": "защитить ключ операции в хранилище",
+          "priority": "P1",
+          "acceptance": "повтор намерения после потери ответа оставляет одну запись"
+        },
+        {
+          "id": "DAT-003",
+          "path": "worker",
+          "status": "FAIL",
+          "source": "test-results#parallel",
+          "cause": "нет уникального ограничения",
+          "consequence": "двойная запись",
+          "fix": "защитить ключ операции в хранилище",
+          "priority": "P1",
+          "acceptance": "две конкурентные попытки оставляют одну запись"
+        },
+        {
+          "id": "DAT-001",
+          "path": "import",
+          "status": "UNKNOWN",
+          "source": "запросить протокол импорта"
+        }
+      ]
+    }
+  ]
+}

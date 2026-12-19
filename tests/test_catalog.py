@@ -18,7 +18,7 @@ class Catalog(unittest.TestCase):
         return {r['id']: r['level'] for r in select(profile) if r['level'] != 'na'}
 
     def test_script(self):
-        result = self.active(self.profile('Локальный скрипт'))
+        result = {r['id'] for r in select(self.profile('Локальный скрипт'), kind='product') if r['level']=='must'}
         self.assertEqual(set(result), {'TST-001', 'SEC-001', 'DEV-001'})
 
     def test_short_dangerous_tool(self):

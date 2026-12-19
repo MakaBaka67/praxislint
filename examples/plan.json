@@ -1,0 +1,21 @@
+{
+  "revision": "demo-new",
+  "base": "demo-old",
+  "window": "demo-old..demo-new",
+  "mode": "diff",
+  "facts": [{"key":"state","value":true,"source":"design.md#ledger"}],
+  "adopted": ["DAT-001","DAT-003"],
+  "operations": [{
+    "component": "ledger",
+    "operation": "charge",
+    "paths": ["web","worker","import"],
+    "events": ["data.changed","code.changed"],
+    "complete": true,
+    "eventSource": "change.diff",
+    "facts": [
+      {"key":"concurrent","value":true,"source":"worker.md#delivery"},
+      {"key":"effect","value":true,"source":"contract.md#charge"},
+      {"key":"localrace","value":false,"source":"design.md#database-only"}
+    ]
+  }]
+}

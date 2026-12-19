@@ -1,0 +1,125 @@
+// Run with node tests/browser.cjs after building catalog.html. No browser required.
+const {readFileSync} = require('node:fs');
+const {execFileSync} = require('node:child_process');
+const {join} = require('node:path');
+const {Script} = require('node:vm');
+const assert = require('node:assert/strict');
+
+const cwd = join(__dirname, '..');
+const html = readFileSync(join(cwd, 'catalog.html'), 'utf8');
+const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+
+// Minimal controls for driving the actual change handlers. Layout needs a real browser.
+class Element {
+  value = '';
+  rows = [];
+  options = [];
+  add(option) {
+    this.options.push(option);
+    if (this.options.length === 1) this.value = option.value;
+  }
+  get selectedOptions() { return this.options.filter(o => o.value === this.value); }
+  replaceChildren() { this.rows = []; }
+  insertRow() { const row = new Element(); this.rows.push(row); return row; }
+  insertCell() { return new Element(); }
+  append() {}
+  setAttribute() {}
+}
+const elements = Object.fromEntries([...html.matchAll(/ id="([^"]+)"/g)].map(m => [m[1], new Element()]));
+const document = {getElementById: id => elements[id], createElement: () => new Element()};
+let confirmed = false, prompts = 0;
+const api = new Script(script + `
+  ({snapshot, evaluate, inScope, matches, rules, events, kinds,
+    profiles:[{}, {boundary:true}, ...Object.keys(examples).map(n=>profile(n))]})
+`).runInNewContext({
+  document,
+  Option: class { constructor(text,value) { this.text = text; this.value = value; } },
+  confirm() { prompts++; return confirmed; }
+});
+const {profiles, rules, events, kinds} = api;
+const ids = rows => Array.from(rows, r => r.id);
+const plain = value => JSON.parse(JSON.stringify(value));
+assert.deepEqual(ids(rules.filter(r => api.matches(r,'fact:http'))), ['TST-004','API-003','API-004','API-009']);
+const expected = JSON.parse(execFileSync('python3', ['-c', `
+import json, sys
+from praxislint import evaluate, select, mapping, KINDS
+profiles, rules = json.load(sys.stdin)
+print(json.dumps({
+    'results': [[evaluate(r, p) for r in rules] for p in profiles],
+    'scopes': {event: {kind: [r['id'] for r in select({}, kind=kind or None,
+                    events=[event] if event else None)] for kind in ('', *KINDS)}
+               for event in ('', *mapping('events.tsv'))}
+}))
+`], {cwd, input: JSON.stringify([profiles, rules]), maxBuffer: 16 * 1024 * 1024}));
+assert.deepEqual(plain(profiles.map(p => rules.map(r => api.evaluate(r,p)))), expected.results);
+assert.deepEqual(['', ...Object.keys(events)], Object.keys(expected.scopes));
+for (const [event, scopes] of Object.entries(expected.scopes)) {
+  for (const kind of ['', ...Object.keys(kinds), 'auto']) {
+    for (const scenario of ['Весь каталог', 'Локальный агент']) {
+      const active = kind !== 'auto' ? kind : (!event && scenario === 'Локальный агент' ? 'product' : '');
+      const actual = ids(rules.filter(r => api.inScope(r,kind,event,scenario)));
+      assert.deepEqual(actual, scopes[active], JSON.stringify({event,kind,scenario}));
+    }
+  }
+}
+
+function change(id, value) {
+  const target = elements[id];
+  assert.ok(target.options.some(o => o.value === value), value);
+  target.value = value;
+  target.onchange({target});
+}
+for (const [scenario,event,id] of [['Локальный агент','agent.init','AGT-002'], ['API · GitOps','api.breaking','API-002']]) {
+  const steps = [['profiles',scenario],['event',event]];
+  for (const order of [steps, steps.slice().reverse()]) {
+    change('profiles','Весь каталог');
+    elements.reset.onclick();
+    for (const step of order) change(...step);
+    assert.equal(elements.kind.value,'auto');
+    const shown = ids(elements.rows.rows).map(s => s.slice(5));
+    assert.ok(shown.includes(id));
+    assert.deepEqual(shown,expected.scopes[event]['']);
+  }
+}
+
+const snapshot = () => plain(api.snapshot());
+const upload = text => elements.import.onchange({target:{files:[{text:async () => text}]}});
+async function testImports() {
+  const original = snapshot();
+  const annotation = {choice:'Без решения',text:'{"x": 1, "x": 2} \\ } "ключ": {}'};
+  const annotated = {...original,scenario:'custom',custom:original.facts,decisions:{'ARC-001':annotation}};
+  await upload(JSON.stringify(annotated));
+  assert.deepEqual(snapshot(),annotated);
+  const raw = JSON.stringify(original);
+  const note = JSON.stringify(annotation);
+  const first = Object.keys(original.history)[0];
+  const emptyNote = text => JSON.stringify({...original,decisions:{'ARC-001':{choice:'Без решения',text}}});
+  confirmed = true;
+  for (const bad of [
+    '{',
+    raw.replace('"digest":','"digest":null,"digest":'),
+    raw.replace('"critical":','"crit\\u0069cal":false,"critical":'),
+    raw.replace('"decisions":{}','"decisions":{"ARC-001":'+note+',"ARC-001":'+note+'}'),
+    raw.replace('"decisions":{}','"decisions":{"ARC-001":{"choice":"Принять","text":"x","te\\u0078t":"y"}}'),
+    JSON.stringify({...original,history:undefined}),
+    JSON.stringify({...original,history:{...original.history,[first]:['UNKNOWN']}}),
+    JSON.stringify({...original,history:{...original.history,extra:[]}}),
+    emptyNote(''), emptyNote('  '),
+  ]) {
+    await upload(bad);
+    assert.equal(elements.message.className,'error');
+    assert.equal(prompts,0);
+    assert.deepEqual(snapshot(),annotated);
+  }
+  confirmed = false;
+  await upload(raw);
+  assert.equal(prompts,1);
+  assert.deepEqual(snapshot(),annotated);
+  confirmed = true;
+  await upload(JSON.stringify({...original,history:Object.fromEntries(Object.entries(original.history).reverse())}));
+  assert.equal(prompts,2);
+  assert.deepEqual(snapshot(),original);
+}
+testImports().then(() => console.log('OK: browser selector, auto order and imports —',
+  profiles.length, 'profiles,', rules.length, 'rules,', Object.keys(events).length, 'events'))
+  .catch(err => { console.error(err); process.exitCode = 1; });

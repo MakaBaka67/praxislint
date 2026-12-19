@@ -1,44 +1,150 @@
-"""Create self-contained Codex skills from the canonical TSV files."""
-from pathlib import Path
-from zipfile import ZIP_DEFLATED, ZipFile
+"""Собрать два автономных навыка из проверенного каталога."""
+from collections import defaultdict
+from pathlib import Path, PurePosixPath
+import re
+from tempfile import NamedTemporaryFile
+from zipfile import ZipFile, ZipInfo
 
-from praxislint import ROOT, CAT, LEVELS, load
+from praxislint import ROOT, CAT, LEVELS, VERSION, digest, expand_events, load
+
+
+INIT = 'praxislint-init'
+REVIEW = 'praxislint-review'
+POLICY = 'agents/openai.yaml'
+COMMON = ('profile.md', 'routing.md', 'report.md')
+TABLES = ('ids.tsv', 'facts.tsv', 'events.tsv', 'mapping.tsv')
+
+
+def references(sources, rules, heading):
+    areas = defaultdict(list)
+    facts, events = defaultdict(list), defaultdict(list)
+    for row in rules:
+        key = row['id']
+        areas[key.split('-')[0]].append(row)
+        for fact in sorted(set(re.findall('[a-z0-9]+|[*]', ' '.join(row[k] for k in LEVELS)))):
+            facts[fact].append(key)
+        for event in row['events'].split(','):
+            events[event].append(key)
+
+    index = [f'# PraxisLint {VERSION} · {len(rules)} ID · {digest()}',
+             '[Уровни](policy.md) · [Условия](profile.md) · [Замены ID](mapping.tsv)',
+             'Ищи по фактам и событиям во всех разделах. Учитывай также * (всегда) '
+             'и - (без ограничения события). Для неизвестных проверь возможные варианты. '
+             'Совпадение ключа даёт кандидата. Полное условие смотри по префиксу ID.',
+             '## Разделы']
+    for area, rows in areas.items():
+        index.append(f"- [{area} · {rows[0]['area']}]({area}.md)")
+    for event in list(events):
+        if event == '-':
+            continue
+        for implied in expand_events([event]) - {event}:
+            events[event].extend(k for k in events[implied] if k not in events[event])
+    for title, lookup in [('Факты', facts), ('События', events)]:
+        index.append('## ' + title)
+        index.extend(f"- `{key}` " + " ".join(lookup[key]) for key in sorted(lookup))
+    yield 'index.md', ('\n'.join(index) + '\n').encode()
+
+    for area, rows in areas.items():
+        text = ['# ' + rows[0]['area']]
+        for row in rows:
+            text.append(heading.format(row['id']))
+            levels = [f"{k.upper()} `{row[k]}`" for k in LEVELS if row[k] != '-']
+            text.append(' · '.join([row['kind'], f"События `{row['events']}`", *levels]))
+            text.extend([row['requirement'], row['check']])
+            links = []
+            for key in row['sources'].split(','):
+                title, url = sources[key]
+                links.append(title if url == '-' else f'[{title}]({url})')
+            text.append(' · '.join(links))
+        yield area + '.md', ('\n\n'.join(text) + '\n').encode()
 
 
 def files():
     _, sources, rules, _ = load()
-    for skill in ('praxislint-review', 'praxislint-init'):
+    for skill in (INIT, REVIEW):
         base = ROOT / 'skills' / skill
-        for path in sorted(base.rglob('*')):
-            if path.is_file() and path.name in {'SKILL.md', 'openai.yaml'}:
-                yield path.relative_to(base.parent).as_posix(), path.read_bytes()
+        yield skill + '/SKILL.md', (base / 'SKILL.md').read_bytes()
+        if skill == INIT:
+            yield skill + '/' + POLICY, (base / POLICY).read_bytes()
+        yield skill + '/LICENSE', (ROOT / 'LICENSE').read_bytes()
         ref = skill + '/references/'
-        yield ref + 'facts.tsv', (CAT / 'facts.tsv').read_bytes()
-        yield ref + 'profile.md', (ROOT / 'docs/profile.md').read_bytes()
-        if skill.endswith('-init'):
-            continue
-        for name in ('report.md', 'routing.md'):
+        yield ref + 'policy.md', (ROOT / 'skills/policy.md').read_bytes()
+        for name in TABLES:
+            yield ref + name, (CAT / name).read_bytes()
+        for name in COMMON:
             yield ref + name, (ROOT / 'docs' / name).read_bytes()
-        index = ['# Каталог · 0.1', 'Порядок условий — MUST, SHOULD, MAY. См. profile.md.']
-        for area in dict.fromkeys(r['area'] for r in rules):
-            subset = [r for r in rules if r['area'] == area]
-            short = subset[0]['id'].split('-')[0]
-            index.append(f'- [{short} · {area}]({short}.md)')
-            text = ['# ' + area]
-            for row in subset:
-                text.append('## ' + row['id'])
-                text.append(' · '.join(k.upper() + ' ' + row[k] for k in LEVELS if row[k] != '-'))
-                text.extend([row['requirement'], row['check']])
-                for key in row['sources'].split(','):
-                    title, url = sources[key]
-                    text.append(title if url == '-' else f'[{title}]({url})')
-            yield ref + short + '.md', ('\n\n'.join(text)+'\n').encode()
-        yield ref + 'index.md', ('\n'.join(index)+'\n').encode()
+        heading = '**{}**' if skill == INIT else '## {}'
+        for name, data in references(sources, rules, heading):
+            yield ref + name, data
+
+
+def validate(items):
+    """Проверка распакованного состава и ссылок в пределах каждого навыка."""
+    _, _, rules, _ = load()
+    areas = {row['id'].split('-')[0] + '.md' for row in rules}
+    required = {'references/' + n for n in (*TABLES, *COMMON, 'policy.md', 'index.md', *areas)}
+    expected = {skill + '/' + n for skill in (INIT, REVIEW)
+                for n in required | {'SKILL.md', 'LICENSE'}}
+    expected.add(INIT + '/' + POLICY)
+    if expected != items.keys():
+        raise ValueError(f'Состав архива: {sorted(expected ^ items.keys())}')
+    for skill in (INIT, REVIEW):
+        entry = items[skill + '/SKILL.md'].decode()
+        if not re.match(rf'---\nname: {skill}\ndescription: \S[^\n]*\n---\n\s*\S', entry):
+            raise ValueError(skill + '/SKILL.md')
+        for link in ('policy.md', 'profile.md', 'facts.tsv', 'events.tsv', 'routing.md', 'index.md'):
+            if f'](references/{link})' not in entry:
+                raise ValueError(f'{skill}/SKILL.md → {link}')
+        index = items[skill + '/references/index.md'].decode()
+        if digest() not in index or any(f']({area})' not in index for area in areas):
+            raise ValueError(f'{skill}/references/index.md')
+    if items[INIT + '/' + POLICY].decode().splitlines() != [
+            'policy:', '  allow_implicit_invocation: false']:
+        raise ValueError(POLICY)
+    for name, data in items.items():
+        if not data.strip():
+            raise ValueError(name)
+        if name.endswith('.md'):
+            for link in re.findall(r'\]\(([^)]*)\)', data.decode()):
+                if link.startswith('https://'):
+                    continue
+                target = str(PurePosixPath(name).parent / link)
+                if target not in items or not target.startswith(name.split('/')[0] + '/'):
+                    raise ValueError(f'{name} → {link}')
+
+
+def verify(path, expected):
+    with ZipFile(path) as archive:
+        if archive.namelist() != sorted(expected) or archive.testzip() is not None:
+            raise ValueError('Повреждён архив')
+        actual = {name: archive.read(name) for name in archive.namelist()}
+        if actual != expected:
+            raise ValueError('Содержимое архива изменилось')
+        validate(actual)
+
+
+def build(output=Path('praxislint-skills.zip')):
+    output = Path(output)
+    manifest = {}
+    for name, data in files():
+        if name in manifest:
+            raise ValueError(name)
+        manifest[name] = data
+    validate(manifest)
+    with NamedTemporaryFile(dir=output.parent, delete=False) as tmp:
+        staged = Path(tmp.name)
+    try:
+        with ZipFile(staged, 'w') as archive:
+            for name, data in sorted(manifest.items()):
+                info = ZipInfo(name)
+                info.create_system = 3
+                info.external_attr = 0o100644 << 16
+                archive.writestr(info, data)
+        verify(staged, manifest)
+        staged.replace(output)
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 if __name__ == '__main__':
-    with ZipFile('praxislint-skills.zip', 'w', ZIP_DEFLATED) as z:
-        for path, data in files():
-            z.writestr(path, data)
-        for name in ('praxislint-init', 'praxislint-review'):
-            z.write(ROOT / 'LICENSE', name + '/LICENSE')
+    build()

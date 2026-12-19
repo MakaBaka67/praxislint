@@ -1,27 +1,175 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PraxisLint · Каталог практик</title>
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PraxisLint · Каталог инженерных практик</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f3f5f7;color:#192d3c;font:15px/1.5 system-ui,sans-serif}main{max-width:1530px;margin:auto;padding:2.5vw}header{padding:32px;background:#102e41;color:#f8fafc;border-radius:18px;display:flex;gap:20px;align-items:center;justify-content:space-between}h1{margin:12px 0;font-size:clamp(28px,3.1vw,46px);line-height:1.1;letter-spacing:-.04em}header p{max-width:74ch;color:#d6e3ec;margin:0}header span{font-weight:bold;letter-spacing:.08em;color:#8ef1c4}header b{font-size:56px;line-height:1.2;display:block;color:#93efc9}section,details{background:white;border:1px solid #d8e1e7;border-radius:12px;margin:14px 0;padding:16px}summary{cursor:pointer;font-weight:650}select,input,button,textarea{font:inherit;max-width:100%;border:1px solid #c4cfd7;border-radius:8px;background:white;color:inherit;padding:8px 11px}button,select{cursor:pointer}button:hover,summary:hover,a{color:#025d67}button:hover{background:#e2faf1}nav{display:flex;flex-wrap:wrap;gap:9px;align-items:center}#profiles{background:#e2faf1;border-color:#99d2be;font-weight:650}#q{flex:1;min-width:160px}#download{margin-left:auto;background:#154f51;color:white}small{font-size:13px;color:#536779;display:block;margin:6px 0}#facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(305px,100%),1fr));gap:10px;margin:16px 0}label{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #e7eef4;gap:4px;padding:6px;font-size:14px}label select{min-width:66px}label code{display:block;color:#007762}#counts{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}#counts button{font-size:14px;padding:6px 12px}button[aria-pressed=true]{outline:2px solid #10394b;outline-offset:1px}table{border-collapse:collapse;table-layout:fixed;background:white;width:100%}td,th{text-align:left;vertical-align:top;border-bottom:1px solid #dce5ec;padding:15px;overflow-wrap:anywhere}th{position:sticky;top:0;background:#1b4155;color:white;z-index:1;font-weight:550}th:first-child{width:15%}th:nth-child(2){width:26%}th:nth-child(3){width:21%}th:last-child{width:15%}td:nth-child(3){font-size:13px}td select,textarea{display:block;font-size:13px;width:100%}textarea{resize:vertical;margin-top:7px}em{display:inline-block;font-style:normal;border-radius:6px;padding:2px 7px;font-size:12px;font-weight:bold}.must{background:#ffe3da;color:#872f1e}.should{background:#e2eefc;color:#204c84}.may{background:#dcf7ec;color:#105f47}.unknown{background:#fff0bb;color:#725300}.na{background:#ebeff3;color:#576675}tr:hover{background:#f7fbfd}td div{margin-bottom:6px}td code{font-size:14px;font-weight:bold}#notice{margin-top:10px}#sticky{padding:12px 0}#help{max-width:94ch}#empty{padding:20px}#save{font-size:14px}
-@media(max-width:920px){header{display:block;padding:20px}header aside{display:none}thead{display:none}table,tbody,tr,td{display:block;width:100%}tr{border-bottom:8px solid #e7eef4;padding:10px 0}td{border:none;padding:6px 14px}td:first-child small{display:inline;margin-left:10px}td:nth-child(4):before{content:'Проверка · ';font-weight:bold}#download{margin:0}}
-@media print{header,th{color:black;background:white}header p{color:black}nav,details,#counts,#notice,#save{display:none}th{position:static}tr{break-inside:avoid}body{font-size:10pt}}
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f7;color:#1a3341;font:15px/1.5 system-ui,sans-serif}
+main{max-width:1550px;margin:auto;padding:clamp(12px,2.2vw,36px)}
+header,.line{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header{background:#123447;color:white;border-radius:14px;padding:24px 30px;justify-content:space-between}
+header span{font-size:14px;letter-spacing:.08em;font-weight:700;color:#93efd1}
+h1{margin:5px 0;font-size:clamp(26px,3vw,42px);letter-spacing:-.04em;line-height:1.2}
+header p{color:#dae6ee;margin:0}
+aside{text-align:right;color:#dae6ee}
+aside b{display:block;color:#93efd1;font-size:44px;line-height:1.2}
+section,#empty{background:white;border:1px solid #d9e2e9;border-radius:12px;margin:14px 0;padding:18px}
+section>*+*{margin-top:10px}
+label,summary{font-size:14px;font-weight:650}
+select,input,button,textarea{font:inherit;max-width:100%;min-width:0;border:1px solid #a1b2bf;border-radius:7px;background:white;color:inherit;padding:8px 10px}
+select,button,summary{cursor:pointer}
+button:hover,summary:hover,a,code{color:#006257}
+button:hover{background:#e6faf3}
+:focus-visible{outline:3px solid #006bb5;outline-offset:3px}
+:focus{scroll-margin-top:70px}
+#profiles{background:#e5f8f2;border-color:#72bfa6;font-weight:650}
+#scope{font-size:14px;color:#466073}
+#download{background:#135953;color:white}
+#download:hover{background:#0c423f}
+.files{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+small,#notice{display:block;font-size:13px;color:#465e70}
+#message{color:#006257}
+#message.error{color:#9e2c12}
+#message:empty{display:none}
+section>details{border-top:1px solid #e1e8ec;padding-top:10px}
+#help{max-width:95ch}
+#facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px 20px;margin:14px 0}
+.fact{padding:10px;border-radius:8px;background:#f4f7fa}
+.fact label{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:500}
+.fact code{display:block;font-size:13px}
+.fact summary{font-size:13px;color:#006257;margin-top:6px}
+.fact select{flex:none}
+nav{display:grid;grid-template-columns:1.4fr 1fr .8fr 1fr .85fr;gap:10px}
+nav>*{min-width:0}
+nav select,nav input{display:block;width:100%;font-weight:400;margin-top:4px}
+#counts{display:flex;flex-wrap:wrap;gap:7px}
+#counts button,#reset{font-size:14px;padding:6px 10px}
+#counts button{border:1px solid transparent}
+#counts [aria-pressed=true]{border-color:#173a4b;box-shadow:inset 0 0 0 1px #173a4b}
+#reset{margin-left:auto}
+table{border-collapse:collapse;table-layout:fixed;background:white;width:100%}
+td,th{text-align:left;vertical-align:top;padding:14px;overflow-wrap:anywhere}
+th{position:sticky;top:0;background:#1b4054;color:white;z-index:1;font-weight:550}
+th:first-child{width:15%}
+th:nth-child(2){width:24%}
+th:nth-child(3){width:21%}
+th:last-child{width:16%}
+tr{border-bottom:1px solid #d7e1e7}
+tr:hover{background:#f8fbfc}
+td small{margin:6px 0}
+td:nth-child(3){font-size:13px}
+td select,textarea{display:block;font-size:14px;width:100%}
+textarea{resize:vertical;margin-top:7px;min-height:80px}
+em{display:inline-block;font-style:normal;border-radius:5px;padding:2px 7px;font-size:12px;font-weight:700}
+.must{background:#ffe3da;color:#872f1e}
+.should{background:#e2eefc;color:#204c84}
+.may{background:#dcf7ec;color:#105f47}
+.unknown{background:#fff0bb;color:#654900}
+.na,.all{background:#ebeff3;color:#455960}
+td div{margin-bottom:6px}
+td code{font-size:14px;font-weight:700}
+footer{margin-top:14px;overflow-wrap:anywhere}
+.skip{position:absolute;left:-10000px}
+.skip:focus{left:12px;top:12px;background:white;padding:10px;z-index:2}
+@media(max-width:1100px){
+ nav{grid-template-columns:repeat(3,1fr)}
+ nav label:first-child{grid-column:span 2}
+ td,th{padding:10px}
+ aside{display:none}
+}
+@media(max-width:920px){
+ header,section{padding:16px}
+ thead{display:none}
+ table,tbody,tr,td{display:block;width:100%}
+ tr{border-bottom:8px solid #e6edf2;padding:10px 0}
+ td{padding:6px 14px}
+ td:first-child small{display:inline;margin:0 10px}
+ td:nth-child(4):before{content:'Проверка · ';font-weight:bold}
+ td:last-child:before{content:'Общее решение';font-weight:bold;font-size:14px}
+ .files,#reset{margin-left:0}
+}
+@media(max-width:620px){
+ nav{grid-template-columns:repeat(2,1fr)}
+ .files{width:100%}
+ .files button{flex:auto}
+ #profiles{width:100%}
+}
+@media print{
+ header,th,header p{color:black;background:white}
+ nav,details,#counts,#save,.files,#reset,.skip{display:none}
+ th{position:static}
+ tr{break-inside:avoid}
+ body{font-size:10pt}
+}
 </style>
-<main><header><div><span>PRAXISLINT　 /　 0.1　 /　 ПРОЕКТ ДЛЯ ОБСУЖДЕНИЯ</span><h1>Каталог инженерных практик</h1><p>Сравните требования для разных компонентов. Проверьте условия и отметьте предложения по каждой строке. Текущий выбор определяет план проверки, а не результат аудита.</p></div><aside><b id="total"></b>правил в каталоге</aside></header>
-<section><nav><select id="profiles" aria-label="Сценарий"></select><span id="scope"></span><button id="download">Выгрузить решения ↓</button></nav>
-<small id="save">Решения относятся к ID правил во всех примерах. До выгрузки они хранятся только в этой вкладке. Экспортируйте JSON перед закрытием.</small>
-<details><summary>Факты компонента и основания для выбора</summary><p>В примерах неотмеченные факты считаются исключёнными. Режим «Нет данных» оставляет их неизвестными. Измените любой факт для сравнения. Наведите указатель на признак, чтобы увидеть источник подтверждения.</p><div id="facts"></div></details>
-<details><summary>Как читать условия и результаты</summary><div id="help"><p><b>MUST</b> — необходимый результат по предложенной политике. <b>SHOULD</b> — рекомендуемая практика с возможностью обоснованного отступления. <b>MAY</b> — вариант. <b>Н/П</b> — условия исключены. <b>?</b> — нужны факты. Уровень не задаёт приоритет дефекта и не блокирует слияние автоматически.</p><p>Сначала проверьте MUST, затем SHOULD и MAY. Знак + означает совместное условие, запятая разделяет альтернативы. Указан подтверждённый минимум и возможное повышение. Там, где указан конкретный повод, например миграция или исправление дефекта, проверяйте только затронутую операцию.</p><p>Нормативные формулировки и уровни предложены авторами PraxisLint. Источники поясняют принципы. Проверки нужно адаптировать к проекту. «Нет данных» не означает нарушение.</p></div></details>
-<nav id="sticky"><input type="search" id="q" placeholder="ID, текст, источник, признак…" aria-label="Поиск"><select id="area" aria-label="Раздел"></select><select id="review" aria-label="Итог обсуждения"></select><button id="reset">Сбросить фильтры</button></nav>
-<div id="counts"></div><small id="notice" aria-live="polite"></small></section>
-<table><thead><tr><th>ID и область</th><th>Требование</th><th>Когда применять</th><th>Как проверить</th><th>Обсуждение</th></tr></thead><tbody id="rows"></tbody></table><div id="empty" hidden>Нет совпадений. Измените фильтры.</div>
+</head>
+<body>
+<main>
+<a class="skip" href="#q">К фильтрам</a>
+<header>
+ <div><span>PRAXISLINT　/　0.2　/　ПРОЕКТ</span>
+ <h1>Каталог инженерных практик</h1>
+ <p>Выберите сценарий и событие, чтобы составить план проверки. Результаты аудита фиксируйте отдельно.</p></div>
+ <aside><b id="total"></b>правил в каталоге</aside>
+</header>
+<section aria-label="Сценарий и обсуждение">
+ <div class="line">
+  <label for="profiles">Сценарий</label><select id="profiles"></select><span id="scope"></span>
+  <div class="files">
+   <input type="file" id="import" accept=".json,application/json" hidden>
+   <button id="upload">Загрузить JSON</button>
+   <button id="download" aria-describedby="save">Выгрузить JSON ↓</button>
+  </div>
+ </div>
+ <small id="save"><b id="marked"></b> Решения и комментарии общие для всех сценариев. Хранятся в этой вкладке до перезагрузки. Перед выгрузкой удалите конфиденциальные сведения из комментариев.</small>
+ <div role="status" id="message"></div>
+ <details>
+  <summary>Факты операции и основания для выбора</summary>
+  <p>В готовых примерах все факты заданы. Для оценки с нуля выберите «Нет данных». Ставьте «Нет» только при доказанном исключении, а «?» при нехватке сведений. Правки сохраняются в сценарии «Свой пример».</p>
+  <a href="#q">Перейти к фильтрам</a>
+  <div id="facts"></div>
+ </details>
+ <details>
+  <summary>Как читать условия и уровни</summary>
+  <div id="help">
+   <p><b>MUST</b> — необходимый результат по предложенной политике. <b>SHOULD</b> — рекомендация с возможностью обоснованного отступления. <b>MAY</b> — вариант. <b>Н/П</b> — условия исключены. <b>UNKNOWN</b> — данных недостаточно.</p>
+   <p>Для «Весь каталог» показан наивысший возможный уровень без оценки проекта. У сценариев в первой колонке указан подтверждённый минимум и возможное повышение. Знак + соединяет одновременные условия. В режиме «Авто» у примера без события показан продукт, с событием — все подходящие типы. Выберите «Все типы» для общего обзора. Без события видны кандидаты выбранного типа независимо от того, происходило ли изменение. При выборе события остаются связанные с ним правила и правила без ограничения по событию. Уточните операцию и период проверки отдельно.</p>
+   <p>Уровень не задаёт приоритет дефекта и не блокирует слияние автоматически. Источники объясняют принципы. Условия, уровни и способы проверки предложены авторами PraxisLint.</p>
+  </div>
+ </details>
+</section>
+<section aria-label="Фильтры">
+ <nav aria-label="Отбор правил">
+  <label>Поиск<input type="search" id="q" placeholder="ID, текст или fact:http"></label>
+  <label>Раздел<select id="area"></select></label>
+  <label>Тип правила<select id="kind"></select></label>
+  <label>Событие<select id="event" aria-describedby="eventHint"></select></label>
+  <label>Общее решение<select id="review"></select></label>
+ </nav>
+ <small id="eventHint"></small>
+ <div class="line"><div id="counts" role="group" aria-label="Уровень"></div><button id="reset">Сбросить фильтры</button></div>
+ <div id="notice" role="status"></div>
+</section>
+<table aria-label="Правила и общие решения">
+ <thead><tr><th>ID и уровень</th><th>Требование</th><th>Когда применять</th><th>Как проверить</th><th>Общее решение</th></tr></thead>
+ <tbody id="rows"></tbody>
+</table>
+<div id="empty" hidden>Нет совпадений. Измените фильтры.</div>
+<footer><small>PraxisLint 0.2 · SHA-256 <code id="digest"></code></small></footer>
 </main>
 <script>
 'use strict';
-const [facts,sources,rules,examples]=/*CATALOG*/;
-const $=id=>document.getElementById(id);
-const levels=['must','should','may'],labels={all:'Все',must:'MUST',should:'SHOULD',may:'MAY',unknown:'?',na:'Н/П'};
+const [facts,sources,rules,examples,events,digest,replacements]=/*CATALOG*/;
+const version='0.2';
+const kinds={product:'Продукт',change:'Изменение',agent:'Агент',maturity:'Зрелость'};
+const labels={all:'Все',must:'MUST',should:'SHOULD',may:'MAY',unknown:'UNKNOWN',na:'Н/П'};
+const levels=['must','should','may'];
 const options=['Без решения','Принять','Изменить','Исключить','Обсудить'];
-const notes={}, controls={};
-let state={}, filter='all', mode='all', name='Весь каталог';
+const $=id=>document.getElementById(id);
+const controls={}, buttons={};
+let notes={}, state={}, custom=null, filter='all';
 function node(tag,txt,cls){
  const n=document.createElement(tag);if(txt!=null)n.textContent=txt;if(cls)n.className=cls;return n
 }
@@ -42,77 +190,256 @@ function evaluate(r,p){
  }
  return {level:ceiling?'unknown':'na',ceiling:ceiling||'na',unknown:[...unknown].sort()}
 }
-function choose(n){
- name=n;mode=n==='Весь каталог'?'all':'profile';filter='all';
- for(const k in facts){
-  state[k]=examples[n]?examples[n].includes(k):null;
-  controls[k].value=String(state[k])
- }
- draw()
-}
 function condition(pattern){
  if(pattern==='*')return 'всегда';
  return pattern.split(',').map(t=>t.split('+').map(k=>facts[k][0]).join(' + ')).join(' ИЛИ ')
 }
+function profile(name,snapshot){
+ if(name==='custom')return snapshot;
+ const keys=examples[name];
+ return Object.fromEntries(Object.keys(facts).map(k=>[k,keys?keys.includes(k):null]))
+}
+function choose(name){
+ $('profiles').value=name;
+ state=profile(name,custom);
+ for(const k in facts)controls[k].value=String(state[k]);
+ filter='all';
+ draw()
+}
 function updateCount(){
- $('save').textContent='Отмечено '+Object.keys(notes).length+' из '+rules.length+'. Решения общие для всех примеров. Выгрузите JSON перед закрытием вкладки, иначе пометки пропадут.'
+ $('marked').textContent='С пометками — '+Object.keys(notes).length+' из '+rules.length+'.'
+}
+function edit(row,r,note){
+ const select=node('select'), text=node('textarea');
+ select.setAttribute('aria-label','Решение '+r.id);
+ text.setAttribute('aria-label','Комментарий '+r.id);
+ options.forEach(v=>add(select,v,v));
+ select.value=note.choice;
+ text.placeholder='Комментарий';
+ text.value=note.text;
+ function save(){
+  if(select.value===options[0]&&!text.value.trim())delete notes[r.id];
+  else notes[r.id]={choice:select.value,text:text.value};
+  updateCount()
+ }
+ select.onchange=()=>{
+  save();
+  if($('review').value){
+   const next=row.nextElementSibling;
+   draw();
+   const target=next&&$(next.id);
+   (target?target.querySelector('select'):$('review')).focus()
+  }
+ };
+ text.oninput=save;
+ row.insertCell().append(select,text)
+}
+function renderRule(body,r,status,note){
+ const row=body.insertRow(), id=row.insertCell(), goal=row.insertCell(), when=row.insertCell(), test=row.insertCell();
+ row.id='rule-'+r.id;
+ id.append(node('code',r.id),node('small',r.area),node('em',labels[status.level],status.level));
+ if(status.ceiling!==status.level)id.append(node('small','Возможно '+labels[status.ceiling]+' · '+status.unknown.join(', ')));
+ goal.append(node('b',r.requirement),node('small',kinds[r.kind]));
+ if(r.events!=='-')when.append(node('div',r.events.split(',').map(k=>events[k][0]).join(' ИЛИ ')));
+ for(const lv of levels){
+  if(r[lv]==='-')continue;
+  const d=node('div');
+  d.append(node('em',labels[lv],lv),' '+condition(r[lv]));
+  when.append(d)
+ }
+ test.append(r.check);
+ for(const k of r.sources.split(',')){
+  const [title,url]=sources[k], ref=node('small');
+  if(url.startsWith('https://')){
+   const link=node('a',title+' ↗');
+   link.target='_blank';
+   link.rel='noopener noreferrer';
+   link.href=url;
+   ref.append(link)
+  }else ref.textContent=title;
+  test.append(ref)
+ }
+ edit(row,r,note)
+}
+function matches(r,query){
+ if(!query)return true;
+ if(query.startsWith('fact:')){
+  const key=query.slice(5).trim();
+  return Object.hasOwn(facts,key)&&levels.some(l=>r[l].split(/[+,]/).includes(key))
+ }
+ const refs=r.sources.split(',').map(k=>sources[k][0]);
+ const terms=levels.filter(l=>r[l]!=='-').map(l=>condition(r[l]));
+ const triggers=r.events==='-'?[]:r.events.split(',').flatMap(k=>events[k]);
+ return [...Object.values(r),kinds[r.kind],...refs,...terms,...triggers].join(' ').toLowerCase().includes(query)
+}
+const impliedEvents={'api.breaking':'api.changed','ci.gate':'ci.changed'};
+function inScope(r,kind,event,scenario){
+ const active=kind==='auto'?(event||scenario==='Весь каталог'?'':'product'):kind;
+ if(active&&active!==r.kind)return false;
+ return !event||r.events==='-'||r.events.split(',').some(e=>e===event||e===impliedEvents[event])
 }
 function draw(){
- const body=$('rows');body.replaceChildren();const counts={all:0,must:0,should:0,may:0,unknown:0,na:0};
- let visible=0;
+ const query=$('q').value.trim().toLowerCase();
+ const event=$('event').value,kind=$('kind').value,area=$('area').value,review=$('review').value;
+ const counts=Object.fromEntries(Object.keys(labels).map(k=>[k,0]));
+ const body=$('rows');
+ body.replaceChildren();
  for(const r of rules){
-  const refs=r.sources.split(',').map(k=>sources[k]);
-  const conditions=levels.filter(l=>r[l]!=='-');
-  const key=[...Object.values(r),...refs.flat(),...conditions.map(l=>condition(r[l]))].join(' ').toLowerCase();
+  if(!inScope(r,kind,event,$('profiles').value)||area&&area!==r.area)continue;
   const note=notes[r.id]||{choice:options[0],text:''};
-  if(($('area').value&&$('area').value!==r.area)||($('review').value&&$('review').value!==note.choice)||!key.includes($('q').value.trim().toLowerCase()))continue;
-  const status=evaluate(r,state),l=mode==='all'?conditions[0]:status.level;
-  counts.all++;counts[l]++;if(filter!=='all'&&l!==filter)continue;
-  visible++;
-  const row=body.insertRow(),id=row.insertCell(),goal=row.insertCell(),when=row.insertCell(),test=row.insertCell(),review=row.insertCell();
-  id.append(node('code',r.id),node('small',r.area));
-  if(mode!=='all'){
-   id.append(node('em',labels[l],l));
-   if(status.ceiling!==l)id.append(node('small','Возможно '+labels[status.ceiling]+' · '+status.unknown.join(', ')))
-  }
-  goal.append(node('b',r.requirement));test.append(document.createTextNode(r.check));
-  for(const lv of conditions){const d=node('div');d.append(node('em',labels[lv],lv),document.createTextNode(' '+condition(r[lv])));d.title=r[lv];when.append(d)}
-  for(const [title,url] of refs){
-   const f=node('small');
-   if(url==='-')f.textContent=title;
-   else if(url.startsWith('https://')){const a=node('a',title+' ↗');a.target='_blank';a.rel='noopener noreferrer';a.href=url;f.append(a)}
-   test.append(f)
-  }
-  const s=node('select'),t=node('textarea');s.setAttribute('aria-label','Решение '+r.id);t.setAttribute('aria-label','Комментарий '+r.id);
-  options.forEach(v=>add(s,v,v));s.value=note.choice;t.placeholder='Комментарий';t.value=note.text;
-  function save(){if(s.value===options[0]&&!t.value)delete notes[r.id];else notes[r.id]={choice:s.value,text:t.value};updateCount()}
-  s.onchange=()=>{save();if($('review').value)draw()};t.oninput=save;review.append(s,t)
+  if(review&&review!==note.choice||!matches(r,query))continue;
+  const status=$('profiles').value==='Весь каталог'?
+   {level:levels.find(l=>r[l]!=='-'),ceiling:levels.find(l=>r[l]!=='-'),unknown:[]} : evaluate(r,state);
+  counts.all++;
+  counts[status.level]++;
+  if(filter==='all'||status.level===filter)renderRule(body,r,status,note)
  }
- $('counts').replaceChildren();
  for(const l in counts){
-  if(mode==='all'&&['unknown','na'].includes(l))continue;
-  const b=node('button',labels[l]+' · '+counts[l],l);b.setAttribute('aria-pressed',l===filter);b.onclick=()=>{filter=l;draw()};$('counts').append(b)
+  buttons[l].textContent=labels[l]+' · '+counts[l];
+  buttons[l].setAttribute('aria-pressed',l===filter)
  }
- $('scope').textContent=mode==='all'?'Группировка по наивысшему возможному уровню':'Группировка по подтверждённому уровню';
- $('notice').textContent='Видно '+visible+' из '+rules.length+'  ·  '+name;
- $('empty').hidden=visible!==0;updateCount()
+ $('eventHint').textContent=event?events[event][1]+' · Включены также правила без ограничения по событию.':kind==='auto'&&$('profiles').value!=='Весь каталог'?'Авто · Только продукт. Для остальных типов выберите событие или другой фильтр.':'Все события · Уточните применимость к конкретной операции.';
+ $('scope').textContent=$('profiles').value==='Весь каталог'?'Максимальный уровень по каталогу':'Известно фактов — '+Object.values(state).filter(v=>v!==null).length+' из '+Object.keys(facts).length;
+ $('notice').textContent='Видно '+body.rows.length+' из '+rules.length+' · '+$('profiles').selectedOptions[0].text;
+ $('empty').hidden=body.rows.length!==0;
+ updateCount()
 }
-$('total').textContent=rules.length;
-for(const n of [name,'Нет данных',...Object.keys(examples)])add($('profiles'),n,n);
-add($('profiles'),'custom','Свой пример');$('profiles').lastChild.disabled=true;
-for(const [k,[desc,hint]] of Object.entries(facts)){
- const el=node('label'),s=node('select'),d=node('span',desc);el.title=hint;
- d.append(node('code',k));el.append(d,s);$('facts').append(el);
- add(s,'true','Да');add(s,'false','Нет');add(s,'null','?');controls[k]=s;
- s.onchange=()=>{state[k]=JSON.parse(s.value);mode='profile';name='Свой пример';$('profiles').value='custom';filter='all';draw()}
+function reset(){
+ for(const id of ['area','q','review','event'])$(id).value='';
+ $('kind').value='auto';
+ filter='all'
 }
-add($('area'),'','Все разделы');for(const a of new Set(rules.map(r=>r.area)))add($('area'),a,a);
-add($('review'),'','Все решения');options.forEach(v=>add($('review'),v,v));
-$('profiles').onchange=e=>choose(e.target.value);$('q').oninput=draw;$('area').onchange=$('review').onchange=draw;
-$('reset').onclick=()=>{filter='all';$('area').value=$('q').value=$('review').value='';draw()};
+function snapshot(){
+ return {version,digest,history:replacements,scenario:$('profiles').value,facts:state,custom,
+         kind:$('kind').value,event:$('event').value,decisionScope:'global',decisions:notes}
+}
+function parseReview(text){
+ // JSON.parse checks the grammar but silently replaces duplicate keys.
+ // Scan whole string tokens so braces and escaped quotes in comments are inert.
+ const data=JSON.parse(text), stack=[];
+ for(const [token,key] of text.matchAll(/("(?:[^"\\]|\\.)*")\s*:|"(?:[^"\\]|\\.)*"|[{}]/g)){
+  if(token==='{')stack.push(new Set());
+  else if(token==='}')stack.pop();
+  else if(key){
+   const name=JSON.parse(key), seen=stack[stack.length-1];
+   if(seen.has(name))throw Error('В JSON повторяется ключ. Проверьте файл.');
+   seen.add(name)
+  }
+ }
+ validate(data);
+ return data
+}
+function validate(data){
+ const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+ const validFacts=v=>object(v)&&Object.keys(v).length===Object.keys(facts).length&&
+  Object.keys(facts).every(k=>v[k]===null||typeof v[k]==='boolean');
+ const available=(id,v)=>Array.from($(id).options).some(o=>o.value===v);
+ if(!object(data)||data.version!==version||data.digest!==digest)
+  throw Error('Нужна выгрузка PraxisLint 0.2 с тем же хешем каталога.');
+ if(!object(data.history)||Object.keys(data.history).length!==Object.keys(replacements).length||
+    Object.entries(replacements).some(([id,ids])=>!Array.isArray(data.history[id])||
+      data.history[id].length!==ids.length||ids.some((v,i)=>data.history[id][i]!==v)))
+  throw Error('История замен ID не совпадает с каталогом.');
+ if(!available('profiles',data.scenario)||!available('kind',data.kind)||!available('event',data.event)||
+    !validFacts(data.facts)||data.custom!==null&&!validFacts(data.custom))
+  throw Error('Проверьте сценарий, событие, тип правила и значения фактов.');
+ const active=profile(data.scenario,data.custom);
+ if(!active||Object.keys(facts).some(k=>active[k]!==data.facts[k]))
+  throw Error('Факты расходятся с выбранным сценарием.');
+ if(data.decisionScope!=='global'||!object(data.decisions))throw Error('Ожидаются общие решения.');
+ for(const [id,note] of Object.entries(data.decisions)){
+  if(!rules.some(r=>r.id===id)||!object(note)||!options.includes(note.choice)||typeof note.text!=='string'||
+     Object.keys(note).length!==2||note.choice===options[0]&&!note.text.trim())
+   throw Error('Проверьте ID и формат пометок. Удалите пустые пометки.')
+ }
+}
 $('download').onclick=()=>{
- const obj={version:'0.1-draft',scenario:name,facts:state,decisions:notes};
- const a=node('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));a.download='praxislint-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+ const file=new Blob([JSON.stringify(snapshot(),null,2)],{type:'application/json'});
+ const link=node('a');
+ link.href=URL.createObjectURL(file);
+ link.download='praxislint-review.json';
+ link.click();
+ setTimeout(()=>URL.revokeObjectURL(link.href),2000)
 };
-choose(name);
-</script></html>
+$('upload').onclick=()=>$('import').click();
+$('import').onchange=async e=>{
+ const file=e.target.files[0];
+ if(!file)return;
+ e.target.value='';
+ const message=$('message');
+ message.className='';
+ try{
+  const data=parseReview(await file.text());
+  const different=JSON.stringify(notes)!==JSON.stringify(data.decisions)||JSON.stringify(custom)!==JSON.stringify(data.custom);
+  if(different&&(custom||Object.keys(notes).length)&&!confirm('Заменить свой пример и все общие пометки данными из файла?')){
+   message.textContent='Загрузка отменена.';
+   return
+  }
+  notes=data.decisions;
+  custom=data.custom;
+  customOption.disabled=!custom;
+  reset();
+  $('event').value=data.event;
+  $('kind').value=data.kind;
+  choose(data.scenario);
+  message.textContent='Сценарий и общие решения загружены.'
+ }catch(error){
+  message.className='error';
+  message.textContent=error instanceof SyntaxError?'Проверьте синтаксис JSON.':error.message
+ }
+};
+$('total').textContent=rules.length;
+$('digest').textContent=digest;
+for(const n of ['Весь каталог','Нет данных',...Object.keys(examples)])add($('profiles'),n,n);
+const customOption=new Option('Свой пример','custom');
+customOption.disabled=true;
+$('profiles').add(customOption);
+for(const [k,[desc,hint]] of Object.entries(facts)){
+ const item=node('div',null,'fact'), label=node('label'), select=node('select'), text=node('span',desc);
+ const details=node('details'), summary=node('summary','Где проверить'), help=node('small',hint);
+ summary.setAttribute('aria-label','Где проверить · '+desc);
+ help.id='hint-'+k;
+ details.append(summary,help);
+ select.id='fact-'+k;
+ select.setAttribute('aria-describedby',help.id);
+ text.append(node('code',k));
+ label.append(text,select);
+ item.append(label,details);
+ $('facts').append(item);
+ add(select,'true','Да');
+ add(select,'false','Нет');
+ add(select,'null','?');
+ controls[k]=select;
+ select.onchange=()=>{
+  if(custom&&$('profiles').value!=='custom'&&!confirm('Заменить сохранённый «Свой пример» правкой текущего сценария?')){
+   select.value=String(state[k]);
+   return
+  }
+  custom={...state,[k]:JSON.parse(select.value)};
+  customOption.disabled=false;
+  choose('custom')
+ }
+}
+for(const l in labels){
+ const button=node('button',null,l);
+ button.onclick=()=>{filter=l;draw()};
+ buttons[l]=button;
+ $('counts').append(button)
+}
+add($('area'),'','Все разделы');
+for(const area of new Set(rules.map(r=>r.area)))add($('area'),area,area);
+add($('kind'),'auto','Авто');
+add($('kind'),'','Все типы');
+for(const [k,title] of Object.entries(kinds))add($('kind'),k,title);
+add($('event'),'','Все события');
+for(const [k,[title]] of Object.entries(events))add($('event'),k,title);
+add($('review'),'','Все решения');
+options.forEach(v=>add($('review'),v,v));
+$('profiles').onchange=e=>choose(e.target.value);
+$('q').oninput=draw;
+for(const id of ['area','review','kind','event'])$(id).onchange=draw;
+$('reset').onclick=()=>{reset();draw()};
+choose('Весь каталог');
+</script>
+</body>
+</html>
