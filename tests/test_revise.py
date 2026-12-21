@@ -97,6 +97,8 @@ class Amendments(unittest.TestCase):
                 self.assertEqual(row['nextCheck'],ask['nextCheck'])
             data=backlog.build(report,self.project)
             self.assertFalse(data['items'])
+            for view in (audit_view.render(report),backlog.markdown(data),backlog.html(data)):
+                self.assertEqual(view.count('no alternate reader'),1)
             self.assertTrue(evidence_requests.build(data)['requests'])
 
     def test_fixed_snapshot_and_inputs(self):

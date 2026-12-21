@@ -193,7 +193,8 @@ def history(row):
     yield 'Уточнение основания', labels[stage]
     yield 'Первоначальная версия', text(basis['promise'])+' · '+text(basis['at'])
     yield 'Первое возражение', text(first.get('source'))
-    yield 'Первый контрпример', text(first.get('counterexample'))
+    if first.get('counterexample') != row.get('counterexample'):
+        yield 'Первый контрпример', text(first.get('counterexample'))
     if stage=='review':
         edit = item.get('edit')
         require(isinstance(edit,dict),'Expected proposed basis')
