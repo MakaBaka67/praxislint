@@ -1,0 +1,134 @@
+"""Meter a trusted local snapshot for a controlled reading experiment."""
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import re
+
+from assessment import require
+from benchmark import read
+from benchmark.trial import LIMITS
+import discovery
+import evidence
+
+MAX_REPLY = 24000
+TEXT = discovery.SOURCES | {'.md','.sql','.yml','.yaml','.toml','.mod','.proto','.sh','.css','.vue'}
+
+
+def eligible(name):
+    p=Path(name)
+    return evidence.safe_path(name) and (p.suffix.lower() in TEXT or p.name in ('Dockerfile','Makefile'))
+
+
+def snapshot(repo,revision,include=()):
+    extra=set(include)
+    require(all(isinstance(p,str) and evidence.safe_path(p) and p.endswith('.json')
+                for p in extra),'Use exact permitted JSON paths')
+    stats=Counter()
+    files={name:body.splitlines() for name,body in discovery.blobs(repo,revision,stats,select=lambda n: eligible(n) or n in extra)}
+    require(extra<=files.keys(),'Requested JSON missing, excluded or over limit')
+    return dict(revision=revision,stats=dict(stats),files=files)
+
+
+def lines(files,mode,args):
+    if mode in ('tree','find'):
+        require((mode=='tree' and len(args)<=1) or (mode=='find' and len(args) in (1,2)),
+                'Use tree [pattern] or find pattern [path pattern]')
+        pattern=re.compile(args[0] if args else '.',re.I)
+        paths=re.compile(args[1],re.I) if len(args)==2 else None
+        for name,body in files.items():
+            if mode=='tree':
+                if pattern.search(name):
+                    yield f'{name} ({len(body)})'
+            elif paths is None or paths.search(name):
+                for n,line in enumerate(body,1):
+                    if pattern.search(line):
+                        yield f'{name}:{n} {line}'
+        return
+    require(mode=='show' and args,'Expected show path[:start-end,...]')
+    for item in args:
+        name,_,span=item.partition(':')
+        if name not in files:
+            yield 'unavailable '+name
+            continue
+        body=files[name]
+        yield name
+        for part in (span or '1-').split(','):
+            require(re.fullmatch('[1-9][0-9]*(?:-[0-9]*)?',part),'Invalid line range')
+            a,sep,b=part.partition('-')
+            start=int(a)
+            end=int(b or (len(body) if sep else a))
+            for n in range(start,min(end,len(body))+1):
+                yield f'{n} {body[n-1]}'
+
+
+def serve(files,mode,args,remaining):
+    cap=min(MAX_REPLY,remaining)
+    require(cap>0,'Byte budget exhausted')
+    buf=bytearray()
+    for line in lines(files,mode,args):
+        buf.extend((line+'\n').encode())
+        if len(buf)>cap:
+            break
+    if not buf:
+        buf.extend(b'\n')
+    return buf[:cap].decode(errors='ignore'),len(buf)>cap
+
+
+def start(directory,repo,revision,include=()):
+    data=snapshot(repo,revision,include)
+    folder=Path(directory)
+    folder.mkdir()
+    (folder/'snapshot.json').write_text(json.dumps(data,ensure_ascii=False),encoding='utf8')
+    (folder/'usage.json').write_text(json.dumps(dict(reads=0,bytes=0,reviewers=1,revision=revision,snapshot=discovery.fingerprint(data['files']))),encoding='utf8')
+    return dict(revision=revision,stats=data['stats'],limits=LIMITS)
+
+
+def request(directory,mode,args):
+    folder=Path(directory)
+    ledger=folder/'usage.json'
+    lock=folder/'reading'
+    lock.mkdir()
+    try:
+        usage=read(ledger)
+        require(usage['reads']<LIMITS['reads'],'Read budget exhausted')
+        data=read(folder/'snapshot.json')
+        require(usage['revision']==data['revision'],'Changed revision')
+        require(usage['snapshot']==discovery.fingerprint(data['files']),'Changed input')
+        body,truncated=serve(data['files'],mode,args,LIMITS['bytes']-usage['bytes'])
+        usage['reads']+=1
+        usage['bytes']+=len(body.encode())
+        tmp=lock/'usage.json'
+        tmp.write_text(json.dumps(usage),encoding='utf8')
+        tmp.replace(ledger)
+        return body,truncated,usage
+    finally:
+        (lock/'usage.json').unlink(missing_ok=True)
+        lock.rmdir()
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('directory')
+    commands=parser.add_subparsers(dest='mode',required=True)
+    init=commands.add_parser('start')
+    init.add_argument('repo')
+    init.add_argument('revision')
+    init.add_argument('--include-json',action='append',default=[])
+    for mode in ('tree','show','find'):
+        commands.add_parser(mode).add_argument('args',nargs='*')
+    args=parser.parse_args()
+    try:
+        if args.mode=='start':
+            print(json.dumps(start(args.directory,args.repo,args.revision,args.include_json)))
+        else:
+            body,cut,usage=request(args.directory,args.mode,args.args)
+            print(body,end='')
+            print('TRUNCATED' if cut else 'OK','left:',LIMITS['bytes']-usage['bytes'],
+                  'calls:',LIMITS['reads']-usage['reads'])
+    except (ValueError,OSError,re.error) as exc:
+        parser.error(str(exc))
+
+
+if __name__=='__main__':
+    main()

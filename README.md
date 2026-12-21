@@ -2,7 +2,7 @@
 
 **Choose engineering practices by risk. Turn evidence into reviewable tasks.**
 
-Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](catalog.html) locally or run the Python examples below. Two optional agent skills use the same rules. The optional map command reads a local Git commit. Coverage tracks each entry, path and rule. The wave command allocates disjoint review jobs, validates responses and reserves an independent check for high-priority findings. Use audit for cross-project practices, scoped evidence gaps, operation traces and independent review of recommendations. The program command adds resumable audits, evidence discovery and local JSON, Markdown and HTML handoff. Use flows to connect inputs to observable business outcomes, background jobs and the data lifecycle. Compare guarantees by stage and condition before resolving conflicting checks. Use requests to group missing evidence, and the blind benchmark to measure review quality. The CLI makes no model calls. Reviewers remain responsible for scope and findings.
+Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](catalog.html) locally or run the Python examples below. Two optional agent skills use the same rules. The optional map command reads a local Git commit. Coverage tracks each entry, path and rule. The wave command allocates disjoint review jobs, validates responses and reserves an independent check for high-priority findings. Use audit for cross-project practices, scoped evidence gaps, operation traces and independent review of recommendations. The program command adds resumable audits, evidence discovery and local JSON, Markdown and HTML handoff. Use the repository trials to compare discovery and task quality under matched reading limits. Use flows to connect inputs to observable business outcomes, background jobs and the data lifecycle. Compare guarantees by stage and condition before resolving conflicting checks. Use requests to group missing evidence, and the blind benchmark to measure review quality. The CLI makes no model calls. Reviewers remain responsible for scope and findings.
 
 ## Как начать за минуту
 
@@ -20,6 +20,15 @@ Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](cat
 3. Сверьте [сбор свидетельств](docs/requests.md). Начните с краткой сводки по доступным материалам и адресатам. Владелец уточняет только существенные пробелы.
 4. Для проверки качества самого инструмента используйте [слепые синтетические примеры](docs/benchmark.md). В серии advanced по четыре файла на каждый случай. Сравнивайте причины и эффекты отдельно от числа замечаний.
 
+## Сравнение на репозиториях
+
+Для [слепого испытания](docs/trials.md) подготовьте Parcel или Folio. Это небольшие локальные приложения с рабочими тестами. В отдельном файле координатора находятся известные дефекты. Два исполнителя самостоятельно выбирают операции. Судья проверяет перемешанные задачи по коду, последствиям и условиям приёмки. Одно новое наблюдение может быть полезно и за пределами контрольного списка.
+
+```sh
+out=$(mktemp -d)
+python3 -m benchmark.trial prepare parcel "$out/study"
+```
+
 ## Как работает отбор
 
 Агент выясняет назначение операции по коду, контрактам и локальным правилам. Владелец уточняет только существенные пропуски. Сначала определяют, какая защита нужна. Затем ищут свидетельства, что она работает. Подтверждённое назначение контроллера сохраняет DEL-005 в проверке, даже если сам контроллер остановлен. В полном примере CI без такого обязательства установлены оба признака `gitops=false` и `pull=false`. Второй оставлен для совместимости с 0.1. При неизвестном pull селектор сохраняет неопределённость.
@@ -35,7 +44,7 @@ Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](cat
 
 ## Запуск из доверенной копии
 
-Python 3.10+ со стандартной библиотекой. Команды выполняются из корня. Только команда map читает локальный Git-снимок. Остальные команды используют комплект правил и переданные данные. Агент или человек проверяет факты и свидетельства.
+Python 3.10+ со стандартной библиотекой. Команды выполняются из корня. Команды map, evidence и flows с --repo читают локальный Git-снимок. Для эксперимента benchmark.trial prepare создаёт отдельный локальный репозиторий, а benchmark.window сохраняет приватный снимок для чтения. Агент или человек проверяет факты и свидетельства.
 
 ```sh
 python3 praxislint.py check
