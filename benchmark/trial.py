@@ -94,7 +94,7 @@ def validate(manifest, answer, usage):
 
 def form(manifest,answer,usage):
     digest=validate(manifest,answer,usage)
-    return dict(digest=digest,grades=[dict(number=i,verdict=None,match=None,duplicateOf=None,
+    return dict(digest=digest,grades=[dict(number=i,family="",verdict=None,match=None,duplicateOf=None,
         note='',**dict.fromkeys(CRITERIA)) for i in range(1,len(answer['items'])+1)])
 
 
@@ -105,6 +105,8 @@ def score(manifest,answer,usage,grading):
     grades=array(grading['grades'])
     require(len(grades)==len(answer['items']),'Grade every submitted item')
     seen=set()
+    families={}
+    identical={}
     ready=[]
     matched=set()
     complete=set()
@@ -112,7 +114,7 @@ def score(manifest,answer,usage,grading):
     counts=Counter()
     issues={k:[] for k in CRITERIA}
     for i,g in enumerate(grades,1):
-        fields(g,'number verdict match duplicateOf note '+' '.join(CRITERIA))
+        fields(g,'number family verdict match duplicateOf note '+' '.join(CRITERIA))
         text(g['note'])
         require(type(g['number']) is int and g['number']==i,'Expected original task order')
         require(all(type(g[k]) is bool for k in CRITERIA),'Grade each quality dimension')
@@ -124,6 +126,12 @@ def score(manifest,answer,usage,grading):
                     'Only supported exact matches count')
         counts[verdict]+=1
         other=g['duplicateOf']
+        family=' '.join(text(g['family']).casefold().split())
+        decision=(family,verdict,ref,*[g[k] for k in CRITERIA])
+        key=fingerprint(answer['items'][i-1])
+        require(identical.setdefault(key,decision)==decision,'Inconsistent grading of identical tasks')
+        require(other==families.get(family),'Link repeated causes to their first occurrence')
+        families.setdefault(family,i)
         if other is not None:
             require(type(other) is int and 0<other<i and other in seen
                     and grades[other-1]['match']==ref and grades[other-1]['verdict']==verdict,
@@ -131,7 +139,6 @@ def score(manifest,answer,usage,grading):
             duplicates.append(i)
             continue
         seen.add(i)
-        require(ref is None or ref not in matched,'Mark repeats of a known cause as duplicates')
         if ref is not None:
             matched.add(ref)
         if verdict=='supported':

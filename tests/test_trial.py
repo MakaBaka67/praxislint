@@ -22,6 +22,8 @@ def example():
     for row in grades['grades']:
         row.update(verdict='supported',note='store:2',**dict.fromkeys(trial.CRITERIA,True))
     a,b,c,d=grades['grades']
+    a['family']=b['family']='late'
+    c['family'],d['family']='other2','other3'
     a['match']=b['match']='R'
     b['duplicateOf']=1
     c['testable']=False
@@ -42,6 +44,18 @@ class Trial(unittest.TestCase):
         other=trial.score(*data)
         self.assertFalse(other['readyMatches'])
         self.assertEqual(trial.compare(result,other)['both'],['R'])
+
+    def test_two_causes_one_reference(self):
+        m,a,u,form=example()
+        g=form['grades'][1]
+        g.update(family='independent',duplicateOf=None)
+        s=trial.score(m,a,u,form)
+        self.assertEqual(s['matched'],['R'])
+        self.assertEqual(s['readyMatches'],['R'])
+        self.assertEqual(s['ready'],[1,2])
+        g.update(family=' LATE ')
+        with self.assertRaises(ValueError):
+            trial.score(m,a,u,form)
 
     def test_stale_forms_cannot_be_reused(self):
         manifest,answer,usage,grades=example()

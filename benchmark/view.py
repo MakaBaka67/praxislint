@@ -59,11 +59,13 @@ td:first-child{min-width:135px}summary{padding:.25em 0}"""
                 tag='Готово'
             parts.append('<details class="block"><summary>'+escape(
                 f"{g['number']} · {tag} · {item['priority']} · {item['title']}")+'</summary>')
+            parts.append('<p><b>Причина</b> · '+escape(g['family'])+
+                         ' · <b>Контрольный случай</b> · '+escape(g['match'] or 'вне списка')+'</p>')
             parts.append('<p><b>Сверка</b> · '+escape(g['note'])+'</p>')
             weak=', '.join(v for k,v in CRITERIA.items() if not g[k])
             if weak:
                 parts.append('<p class="notice">Проверить · '+escape(weak)+'</p>')
-            for k,title in [('source',item['id']),('cause','Причина'),('effect','Следствие'),
+            for k,title in [('source',item['id']),('cause','Механизм'),('effect','Следствие'),
                             ('fix','Изменение'),('acceptance','Приёмка')]:
                 parts.append('<p><b>'+escape(title)+'</b> · '+escape(item[k])+'</p>')
             parts.append('</details>')

@@ -61,6 +61,7 @@ def split(manifest,runs,mapping,review,*,packet=None):
         require(decisions.setdefault(key,decision)==decision,
                 'Reconcile inconsistent grading of identical tasks')
         grade=forms[v]['grades'][i]
+        grade['family']=mark['family']
         for key in ('verdict','note','match',*trial.CRITERIA):
             grade[key]=mark[key]
         grade['duplicateOf']=seen[v].get(identity)
