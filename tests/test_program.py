@@ -64,6 +64,93 @@ class Programs(unittest.TestCase):
         with self.assertRaises(ValueError):
             program(u)
 
+    def test_context_checked_before_replies_recovery_and_export(self):
+        m=plan(3)
+        rev=m['audit']['revision']
+        project=dict(id='batch',constraints=['one worker'],stage='Pilot')
+        start=program(m,project=project,expected_revision=rev,mode='exhaustive')
+        paused=program(start,pause=True)
+        expected=dict(expected_revision=rev,project=dict(reversed(list(project.items()))))
+        self.assertEqual(program(paused,resume=True),program(paused,resume=True,**expected))
+        self.assertEqual(program(start,report=True),program(start,report=True,**expected))
+        for options in [dict(replies=[answer(start['jobs'][0])]),dict(resume=True),
+                        dict(questions=True),dict(report=True),dict(conflicts=True)]:
+            with self.assertRaisesRegex(ValueError,'Revision changed'):
+                program(paused,expected_revision='d'*40,project=project,**options)
+            for actual in [None,dict(project,stage='Production'),dict(project,constraints=[])]:
+                with self.assertRaisesRegex(ValueError,'Project context'):
+                    program(paused,expected_revision=rev,project=actual,**options)
+        with self.assertRaisesRegex(ValueError,'Project context'):
+            program(paused,resume=True,expected_revision=rev)
+        self.assertFalse(paused['history'])
+        self.assertTrue(paused['paused'])
+
+    def test_revision_matches_intended_map_and_catalog(self):
+        from unittest.mock import patch
+        m=plan(1)
+        rev=m['audit']['revision']
+        for wrong in ['',' ',True,rev[:8],'0'*40]:
+            with self.assertRaisesRegex(ValueError,'Revision changed'):
+                program(m,expected_revision=wrong)
+        saved=program(m,expected_revision=rev,pause=True)
+        with self.assertRaisesRegex(ValueError,'Project context'):
+            program(saved,project=dict(id='new'),resume=True)
+        with patch.object(engine.pl,'digest',return_value='0'*64):
+            with self.assertRaisesRegex(ValueError,'Changed catalog'):
+                program(saved,resume=True,expected_revision=rev)
+
+    def test_policy_and_full_snapshot_guards(self):
+        m=plan(1)
+        m['audit']['adopted']=['DEV-001']
+        saved=program(m,pause=True)
+        self.assertEqual(program(saved,resume=True,expected_map=deepcopy(m)),program(saved,resume=True))
+        changed=deepcopy(m)
+        changed['audit']['adopted']=[]
+        with self.assertRaisesRegex(ValueError,'Map or policy'):
+            program(saved,expected_map=changed,resume=True)
+        for ref in ('HEAD','main','ab12','b'*40,'a'*64):
+            sample=plan(1)
+            sample['audit']['revision']=sample['inventory']['revision']=ref
+            sample['inventoryDigest']=engine.fingerprint(sample['inventory'])
+            saved=program(sample,pause=True)
+            if len(ref)<40:
+                with self.assertRaisesRegex(ValueError,'Revision changed'):
+                    program(saved,resume=True,expected_revision=ref)
+            else:
+                self.assertEqual(program(saved,resume=True,expected_revision=ref),program(saved,resume=True))
+
+    def test_multi_phase_interruption_matches_continuous(self):
+        from test_flows import respond, operation
+        import flows
+        m=plan(7)
+        rev=m['audit']['revision']
+        s=program(m,mode='exhaustive',width=3)
+        phases=set()
+        def drain(s,ask=False):
+            for _ in range(40):
+                if not s['jobs']:
+                    return s
+                phases.add(s['phase'])
+                replies=[respond(j) for j in s['jobs']]
+                if ask:
+                    for r in replies:
+                        if 'results' in r:
+                            r['results'][0]=dict(case='interruption',source='job:3',nextCheck='Check receipt')
+                t=program(s,replies[:1],pause=True)
+                self.assertEqual(program(t,report=True)['completion'],'PAUSED')
+                t=json.loads(json.dumps(t))
+                resumed=program(t,replies[1:],resume=True,expected_revision=rev)
+                s=program(s,replies)
+                self.assertEqual(s,resumed)
+            self.fail('Unexpected retry loop')
+        s=drain(s)
+        doc=flows.compile_map(m,[operation(risk='medium')])
+        s=drain(program(s,flows=doc),ask=True)
+        s=drain(program(s,questions=True,expected_revision=rev))
+        self.assertTrue({'search','interim','follow-up','scenarios','recovery'}<=phases)
+        self.assertEqual(len(s['history']),len({row['job']['token'] for row in s['history']}))
+        self.assertEqual(program(s,report=True)['scenarioCoverage']['counts'],{'PASS':4})
+
     def test_100_jobs_no_global_cap_or_duplicate_tokens(self):
         s=program(plan(92),mode='exhaustive',size=1,width=8)
         tokens=set()
@@ -162,6 +249,11 @@ class Programs(unittest.TestCase):
                     input=json.dumps(data).encode()).decode()
             path=Path(engine.__file__).parent/'examples/project.json'
             s=json.loads(run(plan(),'program','--mode','exhaustive','--project',path))
+            paused=json.loads(run(s,'program','--pause'))
+            rev=s['plan']['audit']['revision']
+            (root/'map.json').write_text(json.dumps(plan()))
+            self.assertEqual(s,json.loads(run(paused,'program','--resume','--revision',rev,
+                                              '--expect-map','map.json','--project',path)))
             job=s['jobs'][0]
             self.assertNotIn('decisions',job['profile'])
             self.assertNotIn('I-platform',json.dumps(job))

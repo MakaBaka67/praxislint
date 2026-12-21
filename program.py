@@ -2,6 +2,7 @@
 from collections import Counter, defaultdict
 from copy import deepcopy
 from pathlib import Path
+import re
 import sys
 
 import audit
@@ -790,8 +791,27 @@ def export(state,data,rules):
     return report
 
 
-def program(payload,replies=(),*,pause=False,resume=False,extend=None,report=False,
-            estimate=False,retry=False,flows=None,conflicts=False,bind=None,revisit=False,questions=False,**options):
+def check_context(payload, expected_revision, expected_map, options):
+    """Compare external expectations without replacing the saved inputs."""
+    saved=isinstance(payload,dict) and payload.get('format')==FORMAT
+    plan=payload.get('plan') if saved else payload
+    audit_map=plan.get('audit') if isinstance(plan,dict) else None
+    if expected_map is not None:
+        require(saved and isinstance(expected_map,dict) and fingerprint(expected_map)==fingerprint(plan),
+                'Map or policy changed. Check --expect-map against the saved audit')
+    if expected_revision is not None:
+        require(isinstance(expected_revision,str) and re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}',expected_revision)
+                and isinstance(audit_map,dict) and audit_map.get('revision')==expected_revision,
+                'Revision changed or incomplete. Supply the full snapshot ID or start a new audit')
+    if saved and ('project' in options or expected_revision is not None or expected_map is not None):
+        project=options.pop('project',None)
+        require(fingerprint(project)==fingerprint(payload.get('project')),
+                'Project context differs or is missing. Check --project or start a new audit')
+
+
+def program(payload,replies=(),*,pause=False,resume=False,extend=None,report=False,expected_revision=None,
+            expected_map=None,estimate=False,retry=False,flows=None,conflicts=False,bind=None,revisit=False,questions=False,**options):
+    check_context(payload,expected_revision,expected_map,options)
     if revisit or questions:
         require(not (revisit and questions),'Select one recovery phase')
         require(isinstance(payload,dict) and payload.get('format')==FORMAT
@@ -871,6 +891,8 @@ def configure(actions):
     parser=actions.add_parser('program')
     wave_options(parser)
     parser.add_argument('--mode',choices=LIMITS)
+    parser.add_argument('--expect-map',type=Path,help='Compare the current map and its policy with a saved session')
+    parser.add_argument('--revision',help='Check the intended snapshot and any attached --project before continuing')
     parser.add_argument('--repo')
     parser.add_argument('--batch-size',type=int,dest='size')
     parser.add_argument('--critical',action='append')
@@ -976,7 +998,12 @@ def command(args):
     if args.bind:
         options['bind']=read(args.bind)
         require(isinstance(options['bind'],dict),'Expected guarantee groups')
+    expected_map=None
+    if args.expect_map:
+        expected_map=read(args.expect_map)
+        require(isinstance(expected_map,dict),'Expected a current operation map')
     if args.expand_map:
+        check_context(payload,args.revision,expected_map,options)
         require(not (options or args.reply or args.conflicts or args.pause or args.resume or
                 args.extend is not None or args.revisit_depth or args.revisit_scenarios or args.retry_unavailable or
                 args.export or args.html or args.preview),'Use --expand-map alone')
@@ -984,7 +1011,8 @@ def command(args):
         result=depth.expand_map(payload)
         operations.compile_map(result,[])
         return result
-    result=program(payload,[read(p) for p in args.reply],conflicts=args.conflicts,pause=args.pause,resume=args.resume,
+    result=program(payload,[read(p) for p in args.reply],expected_revision=args.revision,
+                   expected_map=expected_map,conflicts=args.conflicts,pause=args.pause,resume=args.resume,
                    extend=args.extend,revisit=args.revisit_depth,questions=args.revisit_scenarios,retry=args.retry_unavailable,report=args.export or args.html,estimate=args.preview,**options)
     if args.html:
         from audit_view import render
