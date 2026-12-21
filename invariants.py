@@ -32,8 +32,8 @@ def validate(card,paths,traits,bounds=None,questions=None):
     require(keys and keys==card['paths'] and set(keys)<=set(paths),'Unknown invariant path')
     if 'resolves' in card:
         resolved=strings(card['resolves'])
-        require(questions and len(keys)==1 and resolved and resolved==card['resolves']
-                and set(resolved)<=set(questions.get(keys[0],[])), 'Unknown invariant question')
+        require(questions and len(keys)==1 and resolved
+                and set(resolved)<={text(q) for q in questions.get(keys[0],[])}, 'Unknown invariant question')
     if 'simple' in card:
         fields(card,'paths at simple','resolves')
         text(card['simple'])
@@ -83,11 +83,15 @@ def review(state):
         for card in item['reply'].get('invariants',[]):
             if 'simple' in card or 'unknown' in card:
                 for key in card['paths']:
-                    (simple if 'simple' in card else unknown)[key].append(card)
+                    if 'simple' in card:
+                        simple[key].append(card)
+                    else:
+                        unknown[key].append(dict(card,unknown=text(card['unknown'])))
         for card in item['reply'].get('invariants',[]):
             if 'resolves' in card:
                 key=card['paths'][0]
-                left=[c for c in unknown[key] if c['unknown'] not in card['resolves']]
+                resolved=set(strings(card['resolves']))
+                left=[c for c in unknown[key] if c['unknown'] not in resolved]
                 if left:
                     unknown[key]=left
                 else:

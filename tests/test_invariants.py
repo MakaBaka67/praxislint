@@ -149,7 +149,7 @@ class Invariants(unittest.TestCase):
                 a['invariants']=[card()]
             if j['intent']=='independent':
                 self.assertNotIn('questions',j)
-                a['invariants']=[dict(paths=['E1'],unknown=question)]
+                a['invariants']=[dict(paths=['E1'],unknown=' '+question+' ')]
             replies.append(a)
         s=program(s,replies)
         while s['phase']=='interim':
@@ -162,7 +162,7 @@ class Invariants(unittest.TestCase):
         a=answer(j)
         with self.assertRaises(ValueError):
             program(s,[dict(a,invariants=[card(resolves=['unrelated'])])])
-        for fields,expected in [({},True),({'resolves':[question]},False)]:
+        for fields,expected in [({},True),({'resolves':[question]},False),({'resolves':[question+' ']},False)]:
             reply=dict(a,invariants=[card(**fields)])
             self.assertTrue(audit.validate_reply(j,reply)['valid'])
             data=program(program(s,[reply]),report=True)['invariantCoverage']
