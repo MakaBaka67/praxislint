@@ -61,6 +61,8 @@ def schedule(plan, limit):
 
 def assess(job, reply, rules, facts):
     optional='notes usage results' if 'scenarios' in job else 'notes usage'
+    if 'recheck' in job:
+        optional+=' clarifications'
     if 'discover' in job:
         optional+=' invariants'
     if 'depth' in job:
@@ -140,13 +142,23 @@ def assess(job, reply, rules, facts):
             profiles.append(((scope,target,(path,) if path else ()),levels))
         checked = set()
         for row in array(subject['checks']):
-            fields(row,'id status source','category nextCheck aspect '+DETAILS)
+            fields(row,'id status source','category nextCheck aspect basis '+DETAILS)
             aspect=row.get('aspect')
             if 'aspect' in row:
                 require(scope=='operation' and paths and isinstance(aspect,str) and
                         re.fullmatch('[a-z][a-z0-9-]{0,62}',aspect),'Invalid operation aspect')
             key, status = text(row['id']),row['status']
-            require(key==row['id'] and key in levels,f'{key}: incompatible scope {scope}')
+            local=key.startswith('project/')
+            require(key==row['id'] and (local or key in levels),f'{key}: incompatible scope {scope}')
+            if local:
+                require(paths and scope=='operation' and re.fullmatch('project/[a-z][a-z0-9-]{0,62}',key)
+                        and status=='FAIL' and row.get('category') in ('risk','defect'),
+                        'Expected a scoped project contract violation')
+                fields(row.get('basis'),'promise at')
+                text(row['basis']['promise'])
+                depth.location(row['basis']['at'])
+            else:
+                require('basis' not in row,'A catalog rule cannot redefine its basis')
             require(job['role']=='trace' or prefix(key) in job['areas'],f'{key}: outside assignment')
             require((key,aspect) not in checked,f'{key}: duplicate on {target}')
             for path in paths:
@@ -154,11 +166,11 @@ def assess(job, reply, rules, facts):
                 require(not tags or (aspect and None not in tags and aspect not in tags),
                         f'{key}: repeated path {path}')
                 tags.add(aspect)
-            require(all(v[key]==levels[key] for v in variants),
+            require(local or all(v[key]==levels[key] for v in variants),
                     f'{key}: split paths with different applicability')
             checked.add((key,aspect))
             require(status in ('PASS','FAIL','PARTIAL','UNKNOWN','N/A'),'Unexpected status')
-            level = levels[key]['level']
+            level = 'project' if local else levels[key]['level']
             require(status!='N/A' or level=='na',f'{key}: exclusion requires facts or a complete window')
             category = row.get('category',{'PASS':'observation','N/A':'excluded',
                                            'PARTIAL':'question','UNKNOWN':'question'}.get(status))
@@ -180,8 +192,13 @@ def assess(job, reply, rules, facts):
             check = dict(row,path=target)
             check.pop('category',None)
             check.pop('aspect',None)
-            observations({'observations':[check]},levels,[target],'audit')
-            relevant = set(re.findall('[a-z0-9]+',' '.join(rules[key][l] for l in pl.LEVELS)))
+            if local:
+                require('nextCheck' not in row,'A violation must have evidence')
+                text(row['source'])
+                require(row['priority'] in ('P0','P1','P2','P3'),'Invalid project priority')
+            else:
+                observations({'observations':[check]},levels,[target],'audit')
+            relevant = set() if local else set(re.findall('[a-z0-9]+',' '.join(rules[key][l] for l in pl.LEVELS)))
             context = dict(facts={k:v for k,v in profile.items() if k in relevant},
                            events=sorted(events),complete=complete,
                            eventSource=subject.get('eventSource',''),entries=[])
@@ -194,8 +211,10 @@ def assess(job, reply, rules, facts):
                     events=seed.get('events',[]),eventSource=seed.get('eventSource',''),
                     complete=seed.get('complete',False)))
             rows.append(dict(row,profile=context,category=category,scope=scope,target=target,paths=paths,
-                             level=level,ceiling=levels[key]['ceiling'],profileSource=source,
+                             level=level,ceiling=level if local else levels[key]['ceiling'],profileSource=source,
                              key=f"F{job['number']}.{len(rows)+1}",decision=''))
+            if local:
+                rows[-1]['challenge']=True
     if 'scenarios' in job:
         from flows import validate_results
         validate_results(job,reply,rows)
@@ -245,6 +264,8 @@ def project(rows, decisions):
             verdict = decisions.get(row['key'],{})
             row['decision'] = verdict.get('decision','pending')
             row['verification'] = verdict.get('source','Требуется независимая сверка')
+            if 'rootCause' in verdict:
+                row['rootCause']=verdict['rootCause']
             if 'counterexample' in verdict:
                 row['counterexample']=verdict['counterexample']
                 row['quality']=verdict['quality']
@@ -372,6 +393,17 @@ def accept(state,reply):
     require(job is not None,'Unknown or already consumed token')
     bounds=state.get('depthPlan',{}).get('bounds')
     depth.validate(job,reply,bounds)
+    if 'clarifications' in reply:
+        import recheck
+        recheck.validate(job,reply,bounds)
+    if bounds is not None:
+        for subject in array(reply.get('subjects',[])):
+            require(isinstance(subject,dict),'Expected subject')
+            for check in array(subject.get('checks',[])):
+                require(isinstance(check,dict),'Expected check')
+                if 'basis' in check:
+                    fields(check['basis'],'promise at')
+                    depth.location(check['basis']['at'],bounds)
     if 'invariants' in reply:
         import invariants
         import flows
@@ -386,7 +418,11 @@ def accept(state,reply):
         expected = {c['key'] for c in job['claims']}
         challenge = {c['key'] for c in job['claims'] if c.get('challenge')}
         for v in array(reply['verdicts']):
-            fields(v,'key decision source','counterexample quality')
+            fields(v,'key decision source','counterexample quality rootCause')
+            if 'rootCause' in v:
+                fields(v['rootCause'],'boundary mechanism')
+                for name in v['rootCause'].values():
+                    require(text(name)==name,'Noncanonical cause')
             if text(v['key']) in challenge and v['decision']!='unknown':
                 text(v.get('counterexample'))
                 quality=v.get('quality')
@@ -429,7 +465,7 @@ def audit(payload,replies=(),limit=None,width=None,export=False):
 
 def validate_reply(job,reply):
     """Offline preflight without disclosing other jobs or the full session."""
-    fields(job,'role number round revision digest token','areas paths claims intent focus profile sources retryOf contexts flow scenarios lens direction contracts shared depth probes discover missingPromises questions')
+    fields(job,'role number round revision digest token','areas paths claims intent focus profile sources retryOf contexts flow scenarios lens direction contracts shared depth probes discover missingPromises questions guidance recheck')
     require(job['digest']==pl.digest(),'Changed catalog')
     require(job['role'] in ('trace','practice','verify'),'Unexpected role')
     if job.get('intent')=='scenario' or 'flow' in job or 'scenarios' in job:

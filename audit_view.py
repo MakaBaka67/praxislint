@@ -73,6 +73,12 @@ def evidence(rows):
             refs.append(e(row['priority']))
         parts.append(f'<div class="row">{tag(row["status"])} <small>{" · ".join(refs)}</small>'
                      f'<p>{e(row["source"])}</p>')
+        if row.get('basis'):
+            parts.append('<p><b>Контракт проекта</b> · '+e(row['basis']['promise'])+
+                         ' · '+e(row['basis']['at'])+'</p>')
+        if row.get('rootCause'):
+            parts.append('<p>Общая причина · '+e(row['rootCause']['boundary'])+
+                         ' · '+e(row['rootCause']['mechanism'])+'</p>')
         if row.get('guarantee'):
             from guarantees import describe
             parts.append('<p><b>Гарантия</b> · '+e(describe(row['guarantee']))+'</p>')
@@ -270,6 +276,9 @@ def render(report):
                    priority='Приоритет',rule='Применимость правила')
         for key,count in stats['failed'].items():
             parts.append(f'<p>{names[key]} · не прошли проверку {count}</p>')
+    if 'clarificationCoverage' in report:
+        import recheck
+        parts.append(recheck.section(report['clarificationCoverage']))
     if 'invariantCoverage' in report:
         import invariants
         parts.append(invariants.section(report['invariantCoverage']))

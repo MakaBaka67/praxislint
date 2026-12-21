@@ -6,6 +6,7 @@ import sys
 
 import audit
 import invariants
+import recheck
 import depth
 import backlog
 import evidence
@@ -481,7 +482,7 @@ def unresolved(state):
             and i['job']['number'] not in replaced]
 
 
-def revisit_depth(state):
+def revisit_depth(state,data):
     require('depthPlan' in state and state['phase']=='done' and not state.get('deferred')
             and not state['jobs'],'Finish the exhaustive repository queue before revisiting depth')
     progress=depth.coverage(state)
@@ -499,6 +500,16 @@ def revisit_depth(state):
     gaps=[paths[k] for k in paths if k in incomplete and k not in blind]
     queue.extend(dict(role='trace',intent='follow-up',paths=g) for g in chunks(gaps,size))
     queue.extend(depth.assignments(progress['openProbes'],size))
+    if state.get('discoverPromises'):
+        extra=recheck.coverage(state,*data[:2])
+        existing={p['key']:job for job in queue if job['intent']=='follow-up' for p in job['paths']}
+        for task in recheck.jobs(state,dict(untouched=[],invariantCoverage={'open':[]}),paths,extra):
+            for q in task['recheck']:
+                k=q['path']
+                if k not in existing:
+                    existing[k]=dict(role='trace',intent='follow-up',paths=[paths[k]])
+                    queue.append(existing[k])
+                existing[k].setdefault('recheck',[]).append(q)
     require(queue,'No outstanding depth assignments')
     state['phase']='recovery'
 
@@ -510,7 +521,7 @@ def retry_unavailable(state):
     require(failed,'No unavailable assignments')
     for item in failed:
         job=item['job']
-        task={key:job[key] for key in ('role','intent','areas','paths','focus','contexts','claims','flow','scenarios','contracts','probes') if key in job}
+        task={key:job[key] for key in ('role','intent','areas','paths','focus','contexts','claims','flow','scenarios','contracts','probes','recheck') if key in job}
         state['queue'].append(dict(task,retryOf=job['number']))
     state['phase']='recovery'
 
@@ -540,6 +551,8 @@ def context(state,task):
         lens='reverse'
     if lens:
         job.update(lens=lens,direction=survey.LENSES[lens])
+    if task['intent']=='scenario' and state.get('discoverPromises'):
+        job['guidance']=invariants.guidance(task['flow'])
     if task['role']=='trace':
         if 'depthPlan' in state and task['intent']!='scenario':
             if state.get('discoverPromises') and task['intent'] in ('trace','independent','follow-up'):
@@ -618,6 +631,13 @@ def advance(state,data,rules):
             report['untouched']=[p for p in report['untouched'] if p in selected]
             report['areas'],report['rules']=[],[]
             state['queue']=sorted(follow_up(state,report),key=lambda t:t['intent']=='independent')
+        elif (state.get('discoverPromises') and phase in ('follow-up','scenario-gaps')
+              and not state.get('deferred')):
+            state['phase']='clarify'
+            report=evaluated(state,data,rules)
+            report['invariantCoverage']=invariants.review(state)
+            state['queue']=list(recheck.jobs(state,report,audit.mapped_paths(state['plan']),
+                                              recheck.coverage(state,*data[:2])))
         elif phase!='verify':
             state['phase']='verify'
             state['queue']=verification(state,data[0])
@@ -683,6 +703,11 @@ def export(state,data,rules):
         if skipped_cases:
             reasons.append(dict(reason='skippedScenarios',count=skipped_cases))
     if state.get('discoverPromises'):
+        extra=recheck.coverage(state,*data[:2])
+        report['clarificationCoverage']=extra
+        unanswered=sum(q['status']=='unanswered' for q in extra['questions'])
+        if unanswered:
+            reasons.append(dict(reason='unansweredClarifications',count=unanswered))
         inv=invariants.review(state)
         report['invariantCoverage']=inv
         if inv['open']:
@@ -695,7 +720,7 @@ def export(state,data,rules):
                              ('unmappedProbes',progress['unmapped'])]:
             if values:
                 reasons.append(dict(reason=label,count=len(values)))
-    uncertain=any(r['status'] in ('UNKNOWN','PARTIAL') for r in report['checks'])
+    uncertain=bool(report.get('clarificationCoverage',{}).get('open')) or any(r['status'] in ('UNKNOWN','PARTIAL') for r in report['checks'])
     if 'flows' in state:
         unassigned=set(details['unassigned'])-set(report.get('invariantCoverage',{}).get('simple',[]))
         uncertain=uncertain or bool(details['open'] or unassigned)
@@ -802,11 +827,11 @@ def program(payload,replies=(),*,pause=False,resume=False,extend=None,report=Fal
         audit.accept(state,reply)
     if retry:
         retry_unavailable(state)
-    if revisit:
-        revisit_depth(state)
     facts,_,catalog,_=pl.load()
     rules={r['id']:r for r in catalog}
     data=audit.review_data(state,rules,facts)
+    if revisit:
+        revisit_depth(state,data)
     if state.get('discoverPromises'):
         for row in data[0]:
             if row['category'] in audit.ACTION:

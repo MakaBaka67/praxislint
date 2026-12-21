@@ -109,3 +109,26 @@ def section(data):
         notes.extend(c['unknown'] for c in data['unknown'].get(key,[]))
         lines.append(f'<p>{escape(key)} · {escape(" · ".join(notes) or "Уточнить гарантию и последствия")}</p>')
     return ''.join(lines)+'</details>'
+
+
+def guidance(flow):
+    """Portable review prompts. Keep the frozen scenario list backward compatible."""
+    traits=set(flow['traits'])
+    hints=['Сверь результат у потребителя с реализацией, руководством и тестами. '
+           'Найди проверку всей последовательности, включая следующий вызов. '
+           'Отдельные тесты шагов не доказывают их совместимость.',
+           'Попытайся опровергнуть предположение. Для каждого независимого последствия '
+           'задай минимальную правку, проверку до и после и соседний штатный случай.']
+    if traits & {'effect','handoff','queue','durable','retry','remote'}:
+        hints.append('Проследи границу принятия, подтверждение и повторное чтение на обеих сторонах. '
+                     'Различай отказ до эффекта, неизвестный исход и позднее сообщение.')
+    if traits & {'stream','deadline','remote','scheduled'}:
+        hints.append('Разбери зависание на каждом этапе, включая обработку ошибок и завершение. '
+                     'Кто остановит ожидание и сколько работы останется?')
+    if traits & {'collection','batch','bounded','artifact'}:
+        hints.append('Сравни набор до и после записи, повторное вычисление, рост за много запусков '
+                     'и стоимость чтения одной записи в большом наборе.')
+    if traits & {'rollback','concurrent','versioned'}:
+        hints.append('Проверь владельца перед последней записью, позднюю ошибку и отмену. '
+                     'Что увидит вызывающий при смене версии во время операции?')
+    return hints
