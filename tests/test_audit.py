@@ -213,3 +213,37 @@ class Portfolio(unittest.TestCase):
         self.assertEqual(out['byKind']['product'],dict(reviewed=1,decided=0,total=150))
         self.assertTrue(all(a['overview'] for a in out['areas']))
         self.assertIn('0 из 181 ID',render(out))
+
+    def test_nested_samples_cannot_hide_conflicting_events_or_facts(self):
+        s=audit(plan(2),limit=3,width=2)
+        j=s['jobs'][1]
+        single=sample('DAT-001')
+        single.update(scope='operation',paths=['E1'],facts=dict(effect=True,retry=True),
+                      events=['user.changed'],eventSource='diff:5')
+        multiple=sample('DOC-003',status='N/A')
+        multiple.update(scope='operation',paths=['E1','E2'],complete=True,eventSource='history')
+        mismatch=sample('REL-002',status='N/A')
+        mismatch.update(scope='operation',paths=['E1','E2'],facts=dict(retry=False))
+        for group in (multiple,mismatch):
+            for subjects in ([group,single],[single,group]):
+                with self.assertRaisesRegex(ValueError,'conflicting shared'):
+                    validate_reply(j,dict(token=j['token'],subjects=subjects))
+
+    def test_group_hold_does_not_overwrite_individual_verdict(self):
+        s=audit(plan(1),limit=3,width=2)
+        a,b=s['jobs']
+        sub=proposal()
+        sub.update(scope='operation',facts=dict(effect=True,retry=True),paths=['E1'])
+        sub['checks']=[dict(sub['checks'][0],id=k,priority='P1',category='risk')
+                       for k in ['DAT-001','REL-002']]
+        s=audit(s,[practice(a),dict(token=b['token'],subjects=[sub])])
+        j=s['jobs'][0]
+        v=[dict(key=c['key'],decision=d,source=d+' source')
+           for c,d in zip(j['claims'],['confirmed','disputed'])]
+        end=audit(s,[dict(token=j['token'],verdicts=v)])
+        first,second=audit(end,export=True)['checks']
+        self.assertEqual(first['decision'],'confirmed')
+        self.assertEqual(first['verification'],'confirmed source')
+        self.assertEqual(first['heldBy'],second['key'])
+        self.assertEqual(first['category'],'question')
+        self.assertEqual(second['decision'],'disputed')

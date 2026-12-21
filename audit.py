@@ -71,6 +71,7 @@ def assess(job, reply, rules, facts):
     allowed = {p['key'] for p in job.get('paths',[])}
     rows, profiles = [], []
     seen, assignments = set(), set()
+    windows = {}
     assigned = {p['key']:p for p in job.get('paths',[])}
     for subject in array(reply['subjects']):
         fields(subject,'target scope source facts checks','events complete eventSource paths')
@@ -101,6 +102,20 @@ def assess(job, reply, rules, facts):
                     joined[k]=v
             require((not closed or events<=prior) and (not complete or prior<=events),
                     'Incompatible event windows')
+            # A path shared between two samples cannot change its profile
+            # or event window merely because one answer groups more paths.
+            shared = (scope,target,path)
+            if shared in windows:
+                known,previous,full = windows[shared]
+                require(all(v is None or known.get(k) in (None,v) for k,v in joined.items()),
+                        f'{path}: conflicting shared profile')
+                require((not full or events|prior<=previous) and
+                        (not (complete or closed) or previous<=events|prior),
+                        f'{path}: conflicting shared window')
+                known.update({k:v for k,v in joined.items() if v is not None})
+                windows[shared]=(known,previous|prior|events,full or complete or closed)
+            else:
+                windows[shared]=(dict(joined),prior|events,complete or closed)
             levels = {key:match(rule,joined,events|prior,complete or closed,'audit')
                       for key,rule in rules.items() if scope in rule['scopes']}
             variants.append(levels)
@@ -204,8 +219,11 @@ def project(rows, decisions):
             continue
         blocker = pending.get(identity(row))
         if blocker:
-            row.update(status='UNKNOWN',category='question',decision=blocker['decision'],
-                       verification=blocker['verification'],nextCheck=blocker['verification'])
+            reason=blocker['verification']
+            if row['key']!=blocker['key']:
+                row['heldBy']=blocker['key']
+                reason=f"Сверить связанную причину {blocker['key']} · {reason}"
+            row.update(status='UNKNOWN',category='question',nextCheck=reason)
             for k in DETAILS.split():
                 row.pop(k,None)
 
