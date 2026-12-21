@@ -197,13 +197,18 @@ def main():
     actions = parser.add_subparsers(dest='action', required=True)
     for name in ('check','build','plan','report'):
         actions.add_parser(name)
+    actions.add_parser('coverage').add_argument('--html',action='store_true')
+    from discovery import discover, parser_args
+    parser_args(actions.add_parser('map'))
     flat = actions.add_parser('select')
     flat.add_argument('--area')
     flat.add_argument('--kind', choices=KINDS)
     flat.add_argument('--event', action='append')
     args = parser.parse_args()
     try:
-        if args.action == 'build':
+        if args.action == 'map':
+            print(json.dumps(discover(args.repo, args.revision), ensure_ascii=False, indent=2))
+        elif args.action == 'build':
             build()
         elif args.action == 'check':
             if (ROOT / 'catalog.html').read_text(encoding='utf8') != render():
@@ -211,7 +216,13 @@ def main():
             print('OK:', len(load()[2]), 'rules', digest())
         else:
             payload = strict_json(sys.stdin.read())
-            if args.action == 'select':
+            if args.action == 'coverage':
+                from deep_audit import coverage, render as render_coverage
+                if args.html:
+                    print(render_coverage(payload))
+                    return
+                result = coverage(payload)
+            elif args.action == 'select':
                 result = select(payload, args.area, args.kind, args.event)
             else:
                 from assessment import run

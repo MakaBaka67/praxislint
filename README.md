@@ -2,7 +2,7 @@
 
 **Choose engineering practices by risk. Turn evidence into reviewable tasks.**
 
-Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](catalog.html) locally or run the Python examples below. Two optional agent skills use the same rules. The CLI evaluates supplied evidence and makes no model calls. Reviewers remain responsible for scope and findings.
+Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](catalog.html) locally or run the Python examples below. Two optional agent skills use the same rules. The optional map command reads a local Git commit. Coverage tracks each entry, path and rule. The CLI makes no model calls. Reviewers remain responsible for scope and findings.
 
 ## Как начать за минуту
 
@@ -28,7 +28,7 @@ Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](cat
 
 ## Запуск из доверенной копии
 
-Python 3.10+ со стандартной библиотекой. Команды выполняются из корня. CLI не сканирует репозиторий. Агент или человек собирает факты и проверяет свидетельства.
+Python 3.10+ со стандартной библиотекой. Команды выполняются из корня. Только команда map читает локальный Git-снимок. Остальные команды используют комплект правил и переданные данные. Агент или человек проверяет факты и свидетельства.
 
 ```sh
 python3 praxislint.py check
@@ -39,6 +39,20 @@ python3 bundle.py
 ```
 
 [Входные данные и выход CLI](docs/usage.md) · [Только новые замечания](docs/usage.md#только-новые-замечания) · [Как изменить правила и повторить тесты](CONTRIBUTING.md) · [Редакционный стандарт](docs/authoring.md)
+
+## Карта операций и глубокий аудит
+
+Попросите навык «Проведи глубокий аудит проекта по PraxisLint и покажи, что осталось проверить». Агент сам строит [карту операций](docs/deep.md), уточняет границы по коду и распределяет проверки по риску. Для небольшого PR достаточно обычного ревью.
+
+Для просмотра учебной карты без доступа к чужому проекту выполните в доверенной копии.
+
+```sh
+out=$(mktemp -d)
+python3 praxislint.py coverage --html < examples/deep.json > "$out/demo.html"
+echo "$out/demo.html"
+```
+
+Откройте локальный HTML. Раскройте операцию print и сравните три пути одной проверки. Для реального проекта используйте [команды map и coverage](docs/usage.md#карта-и-покрытие). Сохраняйте данные карты вне публичного репозитория.
 
 ## Навыки для команды
 

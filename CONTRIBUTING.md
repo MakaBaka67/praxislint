@@ -11,7 +11,9 @@ python3 praxislint.py build
 python3 praxislint.py check
 python3 -m unittest discover -s tests -v
 node tests/browser.cjs
+python3 praxislint.py coverage < examples/deep.json > /dev/null
 python3 bundle.py
+python3 -c 'import bundle; bundle.verify("praxislint-skills.zip", dict(bundle.files()))'
 ```
 
 4. В PR покажите разницу выборки и способ проверки. Не включайте личные экспорты обсуждений и собранный архив. Вклад распространяется на условиях [Apache-2.0](LICENSE).

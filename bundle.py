@@ -74,6 +74,9 @@ def _files():
     for skill in (INIT, REVIEW):
         base = ROOT / 'skills' / skill
         yield skill + '/SKILL.md', (base / 'SKILL.md').read_bytes()
+        if skill == REVIEW:
+            yield skill + '/scripts/discovery.py', (ROOT / 'discovery.py').read_bytes()
+            yield skill + '/references/deep.md', (ROOT / 'docs/deep.md').read_bytes()
         if skill == INIT:
             yield skill + '/' + POLICY, (base / POLICY).read_bytes()
         yield skill + '/LICENSE', (ROOT / 'LICENSE').read_bytes()
@@ -109,6 +112,7 @@ def validate(items):
     expected = {skill + '/' + n for skill in (INIT, REVIEW)
                 for n in required | {'SKILL.md', 'LICENSE'}}
     expected.add(INIT + '/' + POLICY)
+    expected.update({REVIEW + '/scripts/discovery.py', REVIEW + '/references/deep.md'})
     if expected != items.keys():
         raise ValueError(f'Состав архива: {sorted(expected ^ items.keys())}')
     for skill in (INIT, REVIEW):

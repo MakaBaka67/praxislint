@@ -74,6 +74,8 @@ class Catalog(unittest.TestCase):
     def test_bundle(self):
         all_files = dict(files())
         for name, data in all_files.items():
+            if not name.endswith(".md"):
+                continue
             for link in re.findall(r'\]\(([^)]+)\)', data.decode()):
                 if not link.startswith('https://'):
                     self.assertIn(str(PurePosixPath(name).parent / link), all_files)

@@ -1,0 +1,88 @@
+{
+  "inventory": {
+    "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entries": [
+      {
+        "id": "E1",
+        "surface": "http",
+        "label": "POST /passes",
+        "source": "print.py:1"
+      },
+      {
+        "id": "E2",
+        "surface": "http",
+        "label": "GET /health",
+        "source": "status.py:1"
+      }
+    ],
+    "stats": {}
+  },
+  "inventoryDigest": "83eafc5cb3f36c151eaeb6466b8d3baaf6f73d425f8cc1d1932fefabe33e7354",
+  "audit": {
+    "mode": "audit",
+    "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "window": "snapshot",
+    "kinds": [
+      "product",
+      "change",
+      "agent",
+      "maturity"
+    ],
+    "operations": [
+      {
+        "component": "print.py",
+        "operation": "print",
+        "entries": [
+          "E1"
+        ],
+        "paths": [
+          "E1",
+          "late",
+          "parallel"
+        ],
+        "source": "print.py:1",
+        "effect": "Печать пропуска",
+        "risk": "high",
+        "reason": "Дубликат недопустим",
+        "facts": [
+          {
+            "key": "effect",
+            "value": true,
+            "source": "contract.md"
+          }
+        ],
+        "observations": [
+          {
+            "id": "DAT-001",
+            "path": "E1",
+            "status": "FAIL",
+            "source": "proxy.ini:2",
+            "priority": "P1",
+            "cause": "повтор после тайм-аута",
+            "consequence": "второй пропуск",
+            "fix": "отключить повтор POST",
+            "acceptance": "после потери ответа одна печать, новая заявка печатается независимо"
+          },
+          {
+            "id": "DAT-001",
+            "path": "late",
+            "status": "UNKNOWN",
+            "source": "нет журнала",
+            "nextCheck": "проверить поздний ответ"
+          }
+        ]
+      },
+      {
+        "component": "status.py",
+        "operation": "http router",
+        "entries": [
+          "E2"
+        ],
+        "paths": [
+          "E2"
+        ]
+      }
+    ]
+  },
+  "budget": 1
+}

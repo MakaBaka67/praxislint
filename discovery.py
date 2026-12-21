@@ -1,0 +1,163 @@
+"""Read a bounded set of Git blobs, without checkout, filters or project code."""
+import argparse
+from collections import Counter, defaultdict
+import hashlib
+import json
+import os
+from pathlib import PurePosixPath
+import re
+import subprocess
+import sys
+
+MAX_BYTES = 512 * 1024
+MAX_TOTAL = 32 * 1024 * 1024
+MAX_FILES = 5000
+MAX_ENTRIES = 4000
+SKIP = {'node_modules','vendor','dist','build','target','fixtures','tests','test',
+        '__tests__','examples','testdata','generated','.venv','.git'}
+SOURCES = {'.py','.go','.js','.ts','.jsx','.tsx','.rs','.java','.rb','.kt'}
+ROUTE = re.compile(
+    r"""(?m)^[ \t]*@?([\w.]+)\.(get|post|put|patch|delete|head|options)\(\s*["'`]((?:/[\w./:~{}*<>-]*)?)["'`]""",
+    re.I)
+FUNCTION = re.compile(r'(?m)^(?:async )?def ([a-zA-Z]\w*)\(')
+COMMAND = re.compile(r"""(?m)^[ \t]*(?:[\w.]+\.add_parser\(|Use:\s*)\s*["']([\w-]+)""")
+LABEL = re.compile(r'[\w. /:-]{1,100}')
+
+
+def fingerprint(inventory):
+    data = json.dumps(inventory, sort_keys=True, separators=(',', ':')).encode()
+    return hashlib.sha256(data).hexdigest()
+
+
+def git(repo, *args, data=None):
+    env = {k:v for k,v in os.environ.items() if not k.startswith('GIT_')}
+    env.update(GIT_TERMINAL_PROMPT='0', GIT_OPTIONAL_LOCKS='0')
+    try:
+        return subprocess.run(['git','--no-lazy-fetch','--no-replace-objects','-C',repo,*args],
+                              input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              check=True, env=env).stdout
+    except subprocess.CalledProcessError as exc:
+        raise ValueError('Cannot read local Git snapshot. Check repository, commit and Git support for --no-lazy-fetch') from exc
+
+
+def eligible(path):
+    p = PurePosixPath(path.lower())
+    if SKIP.intersection(p.parts) or re.search(r'(^test_|_test\.|\.(test|spec)\.)', p.name):
+        return False
+    return (p.suffix in SOURCES or p.name in {'commands.json','catalog.json','werf.yaml',
+            '.gitlab-ci.yml','dockerfile'} or
+            (p.parts[:2] == ('.github','workflows') and p.suffix in {'.yml','.yaml'}))
+
+
+def blobs(repo, revision, stats):
+    if not re.fullmatch('[0-9a-f]{40}|[0-9a-f]{64}', revision):
+        raise ValueError('Expected full commit ID')
+    if not repo or git(repo, 'rev-parse', '--show-prefix') != b'\n':
+        raise ValueError('Use the authorized repository root, not a subdirectory')
+    if git(repo, 'cat-file', '-t', revision).strip() != b'commit':
+        raise ValueError('Expected a commit')
+    tree = git(repo, 'ls-tree', '-rlz', revision)
+    pending = []
+    size = 0
+    for item in tree.split(b'\0'):
+        if not item:
+            continue
+        header, raw = item.split(b'\t', 1)
+        mode, _, oid, length = header.split()
+        path = raw.decode('utf8', 'replace')
+        if mode not in (b'100644',b'100755'):
+            stats['nonRegular'] += 1
+        elif not path.isprintable() or '\ufffd' in path or not eligible(path):
+            stats['filtered'] += 1
+        elif int(length) > MAX_BYTES or size+int(length) > MAX_TOTAL or len(pending) >= MAX_FILES:
+            stats['overLimit'] += 1
+        else:
+            size += int(length)
+            pending.append((path, oid, int(length)))
+    if not pending:
+        return
+    data = git(repo,'cat-file','--batch', data=b''.join(oid+b'\n' for _,oid,_ in pending))
+    pos = 0
+    for path, oid, length in pending:
+        end = data.index(b'\n', pos)
+        if data[pos:end].split() != [oid,b'blob',str(length).encode()]:
+            raise ValueError('Incomplete Git snapshot')
+        body = data[end+1:end+1+length]
+        pos = end + length + 2
+        if b'\0' in body:
+            stats['binary'] += 1
+            continue
+        stats['read'] += 1
+        yield path, body.decode('utf8','replace')
+
+
+def signals(path, body):
+    """Surface, tentative group, label, location. Never infer risk or compliance."""
+    p = PurePosixPath(path)
+    if p.suffix == '.json':
+        try:
+            rows = json.loads(body)
+        except (ValueError, RecursionError):
+            return
+        if isinstance(rows, list):
+            for n, row in enumerate(rows):
+                if not isinstance(row,dict):
+                    continue
+                name, method = row.get('name'), row.get('method')
+                if isinstance(name,str) and LABEL.fullmatch(name) and method in ('GET','POST','PUT','PATCH','DELETE'):
+                    yield 'command',method,method+' '+name, f'#/{n}'
+        return
+    if p.suffix not in SOURCES:
+        yield 'delivery',p.name,p.name,''
+        return
+    def loc(m):
+        return ':' + str(body.count('\n', 0, m.start())+1)
+    if p.name in ('main.go','main.rs','main.py','__main__.py','cli.py','cli.go'):
+        yield 'entry',p.stem,str(p.parent.name or p.name),''
+    if 'routes' in p.parts and p.suffix in {'.tsx','.jsx'}:
+        yield 'screen',p.stem,p.stem,''
+    for m in ROUTE.finditer(body):
+        receiver, verb, route = m.groups()
+        if route or m[0].lstrip().startswith('@'):
+            yield 'http',receiver,verb.upper()+' '+(route or '<mount>'),loc(m)
+    for m in FUNCTION.finditer(body):
+        name = m[1]
+        if name.endswith(('_task','_job')) or {'tasks','jobs','workers'}.intersection(p.parts):
+            yield 'worker',name,name,loc(m)
+    for m in COMMAND.finditer(body):
+        yield 'command',m[1],m[1],loc(m)
+    if p.suffix == '.py' and re.search(r"""(?m)^if __name__\s*==\s*['"]__main__['"]""", body):
+        yield 'script',p.stem,p.stem,''
+
+
+def discover(repo, revision):
+    stats, entries, groups = Counter(), [], defaultdict(list)
+    for path, body in blobs(repo, revision, stats):
+        for surface, group, label, suffix in signals(path, body):
+            if len(entries) >= MAX_ENTRIES:
+                stats['truncated'] += 1
+                break
+            key = 'E'+str(len(entries)+1)
+            entries.append(dict(id=key, surface=surface, label=label, source=path+suffix))
+            groups[path, surface+' '+group].append(key)
+    inventory = dict(revision=revision, entries=entries, stats=dict(stats))
+    operations = [dict(component=p, operation=name, entries=ids, paths=list(ids))
+                  for (p,name),ids in groups.items()]
+    return dict(inventory=inventory, inventoryDigest=fingerprint(inventory),
+                audit=dict(mode='audit',revision=revision,window='snapshot',
+                           kinds=['product','change','agent','maturity'],operations=operations))
+
+
+def parser_args(parser):
+    parser.add_argument('repo')
+    parser.add_argument('revision', help='Full local commit ID')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser_args(parser)
+    args = parser.parse_args()
+    try:
+        json.dump(discover(args.repo,args.revision), sys.stdout, ensure_ascii=False, indent=2)
+    except (ValueError, OSError) as err:
+        parser.error(str(err))
