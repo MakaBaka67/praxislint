@@ -142,3 +142,25 @@ def for_backlog(data):
         yield dict(id='evidence/'+kind,key=key,scope='operation',category='question',target=target,
                    paths=paths,status='UNKNOWN',source=source,nextCheck=prompt)
     require(not pending,'Missing clarification')
+
+
+def promise_questions(data):
+    """Group the same open question without expanding an already resolved path."""
+    require(isinstance(data,dict) and isinstance(data.get('unknown'),dict),'Expected invariant coverage')
+    pending=set(strings(data.get('open')))
+    groups=defaultdict(set)
+    for path,cards in data['unknown'].items():
+        # Older reports could omit an unknown from open when a different
+        # promise was already assigned. Preserve those questions as well.
+        text(path)
+        for card in array(cards):
+            require(isinstance(card,dict) and path in strings(card.get('paths')),'Invalid invariant question')
+            groups[text(card.get('unknown'))].add(path)
+            pending.discard(path)
+    for path in sorted(pending):
+        groups['Установить гарантию или обосновать исключение для входа '+path].add(path)
+    for question,keys in groups.items():
+        paths=sorted(keys)
+        yield dict(id='evidence/promise',key='Q-'+fingerprint([question,paths])[:20],
+                   scope='operation',category='question',target='Граница операции',paths=paths,
+                   status='UNKNOWN',source=', '.join(paths),nextCheck=question)

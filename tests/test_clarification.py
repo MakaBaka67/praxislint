@@ -127,11 +127,20 @@ class P4(unittest.TestCase):
         self.assertIn('may fail',audit_view.render(r))
         self.assertIn(dict(reason='unansweredClarifications',count=1),r['blockers'])
         b=backlog.build(r,dict(id='strip'))
-        self.assertEqual([v['id'] for v in b['questions'] if v['id'].startswith('evidence/')],['evidence/docs'])
+        self.assertEqual([v['id'] for v in b['questions'] if v['id'].startswith('evidence/')],['evidence/docs','evidence/promise'])
         import evidence_requests
         self.assertTrue(evidence_requests.build(b)['requests'])
         t=program(s,revisit=True)
         self.assertEqual([q['kind'] for j in t['jobs'] for q in j.get('recheck',[])],['docs'])
+
+    def test_same_question_survives_partial_resolution(self):
+        q=dict(paths=['E1','E2'],unknown='Where is the consumer?')
+        b=backlog.build(dict(digest='catalog',revision='test',checks=[],
+            invariantCoverage=dict(assigned=['E1','E2'],open=['E2','E3'],unknown={'E2':[q]})),dict(id='strip'))
+        self.assertEqual([v['paths'] for v in b['questions']],[['E2'],['E3']])
+        self.assertEqual(b['questions'][0]['nextCheck'],q['unknown'])
+        self.assertEqual(len(list(recheck.promise_questions(dict(
+            open=['E1','E2'],unknown={'E1':[q],'E2':[q]})))),1)
 
     def test_unassigned_questions_rejected_and_quick_unaffected(self):
         with self.assertRaises(ValueError):

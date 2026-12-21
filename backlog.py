@@ -369,6 +369,9 @@ def build(report, project, previous=None):
     if 'clarificationCoverage' in report:
         from recheck import for_backlog
         questions.extend(for_backlog(report['clarificationCoverage']))
+    if 'invariantCoverage' in report:
+        from recheck import promise_questions
+        questions.extend(promise_questions(report['invariantCoverage']))
     scenario=report.get('scenarioCoverage',{})
     require(isinstance(scenario,dict),'Invalid scenario coverage')
     operations={}
