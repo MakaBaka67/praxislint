@@ -103,6 +103,12 @@ def finding_key(project, row):
         paths.append((text(entry.get('operation')), label, source))
     require(len(paths) == len(row['paths']), 'Expected audit path descriptions')
     identity = [project, row['scope'], row['target'], row['id'], sorted(paths)]
+    if 'guarantee' in row:
+        from guarantees import identity as guarantee_identity
+        fields(row['guarantee'],'operation stage condition promise source checks')
+        identity.append(guarantee_identity(row['guarantee']))
+    elif 'aspect' in row:
+        identity.append(text(row['aspect']))
     return 'B-' + fingerprint(identity)[:24]
 
 
@@ -205,7 +211,8 @@ def build(report, project, previous=None):
         flow_id=text(result.get('flow'))
         require(flow_id in operations,'Invalid open scenario')
         flow=operations[flow_id]
-        paths=strings(flow.get('paths'))
+        paths=strings(result.get('paths',flow.get('paths')))
+        require(paths and set(paths)<=set(strings(flow.get('paths'))),'Invalid scenario paths')
         if missing:
             require(set(missing)<=set(paths) and result.get('open') is True
                     and result.get('refs') and 'nextCheck' not in result,
@@ -334,6 +341,9 @@ def observation(row):
     else:
         yield 'Проверка', ' · '.join([row['id'], row['status'], row['category'],
                                       row['scope'], row['target'], *row['paths']])
+    if row.get('guarantee'):
+        from guarantees import describe
+        yield 'Гарантия', describe(row['guarantee'])
     yield 'Свидетельство', row['source']
     if row.get('verification'):
         yield 'Сверка', row['decision'] + ' · ' + row['verification']

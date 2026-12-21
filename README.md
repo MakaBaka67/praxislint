@@ -2,7 +2,7 @@
 
 **Choose engineering practices by risk. Turn evidence into reviewable tasks.**
 
-Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](catalog.html) locally or run the Python examples below. Two optional agent skills use the same rules. The optional map command reads a local Git commit. Coverage tracks each entry, path and rule. The wave command allocates disjoint review jobs, validates responses and reserves an independent check for high-priority findings. Use audit for cross-project practices, scoped evidence gaps, operation traces and independent review of recommendations. The program command adds resumable audits, evidence discovery and local JSON, Markdown and HTML handoff. Use flows to connect inputs to observable business outcomes and trace recovery. Use requests to group missing evidence, and the blind benchmark to measure review quality. The CLI makes no model calls. Reviewers remain responsible for scope and findings.
+Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](catalog.html) locally or run the Python examples below. Two optional agent skills use the same rules. The optional map command reads a local Git commit. Coverage tracks each entry, path and rule. The wave command allocates disjoint review jobs, validates responses and reserves an independent check for high-priority findings. Use audit for cross-project practices, scoped evidence gaps, operation traces and independent review of recommendations. The program command adds resumable audits, evidence discovery and local JSON, Markdown and HTML handoff. Use flows to connect inputs to observable business outcomes, background jobs and the data lifecycle. Compare guarantees by stage and condition before resolving conflicting checks. Use requests to group missing evidence, and the blind benchmark to measure review quality. The CLI makes no model calls. Reviewers remain responsible for scope and findings.
 
 ## Как начать за минуту
 
@@ -16,8 +16,9 @@ Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](cat
 ## Проверка сценариев отказа
 
 1. На важном проекте попросите «Построй карту бизнес-операций, проверь отказ, повтор и восстановление. Покажи, какие выводы доказаны, что нужно уточнить и где смотреть основания». Сопоставьте [операции и сценарии](docs/flows.md) с контрактами. Карта кандидатов сама по себе не доказывает связи.
-2. Сверьте [сбор свидетельств](docs/requests.md). Начните с краткой сводки по доступным материалам и адресатам. Владелец уточняет только существенные пробелы.
-3. Для проверки качества самого инструмента используйте [слепые синтетические примеры](docs/benchmark.md). Сравнивайте причины и эффекты отдельно от числа замечаний.
+2. Найдите [регламентные задачи](docs/activity.md) в фиксированном снимке. Проследите остановку, повторный запуск, сохранение и чтение результатов. При противоречиях сопоставьте [гарантии](docs/guarantees.md) и сохраните источники разделения.
+3. Сверьте [сбор свидетельств](docs/requests.md). Начните с краткой сводки по доступным материалам и адресатам. Владелец уточняет только существенные пробелы.
+4. Для проверки качества самого инструмента используйте [слепые синтетические примеры](docs/benchmark.md). В серии advanced по четыре файла на каждый случай. Сравнивайте причины и эффекты отдельно от числа замечаний.
 
 ## Как работает отбор
 

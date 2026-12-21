@@ -12,7 +12,7 @@ from praxislint import ROOT, CAT, LEVELS, VERSION, digest, expand_events, load
 INIT = 'praxislint-init'
 REVIEW = 'praxislint-review'
 POLICY = 'agents/openai.yaml'
-RUNTIME = ('discovery.py','assessment.py','praxislint.py','deep_audit.py','waves.py','runner.py','audit.py','audit_view.py','program.py','evidence.py','backlog.py','flows.py','evidence_requests.py')
+RUNTIME = ('discovery.py','assessment.py','praxislint.py','deep_audit.py','waves.py','runner.py','audit.py','audit_view.py','program.py','evidence.py','backlog.py','flows.py','activity.py','lifecycle.py','guarantees.py','evidence_requests.py')
 EXTRA = ('rules.tsv','sources.tsv','examples.json')
 COMMON = ('profile.md', 'routing.md', 'report.md')
 TABLES = ('ids.tsv', 'facts.tsv', 'events.tsv', 'mapping.tsv','scopes.tsv')
@@ -82,7 +82,7 @@ def _files():
                 yield skill + '/scripts/' + name, (ROOT / name).read_bytes()
             for name in EXTRA:
                 yield skill + '/references/' + name, (CAT / name).read_bytes()
-            for name in ('deep.md','waves.md','audit.md','program.md','evidence.md','backlog.md','flows.md','requests.md'):
+            for name in ('deep.md','waves.md','audit.md','program.md','evidence.md','backlog.md','flows.md','activity.md','guarantees.md','requests.md'):
                 yield skill + '/references/' + name, (ROOT / 'docs' / name).read_bytes()
         if skill == INIT:
             yield skill + '/' + POLICY, (base / POLICY).read_bytes()
@@ -120,7 +120,7 @@ def validate(items):
                 for n in required | {'SKILL.md', 'LICENSE'}}
     expected.add(INIT + '/' + POLICY)
     expected.update(REVIEW + '/scripts/' + name for name in RUNTIME)
-    expected.update(REVIEW + '/references/' + name for name in (*EXTRA,'deep.md','waves.md','audit.md','program.md','evidence.md','backlog.md','flows.md','requests.md'))
+    expected.update(REVIEW + '/references/' + name for name in (*EXTRA,'deep.md','waves.md','audit.md','program.md','evidence.md','backlog.md','flows.md','activity.md','guarantees.md','requests.md'))
     if expected != items.keys():
         raise ValueError(f'Состав архива: {sorted(expected ^ items.keys())}')
     for skill in (INIT, REVIEW):

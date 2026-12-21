@@ -5,6 +5,7 @@ from html import escape
 import re
 
 import audit
+import lifecycle
 from assessment import array, fields, require, strings, text
 from discovery import fingerprint
 
@@ -27,7 +28,7 @@ CASES = (
 def scenarios(flow):
     traits=set(flow['traits'])
     return [dict(id=key,question=question) for key,when,question in CASES
-            if not when or traits.intersection(when)]
+            if not when or traits.intersection(when)]+list(lifecycle.cycles(flow))
 
 
 def resource(path):
@@ -43,7 +44,7 @@ def resource(path):
 
 
 def validate(flow,paths):
-    fields(flow,'id name paths effect source risk reason stages traits')
+    fields(flow,'id name paths effect source risk reason stages traits','cycles')
     for k in ('name','effect','source','reason'):
         text(flow[k])
     require(isinstance(flow['id'],str) and re.fullmatch('[a-z][a-z0-9-]{0,62}',flow['id']),
@@ -57,7 +58,9 @@ def validate(flow,paths):
     for stage in flow['stages']:
         fields(stage,'name source')
         text(stage['source'])
-    strings([s['name'] for s in flow['stages']])
+    names=[s['name'] for s in flow['stages']]
+    require(strings(names)==names,'Use canonical stage names')
+    list(lifecycle.cycles(flow))
 
 
 def compile_map(plan,selected):
@@ -106,13 +109,14 @@ def validate_results(job,reply,rows):
     validate(job['flow'],keys)
     require(keys==set(job['flow']['paths']) and job['scenarios']==scenarios(job['flow']),
             'Inconsistent scenario assignment')
-    expected={c['id'] for c in job['scenarios']}
-    refs={(p,r['id']):r for r in rows for p in r['paths']}
+    expected={c['id']:c for c in job['scenarios']}
+    refs={(p,r['id'],r.get('aspect')):r for r in rows for p in r['paths']}
     for result in array(reply.get('results')):
         fields(result,'case source','checks fault persisted observed recovery counterexample nextCheck')
         key=text(result['case'])
         require(key==result['case'] and key in expected,'Unknown or duplicate scenario')
-        expected.remove(key)
+        case=expected.pop(key)
+        allowed=case.get('paths',keys)
         text(result['source'])
         if 'nextCheck' in result:
             fields(result,'case source nextCheck')
@@ -122,9 +126,9 @@ def validate_results(job,reply,rows):
             text(result.get(name))
         linked=set()
         for link in array(result.get('checks')):
-            fields(link,'path id')
-            pair=(text(link['path']),text(link['id']))
-            require(pair==(link['path'],link['id']) and pair in refs and pair not in linked
+            fields(link,'path id','aspect')
+            pair=(text(link['path']),text(link['id']),text(link['aspect']) if 'aspect' in link else None)
+            require(pair==(link['path'],link['id'],link.get('aspect')) and pair[0] in allowed and pair in refs and pair not in linked
                     and refs[pair]['status']!='N/A','Invalid scenario check reference')
             linked.add(pair)
         require(linked,'Provide a check or a concrete nextCheck')
@@ -134,7 +138,7 @@ def validate_results(job,reply,rows):
 def coverage(state,report):
     """Compute outcomes after projection, including any rejected or disputed checks."""
     document=state['flows']
-    refs={(r['key'].split('.')[0],k,r['id']):r for r in report['checks'] for k in r['paths']}
+    refs={(r['key'].split('.')[0],k,r['id'],r.get('aspect')):r for r in report['checks'] for k in r['paths']}
     answers={}
     traced=set()
     for item in state['history']:
@@ -144,11 +148,12 @@ def coverage(state,report):
         for s in reply.get('subjects',[]):
             if s['scope']=='operation' and any(c['status']!='N/A' for c in s['checks']):
                 traced.update((job['flow']['id'],k) for k in s['paths'])
+        assigned={c['id']:c.get('paths',job['flow']['paths']) for c in job['scenarios']}
         for row in reply.get('results',[]):
-            checks=[refs['F'+str(job['number']),v['path'],v['id']] for v in row.get('checks',[])]
+            checks=[refs['F'+str(job['number']),v['path'],v['id'],v.get('aspect')] for v in row.get('checks',[])]
             outcomes={r['status'] for r in checks if r['scope']=='operation'}
             linked={k for r in checks if r['scope']=='operation' for k in r['paths']}
-            missing=[k for k in job['flow']['paths'] if k not in linked] if checks else []
+            missing=[k for k in assigned[row['case']] if k not in linked] if checks else []
             if missing:
                 outcomes.add('UNKNOWN')
             if any(r['scope']!='operation' and r['status']!='PASS' for r in checks):
@@ -164,11 +169,14 @@ def coverage(state,report):
         untraced.extend(dict(flow=flow['id'],path=k) for k in missing)
         for case in scenarios(flow):
             result=answers.get((flow['id'],case['id']),dict(status='SKIPPED',open=True,refs=[]))
-            if missing and result['status'] not in ('UNKNOWN','SKIPPED'):
+            if set(missing).intersection(case.get('paths',flow['paths'])) and result['status'] not in ('UNKNOWN','SKIPPED'):
                 result=dict(result,status='FAIL' if result['status']=='FAIL' else 'PARTIAL',open=True)
+            if 'cycle' in case:
+                result=dict(result,paths=case['paths'],stage=case['stage'])
             results.append(dict(result,flow=flow['id'],case=case['id'],question=case['question']))
     counts=Counter(r['status'] for r in results)
-    return dict(results=results,untraced=untraced,counts=dict(counts),total=len(results),open=sum(r['open'] for r in results),
+    cycles=[c for f in document['flows'] for c in lifecycle.summary(f,[r for r in results if r['flow']==f['id']])]
+    return dict(**({'cycles':cycles} if cycles else {}),results=results,untraced=untraced,counts=dict(counts),total=len(results),open=sum(r['open'] for r in results),
                 flows=document['flows'],unassigned=document['unassigned'],shared=document['shared'])
 
 
@@ -189,13 +197,14 @@ def section(data):
         for stage in flow['stages']:
             html.append(f'<li>{escape(stage["name"])} · <small>{escape(stage["source"])}</small></li>')
         html.append('</ol>')
+        html.append(lifecycle.section(flow,grouped[flow['id']]))
         missed=[v['path'] for v in data.get('untraced',[]) if v['flow']==flow['id']]
         if missed:
             html.append('<p class="notice">Без проверки операции · '+escape(', '.join(missed))+'</p>')
         if 'results' not in data:
             html.extend('<p>'+escape(c['question'])+'</p>' for c in scenarios(flow))
         for r in grouped[flow['id']]:
-            label=r['status']+(' · есть вопросы' if r['status']=='FAIL' and r['open'] else '')
+            label=escape(r['case'])+' · '+r['status']+(' · есть вопросы' if r['status']=='FAIL' and r['open'] else '')
             html.append(f'<details class="row"><summary>{escape(label)} · {escape(r["question"])}</summary>')
             for field,title in [('fault','Отказ'),('persisted','Состояние'),('observed','Результат'),
                                 ('recovery','Восстановление'),('counterexample','Контрпример'),
@@ -214,8 +223,12 @@ def html(document):
     body=[HEAD.replace('Углублённый аудит','Карта операций'),'<header><b>PraxisLint · Карта операций</b>',
           f'<h1>{len(document["entries"])} входов · {document["scenarios"]} сценариев</h1>',
           '<p>'+escape(document['revision'])+'</p></header>',section(document),
-          '<h2>Кандидаты по месту регистрации и ресурсу</h2>',
-          '<p>Группировка служит ориентиром. Подтвердите результат и связи по коду и контрактам.</p>']
+          ]
+    if 'activity' in document:
+        import activity
+        body.append(activity.section(document['activity']))
+    body.extend(['<h2>Кандидаты по месту регистрации и ресурсу</h2>',
+                 '<p>Группировка служит ориентиром. Подтвердите результат и связи по коду и контрактам.</p>'])
     by_key={e['key']:e for e in document['entries']}
     for group in document['candidates']:
         body.append('<details class="block"><summary>'+escape(group['resource'])+' · '+

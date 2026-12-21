@@ -73,6 +73,9 @@ def evidence(rows):
             refs.append(e(row['priority']))
         parts.append(f'<div class="row">{tag(row["status"])} <small>{" · ".join(refs)}</small>'
                      f'<p>{e(row["source"])}</p>')
+        if row.get('guarantee'):
+            from guarantees import describe
+            parts.append('<p><b>Гарантия</b> · '+e(describe(row['guarantee']))+'</p>')
         if row.get('profileSource'):
             parts.append(f'<small>Основание профиля · {e(row["profileSource"])}</small>')
         if row.get('profile'):
@@ -199,6 +202,8 @@ def render(report):
         parts.append('<details><summary>По видам практик · с результатом / рассмотрено / всего</summary>'+
                      ''.join(f'<p>{e(KINDS[k])} · {e(v["decided"])} / {e(v["reviewed"])} / {e(v["total"])}</p>'
                              for k,v in report['byKind'].items())+'</details>')
+    if 'guaranteeCoverage' in report:
+        parts.append(f'<p><a href="#guarantees">Гарантии после сопоставления · {len(report["guarantees"])}</a></p>')
     if 'scenarioCoverage' in report:
         sc=report['scenarioCoverage']
         parts.append(f'<p><a href="#scenarios">Сценарии отказа · {sc["total"]}</a>'
@@ -245,6 +250,9 @@ def render(report):
             parts.append(f'<details class="block"><summary>{title} · {len(other[key])}</summary>'
                          f'{evidence(other[key])}</details>')
 
+    if 'guaranteeCoverage' in report:
+        import guarantees
+        parts.append(guarantees.section(report['guarantees'],report['guaranteeCoverage']))
     if 'scenarioCoverage' in report:
         from flows import section
         parts.append(section(report['scenarioCoverage']))

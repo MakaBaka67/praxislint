@@ -70,7 +70,7 @@ def assess(job, reply, rules, facts):
         require('notes' not in reply,'Unexpected domain notes')
     allowed = {p['key'] for p in job.get('paths',[])}
     rows, profiles = [], []
-    seen, assignments = set(), set()
+    seen, assignments = set(), defaultdict(set)
     windows = {}
     assigned = {p['key']:p for p in job.get('paths',[])}
     for subject in array(reply['subjects']):
@@ -123,17 +123,23 @@ def assess(job, reply, rules, facts):
             profiles.append(((scope,target,(path,) if path else ()),levels))
         checked = set()
         for row in array(subject['checks']):
-            fields(row,'id status source','category nextCheck '+DETAILS)
+            fields(row,'id status source','category nextCheck aspect '+DETAILS)
+            aspect=row.get('aspect')
+            if 'aspect' in row:
+                require(scope=='operation' and paths and isinstance(aspect,str) and
+                        re.fullmatch('[a-z][a-z0-9-]{0,62}',aspect),'Invalid operation aspect')
             key, status = text(row['id']),row['status']
             require(key==row['id'] and key in levels,f'{key}: incompatible scope {scope}')
             require(job['role']=='trace' or prefix(key) in job['areas'],f'{key}: outside assignment')
-            require(key not in checked,f'{key}: duplicate on {target}')
+            require((key,aspect) not in checked,f'{key}: duplicate on {target}')
             for path in paths:
-                require((path,key) not in assignments,f'{key}: repeated path {path}')
-                assignments.add((path,key))
+                tags=assignments[path,key]
+                require(not tags or (aspect and None not in tags and aspect not in tags),
+                        f'{key}: repeated path {path}')
+                tags.add(aspect)
             require(all(v[key]==levels[key] for v in variants),
                     f'{key}: split paths with different applicability')
-            checked.add(key)
+            checked.add((key,aspect))
             require(status in ('PASS','FAIL','PARTIAL','UNKNOWN','N/A'),'Unexpected status')
             level = levels[key]['level']
             require(status!='N/A' or level=='na',f'{key}: exclusion requires facts or a complete window')
@@ -156,6 +162,7 @@ def assess(job, reply, rules, facts):
                 require(not set(DETAILS.split()).intersection(row),'Unexpected action')
             check = dict(row,path=target)
             check.pop('category',None)
+            check.pop('aspect',None)
             observations({'observations':[check]},levels,[target],'audit')
             relevant = set(re.findall('[a-z0-9]+',' '.join(rules[key][l] for l in pl.LEVELS)))
             context = dict(facts={k:v for k,v in profile.items() if k in relevant},

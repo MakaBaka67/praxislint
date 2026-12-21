@@ -7,6 +7,7 @@ from praxislint import load, strict_json
 
 
 ROOT = Path(__file__).resolve().parent
+SUITES = {'basic': ROOT, 'advanced': ROOT / 'advanced'}
 VERDICTS = ('defect', 'ok', 'unknown')
 QUALITY = ('good', 'weak', 'excessive')
 ANSWER = {'id', 'verdict', 'reason', 'effect', 'recommendation', 'rules'}
@@ -38,18 +39,29 @@ def index(rows, name, fields, expected=None):
     return result
 
 
-def inputs():
-    rows = read(ROOT / 'cases.json')
-    index(rows, 'cases', {'id', 'contract', 'source'})
-    if not all(filled(value) for row in rows for value in row.values()):
-        raise ValueError('Empty case field')
+def inputs(suite='basic'):
+    if suite not in SUITES:
+        raise ValueError(f'Unknown suite: {suite}')
+    rows = read(SUITES[suite] / 'cases.json')
+    field = 'files' if suite == 'advanced' else 'source'
+    index(rows, 'cases', {'id', 'contract', field})
+    for row in rows:
+        if not filled(row['contract']):
+            raise ValueError('Empty contract')
+        if suite == 'advanced':
+            files = row['files']
+            if (not isinstance(files, dict) or len(files) < 2
+                    or not all(filled(k) and filled(v) for k, v in files.items())):
+                raise ValueError('Expected multiple files with text')
+        elif not filled(row['source']):
+            raise ValueError('Empty source')
     return rows
 
 
-def review(answers, grades=None):
-    cases = inputs()
+def review(answers, grades=None, *, suite='basic'):
+    cases = inputs(suite)
     ids = {row['id'] for row in cases}
-    key = index(read(ROOT / 'key.json'), 'key', ANSWER, ids)
+    key = index(read(SUITES[suite] / 'key.json'), 'key', ANSWER, ids)
     responses = index(answers, 'answers', ANSWER, ids)
     catalog = {rule['id'] for rule in load()[2]}
     for name, rows in [('key', key), ('answers', responses)]:
@@ -75,10 +87,10 @@ def review(answers, grades=None):
         if (any(type(mark[k]) is not bool for k in ('reason', 'effect', 'extra_finding'))
                 or mark['recommendation'] not in QUALITY or not filled(mark['note'])):
             raise ValueError(f'Invalid or incomplete grade for {case}')
-    return score(key, responses, marks)
+    return score(key, responses, marks, suite=suite)
 
 
-def score(key, responses, marks):
+def score(key, responses, marks, *, suite='basic'):
     ids = set(key)
     actual = {i for i in ids if responses[i]['verdict'] == 'defect'}
     expected = {i for i in ids if key[i]['verdict'] == 'defect'}
@@ -87,7 +99,7 @@ def score(key, responses, marks):
     found = expected & justified
     extra = {i for i in ids if marks[i]['extra_finding']}
     false = (actual - expected) | extra
-    return {
+    result = {
         'cases': len(ids),
         'verdict_matches': sum(key[i]['verdict'] == responses[i]['verdict'] for i in ids),
         'reason_matches': sum(m['reason'] for m in marks.values()),
@@ -108,3 +120,7 @@ def score(key, responses, marks):
             q: sorted(i for i in ids if marks[i]['recommendation'] == q) for q in QUALITY
         },
     }
+    if suite == 'advanced':
+        result['suite'] = suite
+        result['complete'] = sorted(i for i in justified - extra if marks[i]['recommendation'] == 'good')
+    return result

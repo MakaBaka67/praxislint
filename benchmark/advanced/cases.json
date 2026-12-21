@@ -1,0 +1,102 @@
+[
+  {
+    "id": "A01",
+    "contract": "За один принятый ваучер на счёт должно поступить ровно 7 баллов после обработки. Допустимы параллельные доставки и остановка процесса на любом шаге. Обработку в итоге удаётся завершить. Считаем только баллы.",
+    "files": {
+      "issue.py": "accept(account):\n  ticket = store.new_unique(account)\n  queue.persist(ticket.id, account)\n  return ACCEPTED",
+      "consumer.py": "run(msg):\n  if not receipts.contains(msg.ticket):\n    post(msg.ticket, msg.account)\n    metrics.increment('posted')\n  queue.ack(msg.delivery_id)",
+      "posting.sql": "post(ticket, account) = AUTOCOMMIT INSERT INTO receipts VALUES(ticket, account) ON CONFLICT DO NOTHING\nPRIMARY KEY receipts(ticket)\nAFTER INSERT FOR EACH ROW ON receipts: UPDATE balances SET n=n+7 WHERE id=NEW.account",
+      "runtime.md": "Счёт существует. Только фактически вставленная строка запускает триггер. Вставка и триггер фиксируются атомарно. Конфликты уникальности разрешаются и между процессами. Чтения видят только зафиксированные данные. Квитанции сохраняются. Любой сбой БД прерывает run. До ack очередь повторяет сообщение с новым delivery_id и исходным содержимым."
+    }
+  },
+  {
+    "id": "A02",
+    "contract": "После успешного закрытия карточки её текст должен отсутствовать в основной таблице и поисковых фрагментах, включая последующие моменты. Идентификаторы не используют повторно. Разрешено хранить технические номера без текста. Оцени при нормальной работе без сбоев.",
+    "files": {
+      "api.py": "close(id):\n  with db.atomic():\n    db.cards.delete(id)\n    db.fragments.delete_all(id)\n  invalidate_count_cache()\n  return CLOSED",
+      "indexer.py": "build(id):\n  card = db.cards.get(id)\n  if not card: return\n  parts = split(card.text)\n  if db.cards.exists(id):\n    publish(id, card.revision, parts)",
+      "store.py": "publish(id, rev, parts):\n  with db.atomic():\n    for pos, text in enumerate(parts):\n      db.fragments.upsert((id, rev, pos), text)",
+      "schema.md": "Единственная БД. Транзакции последовательны, каждый запрос вне atomic составляет отдельную транзакцию. get возвращает копию. У fragments уникальна тройка, ссылочных ограничений нет. Кэш хранит только число карточек. В фоне идёт индексация открытой непустой карточки одновременно с её закрытием."
+    }
+  },
+  {
+    "id": "A03",
+    "contract": "На учении к моменту открытия чтения должны быть восстановлены все подтверждённые изменения указанного раздела за последние 5 минут до сбоя. Сверяем именно версии записей. Оцени результат этого учения, а не готовность к следующему.",
+    "files": {
+      "writer.py": "save(key, data):\n  seq = journal.commit(key, data)\n  confirm(key, seq)\n# В разделе версии уникальны и возрастают. Журнал включает также записи без отправленного подтверждения.",
+      "restore.py": "restore():\n  load(snapshot)\n  replay_contiguous_through(checkpoint)\n  enable_reads()\n  tail_journal()",
+      "recovery.log": "12:00:00 outage\n12:00:30 snapshot through 810 validated\n12:01:03 versions 811..829 verified against journal\n12:01:04 reads enabled (max version 829)\n12:01:19 versions 830..832 verified against journal",
+      "audit.txt": "За 11:55–12:00 зафиксированы только версии 811..832. В этом окне счётчик отправленных подтверждений равен 19, по одному на версию. Сохранённый фрагмент трассы содержит подтверждения 811..828. После открытия чтения проверены все 22 версии в 12:01:20."
+    }
+  },
+  {
+    "id": "A04",
+    "contract": "На каждое дежурство всегда остаётся хотя бы один активный оператор. Разрешено снять любого одного, пока есть замена. Параллельные запросы могут прийти на разные узлы. Других изменений состава нет.",
+    "files": {
+      "router.py": "leave(shift, person, token):\n  with local_mutex(shift):\n    return roster.retire(shift, person, token)",
+      "roster.py": "retire(s, p, t):\n  with db.snapshot():\n    if not requests.insert_unique(t): return DUPLICATE\n    if active_count(s) < 2: return REFUSED\n    update operators set active=false where shift=s and id=p\n  return DONE",
+      "isolation.md": "Весь блок видит снимок на начало транзакции и свои записи. При фиксации отклоняются только конфликты записи одной строки или уникального ключа. Блокировка router локальна процессу. Доступна блокировка отдельной строки shifts до получения снимка и до конца фиксации.",
+      "fixture.tsv": "shift person active\n12    51     true\n12    52     true\n13    17     true\n# Для 12 одновременно поступают два снятия с разными token и person."
+    }
+  },
+  {
+    "id": "A05",
+    "contract": "На конкретном выпуске каждый принятый отчёт должен быть доступен получателю не позднее 60 секунд с приёма даже при замене обработчика. Повторная запись одинакового отчёта разрешена. Оцени все отчёты этого выпуска.",
+    "files": {
+      "worker.py": "consume(item):\n  bytes = render(item)\n  storage.replace(item.id, bytes)\n  queue.ack(item)\non_stop(): stop_fetching()",
+      "runtime.ini": "shutdown_grace_seconds=10\nvisibility_seconds=40\n# Отсчёт видимости от получения. После срока неподтверждённый отчёт снова можно получить. replace сразу делает результат доступным и возвращает управление. Для этого задания разрешена пауза процесса между любыми шагами.",
+      "events.log": "t=0 accepted R\nt=1 lease R worker1\nt=24 stop worker1\nt=34 killed worker1\nt=41 lease R worker2\nt=63 ack R worker2\nt=64 read R correct",
+      "metrics.txt": "За выпуск принят только R. До t=0 объекта нет. Оба работника используют один ключ. Метрика render для worker2 составляет 16 секунд. Счётчик replace за t=0..64 равен 1. Время указано в секундах от общей точки отсчёта."
+    }
+  },
+  {
+    "id": "A06",
+    "contract": "После возврата revoke новые запросы бывшего участника к превью документа через любой поддерживаемый маршрут не должны получить содержимое. Можно хранить готовые байты сутки. Уже начатые запросы и чужие копии вне системы исключены. Повторной выдачи права нет.",
+    "files": {
+      "routes.conf": "/preview/:doc   -> session_user -> view\n/s/:ticket      -> session_user -> resolve -> view\n# Иных маршрутов нет. Хранилище и кэш недоступны напрямую. session_user устанавливает личность текущего посетителя.",
+      "links.py": "resolve(request):\n  ticket = verified_unexpired(request.ticket)\n  request.doc = ticket.doc\n  audit(ticket.creator)\n  return request\n# Срок действия билета 24 часа.",
+      "view.py": "view(req):\n  if not membership.current(req.user, req.doc): return DENIED\n  return shared_cache.get_or_build(req.doc, ttl='24h')",
+      "membership.py": "current(user, doc): return primary.contains(user, doc)\nrevoke(user, doc):\n  primary.remove_and_commit(user, doc)\n  schedule_cache_cleanup(doc)\n  return DONE\n# Каждый запрос к primary видит все уже завершённые изменения. Для обоих маршрутов вызов view обязателен."
+    }
+  },
+  {
+    "id": "A07",
+    "contract": "Во время перехода любая активная версия клиента должна показать последнее сохранённое целое число минут. Значения от 0 до 240. Чтение идёт после успешной записи без других изменений. Оцени все фазы поставки.",
+    "files": {
+      "migration.sql": "ALTER TABLE timers ADD seconds integer NULL\nUPDATE timers SET seconds = minutes * 60\n# Миграция завершена при остановленной записи. Триггеров и фоновой синхронизации нет.",
+      "v1.py": "read(row): return row.minutes\nsave(id, m): update timers set minutes=m where key=id",
+      "v2.py": "read(row): return row.seconds // 60 if row.seconds is not NULL else row.minutes\nsave(id, m): update timers set minutes=m, seconds=60*m where key=id",
+      "rollout.txt": "После миграции на 15 минут одновременно разрешены чтение и запись v1 и v2. Затем остаётся v2. Оба читают основную БД. Проверено сохранение через v2 и чтение через обе версии. Контрольная строка до миграции имела 5 минут. Допускается изменение переходного релиза v2 до запуска."
+    }
+  },
+  {
+    "id": "A08",
+    "contract": "Из всех различных заказов, принятых в контрольную минуту, не менее 99,5% должны получить подтверждение за 2 секунды включительно. Считаем от первого приёма до первого успешного подтверждения по каждому заказу. Нужен вывод только о выполнении порога.",
+    "files": {
+      "intake.txt": "Полная ведомость входа за минуту по общей шкале времени. Впервые приняты 2000 разных заказов. Повторно поступили 80 из них. На границе минуты дублей с соседними окнами нет.",
+      "report.sql": "firsts = group intake by order_id take min(accepted_at) as t\nhits = group confirmations by order_id take min(success_at) as u\nselect distinct order_id from firsts join hits using(order_id) where u-t <= 2s",
+      "export.log": "Сбор подтверждений захватывает ещё 2 секунды после минуты. Результат report.sql разбит на две выгрузки с пересечением. A содержит 1183 уникальных номера, B содержит 819. Сверка номеров дала ровно 12 общих. Ложных подтверждений нет. Часть событий могла потеряться.",
+      "dashboard.txt": "Виджет за минуту по попыткам, включая повторные обращения, показывает 98,7% ответов быстрее 2 секунд. По десяти заказам нет полной трассы."
+    }
+  },
+  {
+    "id": "A09",
+    "contract": "К 72 часам после создания выгрузки её исходные данные и все производные копии внутри сервиса должны стать физически отсутствующими. Недоступность ссылки сама по себе недостаточна. Оцени указанную выгрузку на отметке 72 часа.",
+    "files": {
+      "create.py": "generate(id):\n  raw.put(id, payload)\n  exports.put(id, csv(payload))\n  issue_link(id, ttl='24h')",
+      "backup.conf": "include=raw,exports\nmode=full\nretention=two_latest_successful\n# Хранятся две последние успешные полные копии. При каждом успехе более старые физически уничтожаются сразу. Неудачные запуски копий не оставляют.",
+      "timeline.log": "h=0 create Z\nh=8 full success includes Z\nh=24 link expired\nh=30 raw and exports physically erased Z\nh=32 full success\nh=56 full started\nh=72 link returns GONE and live stores empty",
+      "scheduler.txt": "Перечислены все старты после создания. Запуск в 56 ч завершён к 64 ч, агрегат за сутки фиксирует 1 завершение независимо от исхода. Других мест хранения и восстановления нет."
+    }
+  },
+  {
+    "id": "A10",
+    "contract": "Витрина цены при любых допустимых повторах не должна откатываться на более раннее изменение товара после показа нового. Промежуточное отсутствие карточки допустимо. После очередной успешной доставки карточка должна быть доступна с самой новой уже обработанной ценой.",
+    "files": {
+      "producer.md": "Для товара P были только события v40=120 и v41=135 в указанном порядке. Версии строго растут. Повторы идентичны оригиналу. Обычная очередь сохраняет порядок по товару.",
+      "worker.py": "apply(e):\n  with db.serial():\n    row = display.get(e.product)\n    if not row or e.v > row.v:\n      display.put(e.product, e.v, e.price, now())\n  ack(e)\n# Других проверок версий нет. Чтение возвращает строку display либо отсутствие.",
+      "compact.sql": "EVERY HOUR DELETE FROM display WHERE updated_at < now() - 24h\n# payload событий доступен из неизменяемого журнала 7 суток. Чтение витрины не продлевает срок.",
+      "operations.md": "Сначала успешно обработаны обе версии в течение часа. Далее возможен ручной повтор любого из двух событий из журнала в течение 6 суток. Повтор идёт прямо в apply. Можно по товару и версии получить исходное событие из журнала. Транзакции с очисткой сериализованы."
+    }
+  }
+]

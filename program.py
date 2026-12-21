@@ -7,6 +7,7 @@ import sys
 import audit
 import backlog
 import evidence
+import guarantees
 import flows as operations
 import praxislint as pl
 from assessment import require, strings
@@ -98,9 +99,15 @@ def start(plan, mode='deep', limit=None, width=None, size=None, critical=None, p
 
 
 def attach_flows(state,document,continuation):
-    require('flows' not in state and state['mode'] in ('deep','full','exhaustive'),
-            'Use one business map per deep, full or exhaustive session')
+    require(state['mode'] in ('deep','full','exhaustive'),
+            'Use business maps in deep, full or exhaustive sessions')
     tasks=list(operations.assignments(state['plan'],document,state['batchSize']))
+    if 'flows' in state:
+        previous=state['flows']['flows']
+        require(continuation and document['flows'][:len(previous)]==previous and len(tasks)>len(previous),
+                'Append new operations without changing prior ones')
+        known={f['id'] for f in previous}
+        tasks=[t for t in tasks if t['flow']['id'] not in known]
     high={k for t in tasks if t['flow']['risk']=='high' for k in t['flow']['paths']}
     mapped=audit.mapped_paths(state['plan'])
     state['flows']=deepcopy(document)
@@ -154,18 +161,43 @@ def evaluated(state, data, rules):
             for key in identities(row):
                 outcomes[key].add(row['status'])
                 claims[key].append(row)
-    # An entry can dispatch unrelated business operations. Distinct confirmed
-    # operations on distinct targets may yield different results at the same site.
-    # Preserve contradictions with generic traces and applicability exclusions.
-    def incompatible(key,statuses):
-        if len(statuses)<2:
-            return False
-        if 'N/A' in statuses or any(not r.get('flow') for r in claims[key]):
-            return True
-        return any(a['status']!=b['status'] and
-                   (a['flow']==b['flow'] or a['target']==b['target'])
-                   for a in claims[key] for b in claims[key])
-    disagreements = {k for k,v in outcomes.items() if incompatible(k,v)}
+    # Only evidence-backed partitions may separate conflicting observations.
+    # A local label or a different phrasing cannot settle a disagreement.
+    groups=state.get('guarantees',[])
+    bound={key:i for i,g in enumerate(groups) for key in g['checks']}
+    peers=defaultdict(set)
+    disagreements=set()
+    for row in rows:
+        if row['key'] in bound:
+            row['guarantee']=groups[bound[row['key']]]
+    for key,values in outcomes.items():
+        if len(values)<2:
+            continue
+        for a in claims[key]:
+            for b in claims[key]:
+                if a['status']==b['status']:
+                    continue
+                if 'N/A' not in (a['status'],b['status']):
+                    if 'guarantee' in a and 'guarantee' in b:
+                        if bound[a['key']]!=bound[b['key']]:
+                            continue
+                    elif (a.get('flow') and b.get('flow') and a['flow']!=b['flow']
+                          and a['target']!=b['target']):
+                        continue
+                peers[a['key']].add(b['key'])
+                disagreements.add(key)
+    # A confirmed guarantee may span several callers. A different entry point
+    # cannot hide a contradiction on that same guarantee and rule.
+    cross=defaultdict(list)
+    for row in rows:
+        if row['key'] in bound and row['status'] in ('PASS','FAIL','N/A'):
+            cross[bound[row['key']],row['id']].append(row)
+    for key,group in cross.items():
+        for a in group:
+            for b in group:
+                if a['status']!=b['status'] and b['key'] not in peers.get(a['key'],()):
+                    peers[a['key']].add(b['key'])
+                    disagreements.add(('guarantee',key))
     # An explicit exclusion can conflict with a known obligation even when the
     # first reviewer never issued a verdict on that rule. Retain both sources.
     excluded={k for k,v in outcomes.items() if 'N/A' in v}
@@ -184,7 +216,7 @@ def evaluated(state, data, rules):
                 disputes[obj,key].append(dict(level=level['level'],source=source))
         disagreements.update(disputes)
     for row in rows:
-        conflict = any(k in disagreements for k in identities(row))
+        conflict = row['key'] in peers or any(k in disputes for k in identities(row))
         if row['key'] in state['samples']:
             verdict = decisions.get(row['key'],{})
             row.update(decision=verdict.get('decision','pending'),
@@ -193,16 +225,15 @@ def evaluated(state, data, rules):
                 row.update(status='UNKNOWN',category='question',nextCheck=row['verification'])
         if conflict:
             refs=[ref for k in identities(row) for ref in disputes.get(k,[])]
-            peers=list(dict.fromkeys(other['key'] for k in identities(row) if k in disagreements
-                                     for other in claims[k] if other['key']!=row['key']))
+            related=sorted(peers[row['key']])
             reason='Сверить границы объекта и противоречивые результаты'
             if refs:
                 row['applicabilitySources']=refs
                 reason=('Сверить исключение N/A с профилем, в котором правило применимо. '
                         + ' · '.join(dict.fromkeys(ref['source'] for ref in refs)))
-            if peers:
-                row['relatedChecks']=peers
-                reason+=' · '+', '.join(peers)
+            if related:
+                row['relatedChecks']=related
+                reason+=' · '+', '.join(related)
             if row['key'] in decisions:
                 review=decisions[row['key']]
                 row['independentReview']=review
@@ -217,6 +248,9 @@ def evaluated(state, data, rules):
     report['untouched']=[p for p in audit.mapped_paths(state['plan']) if p not in touched]
     attempted={k for r in rows if r['status']!='N/A' for k in identities(r)}
     report['unattempted']=[g for g in report['gaps'] if identities(g)[0] not in attempted]
+    if groups:
+        report['guarantees']=groups
+        report['guaranteeCoverage']=guarantees.coverage(groups,rows)
     report['conflicts']=len(disagreements)
     report['applicabilityConflicts']=len(disputes)
     return report
@@ -502,7 +536,25 @@ def export(state,data,rules):
 
 
 def program(payload,replies=(),*,pause=False,resume=False,extend=None,report=False,
-            estimate=False,retry=False,flows=None,**options):
+            estimate=False,retry=False,flows=None,conflicts=False,bind=None,**options):
+    if conflicts or bind is not None:
+        require(not (conflicts and bind is not None) and not (pause or resume or replies or retry
+                or flows is not None or report or estimate or options or extend is not None),
+                'Use reconciliation alone')
+        original=program(payload,report=True)
+        sheet=guarantees.worksheet(payload,original)
+        if conflicts:
+            return sheet
+        groups=guarantees.bind(sheet,bind)
+        groups=guarantees.extend(payload.get('guarantees',[]),groups)
+        scopes={r['key']:r['scope'] for r in original['checks']}
+        require(all(len({scopes[k] for k in g['checks']})==1 for g in groups),
+                'Cannot extend a guarantee across scopes')
+        updated=deepcopy(payload)
+        updated.pop('seal')
+        updated['guarantees']=deepcopy(groups)
+        updated['seal']=fingerprint(updated)
+        return updated
     require(isinstance(payload,dict),'Expected a map or program session')
     require(not (pause and resume),'Use either pause or resume')
     if 'format' not in payload:
@@ -557,13 +609,17 @@ def configure(actions):
     for name in ('pause','resume','preview'):
         parser.add_argument('--'+name,action='store_true')
     parser.add_argument('--extend',type=int)
+    parser.add_argument('--bind',type=Path)
+    parser.add_argument('--conflicts',action='store_true')
     parser.add_argument('--retry-unavailable',action='store_true')
     parser=actions.add_parser('evidence')
     parser.add_argument('--repo',required=True)
     parser.add_argument('--revision',required=True)
     parser.add_argument('--base')
     parser=actions.add_parser('flows')
-    parser.add_argument('--operations',type=Path)
+    source=parser.add_mutually_exclusive_group()
+    source.add_argument('--operations',type=Path)
+    source.add_argument('--repo')
     parser.add_argument('--html',action='store_true')
     parser=actions.add_parser('requests')
     parser.add_argument('--answers',type=Path)
@@ -587,6 +643,9 @@ def command(args):
     payload=pl.strict_json(sys.stdin.read())
     if args.action=='flows':
         result=operations.compile_map(payload,read(args.operations) if args.operations else [])
+        if args.repo is not None:
+            import activity
+            result['activity']=activity.collect(args.repo,result['revision'],audit.mapped_paths(payload))
         return operations.html(result) if args.html else result
     if args.action=='requests':
         import evidence_requests
@@ -615,7 +674,10 @@ def command(args):
             require(isinstance(obj,dict),'Expected JSON object')
             options['sources' if name=='evidence' else name]=obj
     require(not (args.preview and args.pause),'Preview cannot pause')
-    result=program(payload,[read(p) for p in args.reply],pause=args.pause,resume=args.resume,
+    if args.bind:
+        options['bind']=read(args.bind)
+        require(isinstance(options['bind'],dict),'Expected guarantee groups')
+    result=program(payload,[read(p) for p in args.reply],conflicts=args.conflicts,pause=args.pause,resume=args.resume,
                    extend=args.extend,retry=args.retry_unavailable,report=args.export or args.html,estimate=args.preview,**options)
     if args.html:
         from audit_view import render
