@@ -26,19 +26,23 @@ def questions(flow):
     return [dict(id=key,question=q) for key,when,q in QUESTIONS if not when or kinds.intersection(when)]
 
 
-def validate(card,paths,traits,bounds=None):
+def validate(card,paths,traits,bounds=None,questions=None):
     require(isinstance(card,dict),'Expected invariant object')
     keys=strings(card.get('paths'))
     require(keys and keys==card['paths'] and set(keys)<=set(paths),'Unknown invariant path')
+    if 'resolves' in card:
+        resolved=strings(card['resolves'])
+        require(questions and len(keys)==1 and resolved and resolved==card['resolves']
+                and set(resolved)<=set(questions.get(keys[0],[])), 'Unknown invariant question')
     if 'simple' in card:
-        fields(card,'paths at simple')
+        fields(card,'paths at simple','resolves')
         text(card['simple'])
     elif 'unknown' in card:
         fields(card,'paths unknown')
         text(card['unknown'])
         return
     else:
-        fields(card,'paths at promise risk reason effect traits evidence')
+        fields(card,'paths at promise risk reason effect traits evidence','resolves')
         for key in ('promise','reason','effect'):
             text(card[key])
         require(card['risk'] in ('low','medium','high'),'Expected justified risk')
@@ -80,9 +84,17 @@ def review(state):
             if 'simple' in card or 'unknown' in card:
                 for key in card['paths']:
                     (simple if 'simple' in card else unknown)[key].append(card)
+        for card in item['reply'].get('invariants',[]):
+            if 'resolves' in card:
+                key=card['paths'][0]
+                left=[c for c in unknown[key] if c['unknown'] not in card['resolves']]
+                if left:
+                    unknown[key]=left
+                else:
+                    del unknown[key]
     excluded=sorted(simple.keys()-assigned-set(state['critical'])-unknown.keys())
     return dict(assigned=sorted(assigned),simple=excluded,reasons=dict(simple),unknown=dict(unknown),
-                open=sorted(paths.keys()-assigned-set(excluded)))
+                open=sorted((paths.keys()-assigned-set(excluded)) | unknown.keys()))
 
 
 def section(data):

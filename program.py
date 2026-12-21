@@ -195,6 +195,7 @@ def add_promises(state):
     new=[]
     already=set(state.get('promiseSignatures',[]))
     for card in cards:
+        card={k:v for k,v in card.items() if k!='resolves'}
         signature=fingerprint(dict(card,paths=sorted(card['paths']),traits=sorted(card['traits']),
                                    evidence=sorted(card['evidence'],key=lambda row:row['at'])))
         if signature in already:
@@ -544,8 +545,11 @@ def context(state,task):
             if state.get('discoverPromises') and task['intent'] in ('trace','independent','follow-up'):
                 job['discover']=list(operations.TRAITS)
                 if task['intent']=='follow-up':
-                    pending=set(invariants.review(state)['open'])
+                    coverage=invariants.review(state)
+                    pending=set(coverage['open'])
                     job['missingPromises']=[p['key'] for p in task['paths'] if p['key'] in pending]
+                    job['questions']={k:list(dict.fromkeys(c['unknown'] for c in coverage['unknown'][k]))
+                                      for k in job['missingPromises'] if k in coverage['unknown']}
             targets=state['depthPlan']['targets']
             job['depth']={p['key']:dict(targets[p['key']]) for p in task['paths']}
             progress=depth.coverage(state,job['depth'])
@@ -570,7 +574,8 @@ def advance(state,data,rules):
     while not state['jobs'] and not state['paused'] and state['phase']!='done':
         slots=None if limit is None else limit-len(state['history'])
         phase=state['phase']
-        verifying=phase in ('interim','verify','recovery')
+        # Generated scenarios can share the phase of an earlier verification.
+        verifying=bool(state['queue']) and state['queue'][0]['role']=='verify'
         if not verifying and slots is not None:
             # Reserve enough slots for currently known important findings.
             reserve=len(verification(dict(state),data[0]))

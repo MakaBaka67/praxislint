@@ -118,6 +118,87 @@ class Invariants(unittest.TestCase):
             self.assertNotIn('scenarioCoverage',r)
         self.assertNotIn('discoverPromises',program(self.map,mode='quick'))
 
+    def test_generated_scenarios_preserve_final_verification_slot(self):
+        s=program(self.map,mode='exhaustive',repo=self.root,width=1,limit=13)
+        while s['phase']=='search':
+            job=s['jobs'][0]
+            reply=answer(job)
+            if job['intent']=='trace':
+                reply.update(subjects=[],invariants=[card(),card(promise='Different commitment')])
+            s=program(s,[reply])
+        self.assertEqual(s['remaining'],1)
+        reply=scenario(s['jobs'][0])
+        reply['subjects'][0]['checks'][0].update(status='FAIL',category='risk',priority='P3',
+            cause='late write',consequence='lost result',fix='guard',acceptance='retry')
+        s=program(s,[reply])
+        self.assertEqual(s['jobs'][0]['role'],'verify')
+        v=answer(s['jobs'][0])
+        v['verdicts'][0]['decision']='unknown'
+        s=program(s,[v])
+        self.assertEqual(s['status'],'limited')
+        self.assertEqual(program(s,extend=2)['jobs'][0]['intent'],'scenario')
+
+    def test_unknown_on_assigned_path_needs_explicit_resolution(self):
+        s=self.start(critical=['E1'])
+        s=program(s,list(map(answer,s['jobs'])))
+        replies=[]
+        question='Which <reader> uses the output?'
+        for j in s['jobs']:
+            a=answer(j)
+            if j['intent']=='trace':
+                a['invariants']=[card()]
+            if j['intent']=='independent':
+                self.assertNotIn('questions',j)
+                a['invariants']=[dict(paths=['E1'],unknown=question)]
+            replies.append(a)
+        s=program(s,replies)
+        while s['phase']=='interim':
+            s=program(s,[scenario(j) if j['intent']=='scenario' else answer(j) for j in s['jobs']])
+        r=program(s,report=True)
+        self.assertIn('E1',r['invariantCoverage']['open'])
+        self.assertIn('Which &lt;reader&gt;',audit_view.render(r))
+        j=next(j for j in s['jobs'] if 'E1' in j.get('missingPromises',[]))
+        self.assertEqual(j['questions'],{'E1':[question]})
+        a=answer(j)
+        with self.assertRaises(ValueError):
+            program(s,[dict(a,invariants=[card(resolves=['unrelated'])])])
+        for fields,expected in [({},True),({'resolves':[question]},False)]:
+            reply=dict(a,invariants=[card(**fields)])
+            self.assertTrue(audit.validate_reply(j,reply)['valid'])
+            data=program(program(s,[reply]),report=True)['invariantCoverage']
+            self.assertEqual('E1' in data['open'],expected)
+
+    def test_conflicts_stay_disputed_across_verification(self):
+        s=self.start(critical=['E1'])
+        s=program(s,list(map(answer,s['jobs'])))
+        replies=[]
+        for job in s['jobs']:
+            reply=answer(job)
+            if job['intent']=='independent':
+                reply['subjects'][0]['checks'][0].update(status='FAIL',category='risk',priority='P3',
+                    cause='late write',consequence='lost result',fix='guard',acceptance='retry')
+            replies.append(reply)
+        s=program(s,replies)
+        for decision in (None,'confirmed','unknown','disputed'):
+            replies=[]
+            if decision:
+                for job in s['jobs']:
+                    reply=answer(job)
+                    for v,c in zip(reply['verdicts'],job['claims']):
+                        if c.get('challenge'):
+                            v['decision']=decision
+                            if decision!='unknown':
+                                v.update(counterexample='alternate writer',quality=dict(
+                                    supported=decision=='confirmed',rule=True,minimal=True,testable=True,priority=True))
+                    replies.append(reply)
+            r=program(program(s,replies) if replies else s,report=True)
+            conflict=next(row for row in r['checks'] if row.get('challenge'))
+            self.assertEqual(conflict['decision'],'disputed')
+            self.assertEqual(conflict['category'],'question')
+            self.assertNotIn('fix',conflict)
+            if decision:
+                self.assertEqual(conflict['independentReview']['decision'],decision)
+
     def test_task_quality_requires_independent_disproof_attempt(self):
         s=self.start()
         sub=proposal(priority='P3',category='risk')

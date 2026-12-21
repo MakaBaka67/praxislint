@@ -239,7 +239,9 @@ def project(rows, decisions):
     def identity(row):
         return (row['scope'],row['target'],tuple(sorted(row['paths'])),text(row['cause']),text(row['consequence']))
     for row in rows:
-        if needs_check(row):
+        # A conflicting check is already a question. Keep its independent
+        # review separate from the unresolved disagreement.
+        if row['category'] in ACTION and needs_check(row):
             verdict = decisions.get(row['key'],{})
             row['decision'] = verdict.get('decision','pending')
             row['verification'] = verdict.get('source','Требуется независимая сверка')
@@ -375,7 +377,7 @@ def accept(state,reply):
         import flows
         require(job['role']=='trace' and job.get('discover')==list(flows.TRAITS),'Unexpected invariant')
         for card in array(reply['invariants']):
-            invariants.validate(card,{p['key'] for p in job['paths']},flows.TRAITS,bounds)
+            invariants.validate(card,{p['key'] for p in job['paths']},flows.TRAITS,bounds,job.get('questions'))
     if 'unavailable' in reply:
         fields(reply,'token unavailable','usage')
         text(reply['unavailable'])
@@ -427,7 +429,7 @@ def audit(payload,replies=(),limit=None,width=None,export=False):
 
 def validate_reply(job,reply):
     """Offline preflight without disclosing other jobs or the full session."""
-    fields(job,'role number round revision digest token','areas paths claims intent focus profile sources retryOf contexts flow scenarios lens direction contracts shared depth probes discover missingPromises')
+    fields(job,'role number round revision digest token','areas paths claims intent focus profile sources retryOf contexts flow scenarios lens direction contracts shared depth probes discover missingPromises questions')
     require(job['digest']==pl.digest(),'Changed catalog')
     require(job['role'] in ('trace','practice','verify'),'Unexpected role')
     if job.get('intent')=='scenario' or 'flow' in job or 'scenarios' in job:
