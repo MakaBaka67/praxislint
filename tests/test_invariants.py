@@ -192,3 +192,36 @@ class Invariants(unittest.TestCase):
                 program(m,mode='exhaustive',repo=self.root,support=[bad])
         with self.assertRaises(ValueError):
             program(m,mode='quick',support=['sample.any'])
+
+    def test_late_high_promise_is_scheduled_once_with_independent_coverage(self):
+        s=self.start()
+        while s['jobs'] and s['phase']!='follow-up':
+            s=program(s,[answer(j) for j in s['jobs']])
+        self.assertEqual(s['phase'],'follow-up')
+        found=False
+        seen=[]
+        for _ in range(16):
+            if not s['jobs']:
+                break
+            replies=[]
+            for j in s['jobs']:
+                a=answer(j)
+                if j['intent']=='scenario':
+                    seen.append('scenario')
+                    a=scenario(j)
+                elif 'discover' in j and 'E1' in j['depth']:
+                    a.update(invariants=[card()])
+                    found=True
+                    seen.append(j['intent'])
+                replies.append(a)
+            s=program(s,replies)
+        self.assertTrue(found)
+        self.assertEqual(seen.count('scenario'),1)
+        self.assertEqual(seen.count('independent'),2)
+        self.assertEqual(s['phase'],'done')
+        self.assertEqual(program(s,report=True)['criticalRemaining'],['E1'])
+
+    def test_untrusted_import_cannot_bypass_repository_bounds(self):
+        doc=flows.from_cards(self.map,[card(at='routes.py:900')])
+        with self.assertRaises(ValueError):
+            self.start(flows=doc)

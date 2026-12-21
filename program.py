@@ -193,7 +193,13 @@ def add_promises(state):
     previous=state.get('flows',{}).get('flows',[])
     existing={f['id']:f for f in previous}
     new=[]
+    already=set(state.get('promiseSignatures',[]))
     for card in cards:
+        signature=fingerprint(dict(card,paths=sorted(card['paths']),traits=sorted(card['traits']),
+                                   evidence=sorted(card['evidence'],key=lambda row:row['at'])))
+        if signature in already:
+            continue
+        already.add(signature)
         flow=invariants.operation(card,paths,state['critical'])
         key=flow['id']
         if key in existing:
@@ -201,14 +207,24 @@ def add_promises(state):
             continue
         existing[key]=flow
         new.append(flow)
+    state['promiseSignatures']=sorted(already)
     if not new:
         return []
     state['flows']=operations.compile_map(state['plan'],previous+new)
     high={k for f in new if f['risk']=='high' for k in f['paths']}
-    state['critical'].extend(k for k in paths if k in high and k not in state['critical'])
-    return [dict(role='trace',intent='scenario',flow=f,scenarios=operations.scenarios(f),
-                 paths=[paths[k] for k in f['paths']])
-            for f in sorted(new,key=lambda f:('high','medium','low').index(f['risk']))]
+    promoted=[k for k in paths if k in high and k not in state['critical']]
+    state['critical'].extend(promoted)
+    tasks=[dict(role='trace',intent='scenario',flow=f,scenarios=operations.scenarios(f),
+                paths=[paths[k] for k in f['paths']])
+           for f in sorted(new,key=lambda f:('high','medium','low').index(f['risk']))]
+    # After the normal gap wave there is no automatic blind-review pass left.
+    if promoted and state['phase'] not in ('interim','scenarios'):
+        counts=blind_counts(state)
+        for minimum in (1,2):
+            pending=[paths[k] for k in promoted if counts[k]<minimum]
+            tasks.extend(dict(role='trace',intent='independent',paths=g)
+                         for g in chunks(pending,state['batchSize']))
+    return tasks
 
 
 def preview(state):
