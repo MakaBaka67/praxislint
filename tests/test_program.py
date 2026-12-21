@@ -277,3 +277,32 @@ class Programs(unittest.TestCase):
                  for j in s['jobs']]
         t=program(s,replies)
         self.assertEqual(program(t,report=True)['criticalRemaining'],['E1'])
+
+    def test_exclusion_against_known_requirement_is_a_disputed_attempt(self):
+        s=program(plan(0),mode='exhaustive',width=8)
+        replies=[]
+        for j in s['jobs']:
+            if 'ARC' in j['areas']:
+                sub=sample()
+                sub.update(source='design:11',facts={'boundary':True,'multi':True})
+                replies.append(practice(j,sub))
+            else:
+                replies.append(answer(j))
+        s=program(s,replies)
+        s=program(s,list(map(answer,s['jobs'])))
+        replies=[]
+        for j in s['jobs']:
+            if 'ARC' in j['areas']:
+                sub=sample('ARC-002','N/A')
+                sub.update(source='deployment:3',facts={'multi':False})
+                replies.append(practice(j,sub))
+            else:
+                replies.append(answer(j))
+        r=program(program(s,replies),report=True)
+        self.assertEqual(r['applicabilityConflicts'],1)
+        row=next(c for c in r['checks'] if c['id']=='ARC-002')
+        self.assertEqual((row['reportedStatus'],row['status']),('N/A','UNKNOWN'))
+        self.assertIn('design:11',row['nextCheck'])
+        self.assertEqual(row['profileSource'],'deployment:3')
+        self.assertTrue(any(g['id']=='ARC-002' for g in r['gaps']))
+        self.assertFalse(any(g['id']=='ARC-002' for g in r['unattempted']))

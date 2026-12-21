@@ -186,6 +186,9 @@ def render(report):
         parts.append(f'<p>Входы без PASS или FAIL · {len(report["noDecision"])}'
                      f' · Только одно правило · {len(report["singleCheck"])}'
                      f' · Кандидаты автоматической карты · {len(report["unconfirmed"])}</p>')
+        if report.get('applicabilityConflicts'):
+            parts.append(f'<p>Споры о применимости · {report["applicabilityConflicts"]}. '
+                         'Сверьте основания профиля в открытых вопросах.</p>')
         if report['limitedEvidence']:
             parts.append('<p>Есть ограничения сбора материалов. Проверьте пропущенные источники.</p>')
     if report.get('byKind'):

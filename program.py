@@ -123,6 +123,23 @@ def evaluated(state, data, rules):
             for key in identities(row):
                 outcomes[key].add(row['status'])
     disagreements = {k for k,v in outcomes.items() if len(v)>1}
+    # An explicit exclusion can conflict with a known obligation even when the
+    # first reviewer never issued a verdict on that rule. Retain both sources.
+    excluded={k for k,v in outcomes.items() if 'N/A' in v}
+    disputes=defaultdict(list)
+    if excluded:
+        references=[s['source'] for i in state['history'] for s in i['reply'].get('subjects',[])
+                    for _ in s.get('paths',[]) or [None]]
+        mapped=audit.mapped_paths(state['plan'])
+        for n,((scope,target,paths),levels) in enumerate(profiles):
+            obj=paths[0] if paths else (scope,target)
+            for key,level in levels.items():
+                if (obj,key) not in excluded or level['level'] not in ('must','should'):
+                    continue
+                source=(references[n] if n<len(references) else
+                        mapped[obj].get('context',{}).get('source','Карта операций'))
+                disputes[obj,key].append(dict(level=level['level'],source=source))
+        disagreements.update(disputes)
     for row in rows:
         conflict = any(k in disagreements for k in identities(row))
         if row['key'] in state['samples']:
@@ -132,14 +149,21 @@ def evaluated(state, data, rules):
             if row['decision']!='confirmed':
                 row.update(status='UNKNOWN',category='question',nextCheck=row['verification'])
         if conflict:
-            row.update(status='UNKNOWN',category='question',decision='disputed',
-                       nextCheck='Сверить противоречивые результаты на одном объекте')
+            refs=[ref for k in identities(row) for ref in disputes.get(k,[])]
+            reason='Сверить противоречивые результаты на одном объекте'
+            if refs:
+                row['applicabilitySources']=refs
+                reason=('Сверить исключение N/A с профилем, в котором правило применимо. '
+                        + ' · '.join(dict.fromkeys(ref['source'] for ref in refs)))
+            row.update(status='UNKNOWN',reportedStatus=row['status'],category='question',
+                       decision='disputed',verification=reason,nextCheck=reason)
             for name in audit.DETAILS.split():
                 row.pop(name,None)
     report=audit.summarize(state,rules,(rows,profiles,notes,decisions))
     attempted={k for r in rows if r['status']!='N/A' for k in identities(r)}
     report['unattempted']=[g for g in report['gaps'] if identities(g)[0] not in attempted]
     report['conflicts']=len(disagreements)
+    report['applicabilityConflicts']=len(disputes)
     return report
 
 
