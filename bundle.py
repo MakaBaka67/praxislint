@@ -1,5 +1,6 @@
 """Собрать два автономных навыка из проверенного каталога."""
 from collections import defaultdict
+import hashlib
 from pathlib import Path, PurePosixPath
 import re
 from tempfile import NamedTemporaryFile
@@ -13,6 +14,15 @@ REVIEW = 'praxislint-review'
 POLICY = 'agents/openai.yaml'
 COMMON = ('profile.md', 'routing.md', 'report.md')
 TABLES = ('ids.tsv', 'facts.tsv', 'events.tsv', 'mapping.tsv')
+
+
+def skill_digest(skill, items):
+    """Hash executable guidance and generated references before indexing."""
+    digest_obj = hashlib.sha256()
+    for name, data in sorted(items.items()):
+        if name.startswith(skill + '/') and name != skill + '/references/index.md':
+            digest_obj.update(name.encode() + b'\0' + data + b'\0')
+    return digest_obj.hexdigest()
 
 
 def references(sources, rules, heading):
@@ -59,7 +69,7 @@ def references(sources, rules, heading):
         yield area + '.md', ('\n\n'.join(text) + '\n').encode()
 
 
-def files():
+def _files():
     _, sources, rules, _ = load()
     for skill in (INIT, REVIEW):
         base = ROOT / 'skills' / skill
@@ -76,6 +86,19 @@ def files():
         heading = '**{}**' if skill == INIT else '## {}'
         for name, data in references(sources, rules, heading):
             yield ref + name, data
+
+
+def files():
+    items = {}
+    for name, data in _files():
+        if name in items:
+            raise ValueError(f'Duplicate archive entry: {name}')
+        items[name] = data
+    for skill in (INIT, REVIEW):
+        index = skill + '/references/index.md'
+        heading, body = items[index].split(b'\n', 1)
+        items[index] = heading + f'\nSkill SHA-256 · {skill_digest(skill, items)}\n'.encode() + body
+    yield from items.items()
 
 
 def validate(items):
@@ -96,6 +119,8 @@ def validate(items):
             if f'](references/{link})' not in entry:
                 raise ValueError(f'{skill}/SKILL.md → {link}')
         index = items[skill + '/references/index.md'].decode()
+        if f'Skill SHA-256 · {skill_digest(skill, items)}' not in index.splitlines():
+            raise ValueError(f'{skill}: неверный хеш навыка')
         if digest() not in index or any(f']({area})' not in index for area in areas):
             raise ValueError(f'{skill}/references/index.md')
     if items[INIT + '/' + POLICY].decode().splitlines() != [

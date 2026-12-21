@@ -66,10 +66,10 @@ def finding_key(row):
     return text(row['cause']), text(row['consequence']), row.get('subgroup', '')
 
 
-def observations(op, by_id, paths):
+def observations(op, by_id, paths, mode):
     evidence = {}
     for row in array(op.get('observations', [])):
-        fields(row, 'id path status source', 'cause consequence fix acceptance priority exception subgroup exclusion')
+        fields(row, 'id path status source', 'cause consequence fix acceptance priority exception subgroup exclusion comparison nextCheck')
         key, path, status = text(row['id']), text(row['path']), row['status']
         require(key in by_id and path in paths and status in PRECEDENCE, 'Unknown observation target')
         previous = evidence.setdefault((key, path), [])
@@ -86,7 +86,17 @@ def observations(op, by_id, paths):
         if 'priority' in row:
             require(row['priority'] in ('P0','P1','P2','P3'), 'Invalid priority')
         require(key == row['id'] and path == row['path'], 'Non-canonical target')
-        if status in ('FAIL', 'PARTIAL'):
+        if 'nextCheck' in row:
+            require(status in ('PARTIAL','UNKNOWN'), 'Unexpected nextCheck')
+            text(row['nextCheck'])
+        if 'comparison' in row:
+            require(mode == 'diff' and status == 'FAIL', 'Comparison requires diff and FAIL')
+            comparison = row['comparison']
+            fields(comparison, 'novelty before change after')
+            require(comparison['novelty'] in ('new','existing','unknown'), 'Invalid novelty')
+            for field in ('before','change','after'):
+                text(comparison[field])
+        if status == 'FAIL':
             require(level != 'may', 'Optional practices do not produce violations')
             for k in ('cause','consequence','fix','acceptance'):
                 text(row.get(k))
@@ -103,22 +113,36 @@ def observations(op, by_id, paths):
         if 'subgroup' in row:
             row['subgroup'] = text(row['subgroup'])
         if previous:
-            require(status in ('FAIL','PARTIAL') and all(
-                r['status'] in ('FAIL','PARTIAL') and finding_key(r) != finding_key(row)
-                for r in previous), 'Duplicate or contradictory observation')
+            # Older reports can contain multiple partial findings on one path.
+            # Preserve them only when their individual causes are distinguishable.
+            group = [*previous, row]
+            require(all(r['status'] in ('FAIL', 'PARTIAL') and 'cause' in r
+                        and 'consequence' in r for r in group)
+                    and all(finding_key(r) != finding_key(row) for r in previous),
+                    'Duplicate or contradictory observation')
         previous.append(row)
     return evidence
 
 
-def summarize(op, by_id, paths, component, operation, tasks):
-    evidence = observations(op, by_id, paths)
+def summarize(scope, by_id, evidence, tasks, follow_ups, omitted, only_new):
+    component, operation, paths = scope['component'], scope['operation'], scope['paths']
     totals = defaultdict(list)
     for key, item in by_id.items():
         default = 'N/A' if item['level'] == 'na' else 'SKIPPED'
         rows = [row for path in paths for row in evidence.get(
             (key,path), [dict(path=path, status=default)])]
         for row in rows:
-            if row['status'] not in ('FAIL','PARTIAL'):
+            if row['status'] in ('PARTIAL', 'UNKNOWN'):
+                follow_ups.append(dict(component=component, operation=operation,
+                                       kind=item['kind'], observation=row, path=row['path'], id=key))
+            if row['status'] != 'FAIL':
+                continue
+            novelty = row.get('comparison', {}).get('novelty', 'unknown')
+            if only_new and novelty != 'new':
+                omitted.append(dict(component=component, operation=operation,
+                                    id=key, path=row['path'], novelty=novelty, source=row['source'],
+                                    cause=row['cause'], consequence=row['consequence'],
+                                    subgroup=row.get('subgroup', '')))
                 continue
             group = (component, operation, *finding_key(row))
             task = tasks.setdefault(group, dict(component=component, operation=operation,
@@ -138,9 +162,12 @@ def summarize(op, by_id, paths, component, operation, tasks):
 
 
 def run(data, assess=False):
-    fields(data, 'mode revision window operations', 'base facts adopted kinds digest')
+    fields(data, 'mode revision window operations', 'base facts adopted kinds digest onlyNew')
     mode = data['mode']
     require(mode in ('diff','audit'), 'Expected diff or audit')
+    only_new = data.get('onlyNew', False)
+    require(type(only_new) is bool and (not only_new or mode == 'diff'), 'onlyNew requires diff')
+    follow_ups, omitted = [], []
     if mode == 'diff' or 'base' in data:
         text(data.get('base'))
     facts, _, rules, _ = pl.load()
@@ -177,7 +204,8 @@ def run(data, assess=False):
                      complete=complete, eventSource=op.get('eventSource'), facts=selected_facts,
                      conflicts=conflicts)
         if assess:
-            scope['coverage'] = summarize(op,by_id,paths,component,operation,tasks)
+            evidence = observations(op, by_id, paths, mode)
+            scope['coverage'] = summarize(scope, by_id, evidence, tasks, follow_ups, omitted, only_new)
             scope['coverageByKind'] = {kind: {} for kind in kinds}
             for key, item in by_id.items():
                 group = scope['coverageByKind'][item['kind']]
@@ -194,4 +222,5 @@ def run(data, assess=False):
         task['proposalIDs'] = [k for k in task['ids'] if k not in adopted]
     return dict(version=pl.VERSION, digest=fingerprint, revision=text(data['revision']),
                 base=data.get('base'), mode=mode, window=text(data['window']), kinds=kinds,
+                onlyNew=only_new, followUps=follow_ups, omitted=omitted,
                 operations=operations, tasks=sorted(tasks.values(), key=lambda t:t['priority']))

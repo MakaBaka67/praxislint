@@ -38,7 +38,7 @@ python3 praxislint.py report < examples/report.json
 python3 bundle.py
 ```
 
-[Входные данные и выход CLI](docs/usage.md) · [Как изменить правила и повторить тесты](CONTRIBUTING.md) · [Редакционный стандарт](docs/authoring.md)
+[Входные данные и выход CLI](docs/usage.md) · [Только новые замечания](docs/usage.md#только-новые-замечания) · [Как изменить правила и повторить тесты](CONTRIBUTING.md) · [Редакционный стандарт](docs/authoring.md)
 
 ## Навыки для команды
 

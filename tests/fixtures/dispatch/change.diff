@@ -1,0 +1,10 @@
+diff --git a/routes.ini b/routes.ini
+--- a/routes.ini
++++ b/routes.ini
+@@ -1,4 +1,4 @@
+ [POST /passes]
+-attempts = 1
++attempts = 2
+ [GET /health]
+-attempts = 1
++attempts = 2
