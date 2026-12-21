@@ -216,6 +216,7 @@ def validate(job,reply,bounds=None):
         stages=trace['stages']
         fields(stages,'',' '.join(STAGES))
         require(stages,'Expected observations')
+        seen=set()
         for stage,row in stages.items():
             if isinstance(row,dict) and 'gap' in row:
                 fields(row,'gap')
@@ -230,7 +231,10 @@ def validate(job,reply,bounds=None):
                 location(row['at'],bounds)
                 if 'excluded' in row:
                     require(stage in EXCLUDABLE and row['excluded'] is True,'Cannot exclude this stage')
-            text(row['note'])
+            # Several effects can share a line. Each still needs its own observation.
+            identity=(row.get('at'),' '.join(text(row['note']).casefold().split()))
+            require(identity not in seen,'Explain each trace stage separately')
+            seen.add(identity)
 
 
 def complete_in_job(job,reply):

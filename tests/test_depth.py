@@ -184,3 +184,12 @@ class Depth(unittest.TestCase):
         with patch('activity.MAX_PER_KIND',0):
             self.assertEqual(self.start(estimate=True)['depth']['probes'],
                              dict(background=1,lifetime=1))
+
+    def test_one_observation_cannot_be_pasted_into_every_stage(self):
+        s=self.start()
+        s=program(s,list(map(answer,s['jobs'])))
+        job=next(j for j in s['jobs'] if j['role']=='trace')
+        proof=chain('E1')
+        proof['stages']['observable']=dict(at='routes.py:3',note=' Effect  <row> ')
+        with self.assertRaisesRegex(ValueError,'each trace stage'):
+            program(s,[dict(answer(job),traces=[proof])])
