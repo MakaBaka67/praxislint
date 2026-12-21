@@ -221,8 +221,19 @@ def build(report, project, previous=None):
         if previous and not before and decision:
             # Keep the need for owner review across repeated identical exports.
             decision_content = 'unmatched'
-        if before and decision and before.get('decision') == decision:
-            decision_content = before['decisionContent']
+        # An intervening report can omit the decision while retaining the finding.
+        # Carry only its prior binding, never an active authorization.
+        binding = (before or {}).get('lastDecision')
+        if before and before.get('decision'):
+            binding = dict(key=fingerprint(before['decision']), content=before['decisionContent'])
+        if binding is not None:
+            fields(binding,'key content')
+            text(binding['key'])
+            text(binding['content'])
+        if decision:
+            if binding and binding['key']==fingerprint(decision):
+                decision_content=binding['content']
+            binding=dict(key=fingerprint(decision),content=decision_content)
         if decision and decision_content == 'unmatched':
             reasons.append('В прошлом срезе задача отсутствовала. Сверьте решение владельца')
         elif decision and decision_content != content:
@@ -233,7 +244,7 @@ def build(report, project, previous=None):
         item = dict(key=name, title=evidence[0]['title'] if name.startswith('I-') else evidence[0]['cause'],
                     priority=priority, content=content, evidence=evidence, merge=group,
                     links=[ref for member in members for ref in links.get(member, [])],
-                    decision=decision, decisionContent=decision_content, lane=lane, reviewReasons=reasons)
+                    decision=decision, decisionContent=decision_content, lastDecision=binding, lane=lane, reviewReasons=reasons)
         if not before:
             item['change'] = 'new' if previous else 'baseline'
         else:

@@ -215,3 +215,16 @@ class Portable(unittest.TestCase):
         returned=backlog.build(current,config,absent)
         self.assertEqual(returned['items'][0]['lane'],'review')
         self.assertEqual(backlog.build(current,config,returned)['items'][0]['lane'],'review')
+
+    def test_restored_decision_does_not_authorize_changed_finding(self):
+        first=backlog.build(report(risk()),project())
+        key=first['items'][0]['key']
+        config=project(decisions=[decision(key,status='accepted')])
+        accepted=backlog.build(report(risk()),config,first)
+        current=report(risk(cause='different',fix='adapt'))
+        without=backlog.build(current,project(),accepted)
+        self.assertEqual(without['items'][0]['lane'],'proposed')
+        returned=backlog.build(current,config,without)
+        self.assertEqual(returned['items'][0]['lane'],'review')
+        refreshed=project(decisions=[decision(key,status='accepted',reason='updated')])
+        self.assertEqual(backlog.build(current,refreshed,returned)['items'][0]['lane'],'accepted')
