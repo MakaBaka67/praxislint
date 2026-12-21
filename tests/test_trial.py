@@ -200,8 +200,8 @@ class Pair(unittest.TestCase):
                             'commit','-qm','fixture'],cwd=project,check=True)
             sha=git(project,'rev-parse','HEAD').decode().strip()
             self.assertNotIn('schema.json',window.snapshot(project,sha)['files'])
-            self.assertEqual(window.start(folder/'default',project,sha)['missingContracts'],['openapi.json'])
-            self.assertFalse(window.start(folder/'extra',project,sha,['openapi.json'])['missingContracts'])
+            self.assertEqual(window.start(Path(tmp)/'default',project,sha)['missingContracts'],['openapi.json'])
+            self.assertFalse(window.start(Path(tmp)/'extra',project,sha,['openapi.json'])['missingContracts'])
             files=window.snapshot(project,sha,['schema.json'])['files']
             self.assertEqual(files['schema.json'],['{}'])
             self.assertNotIn('other.json',files)
