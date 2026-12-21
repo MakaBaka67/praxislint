@@ -8,6 +8,7 @@ import random
 from assessment import array, fields, require, strings, text
 from benchmark import read, trial
 from benchmark.pair import save
+from benchmark.outcomes import outcomes
 from discovery import fingerprint
 import audit
 import survey
@@ -233,7 +234,17 @@ def score(study,runs,mapping,q,first,check,other):
             return {k:sum(k in r[field] for r in group) for k in keys}
         reference=frequency('matched',study['manifest']['reference'])
         alarms=frequency('falseAlarms',study['manifest'].get('controls',{}))
+        proposals={name:[] for name in records if name.startswith(mode+'-')}
+        for row in rows:
+            if row['run'] in proposals:
+                tag=row['tag']
+                proposal=dict(id=tag,supported=row['verdict']=='supported',
+                              match=primary[tag]['match'],quality={k:row[k] for k in QUALITY})
+                if tag in secondary:
+                    proposal['recheck']=secondary[tag]['match']
+                proposals[row['run']].append(proposal)
         summary[mode]=dict(repeats=len(group),frequency=reference,controlAlerts=alarms,
+            outcomes=outcomes(list(reference),proposals,list(QUALITY)),
             hits=sum(reference.values()),possible=len(reference)*len(group),
             cases=stability([set(r['matched']) for r in group]),
             findings=stability([set(r['families']) for r in group]))

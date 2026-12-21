@@ -74,6 +74,21 @@ class Repeated(unittest.TestCase):
         self.assertNotIn('<script>',html)
         self.assertIsNone(series.stability([set(),set()])['ratio'])
 
+    def test_detected_without_usable_task_is_retained(self):
+        data=reviewed()
+        for row in data[-1]['marks']:
+            row['testable']=False
+        result=series.score(*data)
+        stages=result['modes']['team']['outcomes']
+        self.assertEqual(stages['detected']['every'],['miss'])
+        self.assertEqual(stages['detected']['stableRecall'],.5)
+        self.assertEqual(stages['accepted']['every'],[])
+        self.assertTrue(stages['runs']['team-1']['lost']['miss'])
+        from benchmark.view import repetitions
+        page=repetitions(data[0],data[1],result)
+        self.assertIn('Нашли, но задача требует доработки',page)
+        self.assertIn('Приёмка',page)
+
     def test_conservative_disputes(self):
         data=reviewed()
         for row in data[-1]['marks']:
@@ -85,9 +100,21 @@ class Repeated(unittest.TestCase):
         result=series.score(*data)
         self.assertEqual(result['disputed'],6)
         self.assertEqual(result['modes']['team']['hits'],0)
+        summary=result['modes']['team']['outcomes']
+        self.assertEqual(sum(len(r['disagreements']) for r in summary['runs'].values()),3)
+        self.assertFalse(summary['detected']['any'])
         self.assertEqual(result['modes']['team']['controlAlerts']['ok'],0)
         self.assertEqual(result['runs']['team-1']['verdicts']['uncertain'],1)
         self.assertTrue(all(not r['usable'] for r in result['items']))
+
+    def test_reject_ambiguous_case_ids_before_collecting_runs(self):
+        study,_=study_data()
+        manifest=study['manifest']
+        snapshot=dict(files={'route.py':['']*5},revision=manifest['revision'])
+        for field in ('reference','controls'):
+            with self.subTest(field=field),self.assertRaises(ValueError):
+                bad=dict(manifest,**{field:{**manifest[field],' padded ':'example'}})
+                series.plan(bad,plan(5),snapshot)
 
     def test_reject_stale_or_incomplete_inputs(self):
         for mutate in [lambda d:d[0]['manifest']['reference'].clear(),

@@ -56,14 +56,14 @@ def validate_manifest(manifest):
     controls=manifest.get('controls',{})
     require(isinstance(controls,dict),'Expected control cases')
     for key,description in controls.items():
-        text(key)
+        require(text(key)==key,'Use canonical control IDs')
         text(description)
     text(manifest['project'])
     ref=manifest['reference']
     require(isinstance(ref,dict) and ref,'Supply the fixed reference cases')
     require(not set(controls).intersection(ref),'Overlapping controls and reference cases')
     for k,v in ref.items():
-        text(k)
+        require(text(k)==k,'Use canonical reference IDs')
         text(v)
 
 

@@ -97,6 +97,26 @@ th{background:#deefed}td:first-child,th:first-child{background:#e8f4f4;min-width
                      len(r['families']),r['duplicates'],len(r['usable'])])
     parts.append(table(['Запуск','Байты','Входы','Найдено','Всего','Разных обоснованных причин',
                         'Повторы','Прошли три критерия'],rows))
+    if all('outcomes' in m for m in modes.values()):
+        parts.append('<h2>От обнаружения до задачи</h2>'
+                     '<p>Доля от всех известных случаев. Для второго столбца результатов нужна хотя бы '
+                     'одна формулировка с тремя положительными оценками в каждом повторе. '
+                     'Приоритет и применимость правила здесь не проверяются.</p>')
+        stages=[]
+        missing=[]
+        for mode,label in names.items():
+            outcome=modes[mode]['outcomes']
+            stages.append([label,*[f"{len(outcome[k]['every'])} / {outcome['referenceCount']}"
+                                   for k in ('detected','accepted')]])
+            for run,detail in outcome['runs'].items():
+                for case,failed in detail['lost'].items():
+                    issues=' · '.join(tag+' — '+', '.join(CRITERIA[k] for k in names_failed)
+                                     for tag,names_failed in failed.items())
+                    missing.append([run,case,issues])
+        parts.append(table(['Режим','Нашли в каждом повторе','Прошли оценку в каждом повторе'],stages))
+        if missing:
+            parts.append('<h3>Нашли, но задача требует доработки</h3>')
+            parts.append(table(['Запуск','Случай','Что уточнить'],missing))
     parts.append('<h2 id="cases">Частота обнаружения</h2>')
     for field,keys in [('frequency','reference'),('controlAlerts','controls')]:
         cases=study['manifest'].get(keys,{})
