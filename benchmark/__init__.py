@@ -7,7 +7,7 @@ from praxislint import load, strict_json
 
 
 ROOT = Path(__file__).resolve().parent
-SUITES = {'basic': ROOT, 'advanced': ROOT / 'advanced'}
+SUITES = {'basic': ROOT, 'advanced': ROOT / 'advanced', 'portable': ROOT / 'portable'}
 VERDICTS = ('defect', 'ok', 'unknown')
 QUALITY = ('good', 'weak', 'excessive')
 ANSWER = {'id', 'verdict', 'reason', 'effect', 'recommendation', 'rules'}
@@ -120,7 +120,7 @@ def score(key, responses, marks, *, suite='basic'):
             q: sorted(i for i in ids if marks[i]['recommendation'] == q) for q in QUALITY
         },
     }
-    if suite == 'advanced':
+    if suite != 'basic':
         result['suite'] = suite
         result['complete'] = sorted(i for i in justified - extra if marks[i]['recommendation'] == 'good')
     return result

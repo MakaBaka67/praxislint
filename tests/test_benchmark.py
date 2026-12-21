@@ -111,3 +111,19 @@ class BlindBenchmark(unittest.TestCase):
             self.assertEqual(json.loads(result.stdout)['defect_recall'], 1)
             answers.write_text('[{"id":"B01","id":"B02"}]', encoding='utf-8')
             self.assertIn('Duplicate key', run('grade', answers).stderr)
+
+
+class PortableSuite(unittest.TestCase):
+    def test_portable_suite_has_controls_and_blind_input(self):
+        with patch.object(benchmark,'read',wraps=benchmark.read) as reader:
+            cases=benchmark.inputs('portable')
+            reader.assert_called_once_with(benchmark.ROOT/'portable'/'cases.json')
+        self.assertTrue(all(set(row)=={'source','contract','id'} for row in cases))
+        keys=benchmark.read(benchmark.ROOT/'portable'/'key.json')
+        self.assertEqual({row['verdict'] for row in keys},set(benchmark.VERDICTS))
+        marks=benchmark.review(keys,suite='portable')
+        for m in marks['grades']:
+            m.update(reason=True,effect=True,extra_finding=False,recommendation='good',note='fixture')
+        result=benchmark.review(keys,marks,suite='portable')
+        self.assertEqual(result['suite'],'portable')
+        self.assertEqual(len(result['complete']),len(cases))
