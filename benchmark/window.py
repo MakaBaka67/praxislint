@@ -25,9 +25,14 @@ def snapshot(repo,revision,include=()):
     require(all(isinstance(p,str) and evidence.safe_path(p) and p.endswith('.json')
                 for p in extra),'Use exact permitted JSON paths')
     stats=Counter()
-    files={name:body.splitlines() for name,body in discovery.blobs(repo,revision,stats,select=lambda n: eligible(n) or n in extra)}
+    expected=set()
+    def include_file(name):
+        if evidence.safe_path(name) and 'contract' in evidence.path_kinds(name):
+            expected.add(name)
+        return eligible(name) or name in extra
+    files={name:body.splitlines() for name,body in discovery.blobs(repo,revision,stats,select=include_file)}
     require(extra<=files.keys(),'Requested JSON missing, excluded or over limit')
-    return dict(revision=revision,stats=dict(stats),files=files)
+    return dict(revision=revision,stats=dict(stats),expectedContracts=sorted(expected),files=files)
 
 
 def lines(files,mode,args):
@@ -81,7 +86,18 @@ def start(directory,repo,revision,include=()):
     folder.mkdir()
     (folder/'snapshot.json').write_text(json.dumps(data,ensure_ascii=False),encoding='utf8')
     (folder/'usage.json').write_text(json.dumps(dict(reads=0,bytes=0,reviewers=1,revision=revision,snapshot=discovery.fingerprint(data['files']))),encoding='utf8')
-    return dict(revision=revision,stats=data['stats'],limits=LIMITS)
+    return dict(revision=revision,stats=data['stats'],limits=LIMITS,
+                missingContracts=sorted(set(data['expectedContracts'])-data['files'].keys()))
+
+
+def bounds(folder):
+    path=folder/'job.json'
+    if not path.exists():
+        return LIMITS
+    job=read(path)
+    require(all(type(job[k]) is int and 0<job[k]<=LIMITS[k] for k in ('reads','bytes')),
+            'Invalid window share')
+    return job
 
 
 def request(directory,mode,args):
@@ -90,12 +106,13 @@ def request(directory,mode,args):
     lock=folder/'reading'
     lock.mkdir()
     try:
+        limits=bounds(folder)
         usage=read(ledger)
-        require(usage['reads']<LIMITS['reads'],'Read budget exhausted')
+        require(usage['reads']<limits['reads'],'Read budget exhausted')
         data=read(folder/'snapshot.json')
         require(usage['revision']==data['revision'],'Changed revision')
         require(usage['snapshot']==discovery.fingerprint(data['files']),'Changed input')
-        body,truncated=serve(data['files'],mode,args,LIMITS['bytes']-usage['bytes'])
+        body,truncated=serve(data['files'],mode,args,limits['bytes']-usage['bytes'])
         usage['reads']+=1
         usage['bytes']+=len(body.encode())
         tmp=lock/'usage.json'
@@ -123,9 +140,10 @@ def main():
             print(json.dumps(start(args.directory,args.repo,args.revision,args.include_json)))
         else:
             body,cut,usage=request(args.directory,args.mode,args.args)
+            limits=bounds(Path(args.directory))
             print(body,end='')
-            print('TRUNCATED' if cut else 'OK','left:',LIMITS['bytes']-usage['bytes'],
-                  'calls:',LIMITS['reads']-usage['reads'])
+            print('TRUNCATED' if cut else 'OK','left:',limits['bytes']-usage['bytes'],
+                  'calls:',limits['reads']-usage['reads'])
     except (ValueError,OSError,re.error) as exc:
         parser.error(str(exc))
 

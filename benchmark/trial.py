@@ -59,18 +59,25 @@ def validate(manifest, answer, usage):
     for k,v in ref.items():
         text(k)
         text(v)
+    validate_answer(manifest['revision'],manifest['limits'],answer,usage)
+    return fingerprint([manifest,answer,usage])
+
+
+def validate_answer(revision,limits,answer,usage):
     fields(answer,'revision operations areas items unknowns')
-    require(text(manifest['revision'])==answer['revision'],'Wrong revision')
+    require(text(revision)==answer['revision'],'Wrong revision')
     fields(usage,'reads bytes reviewers','snapshot revision')
     if 'snapshot' in usage:
         text(usage['snapshot'])
     if 'revision' in usage:
         require(usage['revision']==answer['revision'],'Wrong source revision')
-    fields(manifest['limits'],'reads bytes reviewers items')
+    fields(limits,'reads bytes reviewers items')
     items=array(answer['items'])
     for k in ('reads','bytes','reviewers','items'):
         n=len(items) if k=='items' else usage[k]
-        cap=manifest['limits'][k]
+        cap=limits[k]
+        if k=='items' and cap is None:
+            continue
         require(type(cap) is int and type(n) is int and 0<=n<=cap,'Exceeded or invalid budget: '+k)
         require(k=='items' or n>0,'Missing usage')
     fields(answer['areas'],' '.join(AREAS))
@@ -89,7 +96,6 @@ def validate(manifest, answer, usage):
             text(value)
         require(item['id'] in ids and item['priority'] in ('P1','P2','P3')
                 and item['kind'] in ('defect','risk','recommendation'),'Invalid task classification')
-    return fingerprint([manifest,answer,usage])
 
 
 def form(manifest,answer,usage):

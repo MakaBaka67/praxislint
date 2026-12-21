@@ -59,7 +59,17 @@ def schedule(plan, limit):
 
 
 def assess(job, reply, rules, facts):
-    fields(reply,'token subjects','notes results' if 'scenarios' in job else 'notes')
+    optional='notes results' if 'scenarios' in job else 'notes'
+    fields(reply,'token subjects',optional+' materials' if 'contracts' in job else optional)
+    if 'contracts' in job:
+        pending={c['file'] for c in job['contracts']}
+        for result in array(reply.get('materials',[])):
+            fields(result,'file status source')
+            name=text(result['file'])
+            require(name==result['file'] and name in pending,'Unassigned or duplicate material')
+            pending.remove(name)
+            require(result['status'] in ('checked','excluded','unknown'),'Invalid material review')
+            text(result['source'])
     if job['role']=='practice':
         notes = reply.get('notes')
         require(isinstance(notes,dict) and set(notes)==set(job['areas']),
@@ -199,7 +209,8 @@ def review_data(state, rules, facts):
             findings, contexts = assess(job,reply,rules,facts)
             rows.extend(findings)
             profiles.extend(contexts)
-            notes.update(reply.get('notes',{}))
+            if job.get('intent')!='materials':
+                notes.update(reply.get('notes',{}))
     seeds = mapped_paths(state['plan']) if 'plan' in state else {}
     for k,path in seeds.items():
         if not path.get('context') and not path.get('common'):
@@ -389,7 +400,7 @@ def audit(payload,replies=(),limit=None,width=None,export=False):
 
 def validate_reply(job,reply):
     """Offline preflight without disclosing other jobs or the full session."""
-    fields(job,'role number round revision digest token','areas paths claims intent focus profile sources retryOf contexts flow scenarios')
+    fields(job,'role number round revision digest token','areas paths claims intent focus profile sources retryOf contexts flow scenarios lens direction contracts')
     require(job['digest']==pl.digest(),'Changed catalog')
     require(job['role'] in ('trace','practice','verify'),'Unexpected role')
     if job.get('intent')=='scenario' or 'flow' in job or 'scenarios' in job:

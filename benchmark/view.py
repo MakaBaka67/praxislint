@@ -32,7 +32,7 @@ td:first-child{min-width:135px}summary{padding:.25em 0}"""
     parts.append('</div><nav><a href="#known">Контрольные случаи</a>'
                  '<a href="#work">Оценки задач</a></nav></header>')
     parts.append(f'<p class="notice">Лимит на сторону · чтений {limits["reads"]} · байт {limits["bytes"]} · '
-                 f'исполнителей {limits["reviewers"]} · задач {limits["items"]}. '
+                 f'исполнителей {limits["reviewers"]} · задач {limits["items"] if limits["items"] is not None else "без ограничения"}. '
                  'Лимит чтения не измеряет токены и время. Оценки относятся к этой выборке.</p>')
     rows=[]
     for label,score in zip(labels,scores):

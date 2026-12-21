@@ -8,11 +8,12 @@ import audit
 import backlog
 import evidence
 import guarantees
+import survey
 import flows as operations
 import praxislint as pl
 from assessment import require, strings
 from discovery import fingerprint
-from waves import configure as wave_options, issue, RISKS
+from waves import configure as wave_options, issue
 
 FORMAT = 'praxislint-program-1'
 LIMITS = dict(quick=0, standard=4, deep=15, full=40, exhaustive=None)
@@ -32,8 +33,7 @@ def queues(plan, mode, size, critical, limit, reuse):
         facts = path.get('common',[]) + path.get('context',{}).get('facts',[])
         if path['risk']=='high' or any(f['key']=='critical' and f['value'] is True for f in facts):
             required.add(key)
-    ordered = sorted(paths.values(), key=lambda p:(p['key'] not in required,
-                                                  RISKS.index(p['risk']),p['unit']))
+    ordered = survey.ordered(paths.values(),required)
     second = [p for p in ordered if p['key'] in required]
     if mode=='quick':
         return [], [p['key'] for p in second]
@@ -45,13 +45,24 @@ def queues(plan, mode, size, critical, limit, reuse):
     require(sorted(codes)==sorted(set(audit.prefix(r['id']) for r in pl.load()[2])),
             'Update program domains')
     tasks = [] if reuse else [dict(role='practice',areas=a,intent='overview') for a in areas]
-    for intent, group in [('trace',ordered),('independent',second)]:
-        tasks.extend(dict(role='trace',intent=intent,paths=part) for part in chunks(group,size))
+    tasks.extend(traces(ordered,required,size))
     return tasks, [p['key'] for p in second]
 
 
+def traces(ordered,required,size):
+    # Reserve an early independent view of critical paths even in a short queue.
+    tasks=[]
+    for part in chunks(ordered,size):
+        tasks.append(dict(role='trace',intent='trace',paths=part))
+        second=[p for p in part if p['key'] in required]
+        if second:
+            tasks.append(dict(role='trace',intent='independent',
+                              paths=survey.ordered(second,required,reverse=True)))
+    return tasks
+
+
 def start(plan, mode='deep', limit=None, width=None, size=None, critical=None, project=None,
-          sources=None, reuse=None):
+          sources=None, reuse=None, repo=None):
     require(isinstance(mode,str) and mode in LIMITS,'Unknown mode')
     width = 2 if width is None else width
     size = 12 if size is None else size
@@ -95,6 +106,19 @@ def start(plan, mode='deep', limit=None, width=None, size=None, critical=None, p
     state.update(format=FORMAT,mode=mode,limit=limit,queue=queue,batchSize=size,critical=keys,
                  project=project,sources=sources,phase='search',paused=False,
                  reused=len(state['history']),initial=len(queue),samples=[],remaining=limit)
+    if repo is not None:
+        require(mode in ('deep','full','exhaustive'),'Inventory requires deep, full or exhaustive')
+        state['inventoryCheck']=survey.collect(repo,plan['audit']['revision'],audit.mapped_paths(plan).values())
+        links=survey.contracts(state)
+        if links:
+            # Piggyback on the API overview, then batch the remaining dependencies.
+            overview=next((t for t in queue if 'API' in t.get('areas',[])),None)
+            if overview:
+                overview['contracts']=links[:size]
+                links=links[size:]
+            queue.extend(dict(role='practice',intent='materials',areas=['API'],contracts=part)
+                         for part in chunks(links,size))
+            state['initial']=len(queue)
     return state
 
 
@@ -124,12 +148,16 @@ def attach_flows(state,document,continuation):
         state['queue']=tasks
         state['phase']='scenarios'
     else:
-        previous={p['key'] for j in state['queue'] if j['intent']=='independent' for p in j['paths']}
-        extra=[mapped[k] for k in state['critical'] if k not in previous]
-        first=[j for j in state['queue'] if j['role']=='practice']
-        traces=[j for j in state['queue'] if j['role']=='trace']
-        state['queue']=first+tasks+traces+[
-            dict(role='trace',intent='independent',paths=g) for g in chunks(extra,state['batchSize'])]
+        first=[j for j in state['queue'] if j['intent']=='overview']
+        materials=[j for j in state['queue'] if j['intent']=='materials']
+        ordered=survey.ordered(mapped.values(),state['critical'])
+        paths=traces(ordered,set(state['critical']),state['batchSize'])
+        # Do not let a long list of scenarios consume every path assignment.
+        state['queue']=first
+        for i in range(max(len(tasks),len(paths),len(materials))):
+            for group in (tasks,paths,materials):
+                if i<len(group):
+                    state['queue'].append(group[i])
         state['initial']=len(state['queue'])
 
 
@@ -137,7 +165,8 @@ def preview(state):
     counts=Counter(t['intent'] for t in state['queue'])
     limit=state['limit']
     available=None if limit is None else limit-state['reused']
-    return dict(available=available,scenarios=state.get('flows',{}).get('scenarios',0),
+    return dict(inventoryCheck=state.get('inventoryCheck'),findingLimit=None,
+                available=available,scenarios=state.get('flows',{}).get('scenarios',0),
                 initialOverflow=0 if limit is None else max(0,state['initial']-available),
                 initialWaves=(state['initial']+state['width']-1)//state['width'],
                 mode=state['mode'],revision=state['plan']['audit']['revision'],
@@ -272,8 +301,20 @@ def follow_up(state,report):
                 key=(path,subject['scope'],subject['target'])
                 context.setdefault(key,{name:subject[name] for name in
                     ('source','facts','events','eventSource','complete') if name in subject})
-    for key in report['untouched']:
-        by_path[key]
+    if state['phase']=='follow-up':
+        pending=set(survey.coverage(state)['open'])
+        links=[r for r in survey.contracts(state) if r['file'] in pending]
+        for part in chunks(links,state['batchSize']):
+            yield dict(role='practice',intent='materials',areas=['API'],contracts=part)
+    undecided=set(report['untouched'])
+    if state['phase']=='follow-up':
+        # A disputed verdict has already had a separate review. Preserve the dispute.
+        reviewed={p for record in state['history'] for subject in record['reply'].get('subjects',[])
+                  if subject['scope']=='operation' and any(c['status'] in ('PASS','FAIL')
+                  for c in subject['checks']) for p in subject.get('paths',[])}
+        undecided.update(paths.keys()-reviewed)
+    for p in survey.ordered([paths[k] for k in paths if k in undecided],state['critical']):
+        by_path[p['key']]
     for gap in report['unattempted']:
         if gap['paths']:
             by_path[gap['paths'][0]].append(gap)
@@ -364,7 +405,7 @@ def retry_unavailable(state):
     require(failed,'No unavailable assignments')
     for item in failed:
         job=item['job']
-        task={key:job[key] for key in ('role','intent','areas','paths','focus','contexts','claims','flow','scenarios') if key in job}
+        task={key:job[key] for key in ('role','intent','areas','paths','focus','contexts','claims','flow','scenarios','contracts') if key in job}
         state['queue'].append(dict(task,retryOf=job['number']))
     state['phase']='recovery'
 
@@ -388,6 +429,9 @@ def verification(state,rows):
 
 def context(state,task):
     job=dict(task)
+    lens={'trace':'forward','independent':'reverse','follow-up':'gap','materials':'gap'}.get(task['intent'])
+    if lens:
+        job.update(lens=lens,direction=survey.LENSES[lens])
     if state['project']:
         job['profile']={k:v for k,v in state['project'].items()
                         if k in ('stage','constraints','evidence','asOf')}
@@ -518,6 +562,12 @@ def export(state,data,rules):
     limited=any(item.get(key) for key in ('overLimit','truncated','nonRegular','binary')
                 for item in (inventory,sources)) or any((stats or {}).get(k) for k in
                 ('shallow','truncated','filtered','omitted'))
+    if 'inventoryCheck' in state:
+        inputs=state['inventoryCheck']
+        materials=survey.coverage(state)
+        report.update(inventoryCheck=inputs,contractCoverage=materials)
+        limited=limited or bool(inputs['missing'] or inputs['unresolved'] or materials['open']
+                                or any(inputs['stats'].get(k) for k in ('overLimit','binary','nonRegular')))
     if completion=='COMPLETE' and (limited or unconfirmed):
         completion='COMPLETE_WITH_GAPS'
     path_stats=path_coverage(state,report)
@@ -602,6 +652,7 @@ def configure(actions):
     parser=actions.add_parser('program')
     wave_options(parser)
     parser.add_argument('--mode',choices=LIMITS)
+    parser.add_argument('--repo')
     parser.add_argument('--batch-size',type=int,dest='size')
     parser.add_argument('--critical',action='append')
     for name in ('project','evidence','reuse','flows'):
@@ -665,7 +716,7 @@ def command(args):
         if args.brief:
             return backlog.brief(result)
         return backlog.markdown(result) if args.markdown else backlog.html(result) if args.html else result
-    options={k:getattr(args,k) for k in ('mode','limit','width','size','critical')
+    options={k:getattr(args,k) for k in ('mode','limit','width','size','critical','repo')
              if getattr(args,k) is not None}
     for name in ('project','evidence','reuse','flows'):
         path=getattr(args,name)

@@ -2,7 +2,7 @@
 
 **Choose engineering practices by risk. Turn evidence into reviewable tasks.**
 
-Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](catalog.html) locally or run the Python examples below. Two optional agent skills use the same rules. The optional map command reads a local Git commit. Coverage tracks each entry, path and rule. The wave command allocates disjoint review jobs, validates responses and reserves an independent check for high-priority findings. Use audit for cross-project practices, scoped evidence gaps, operation traces and independent review of recommendations. The program command adds resumable audits, evidence discovery and local JSON, Markdown and HTML handoff. Use the repository trials to compare discovery and task quality under matched reading limits. Use flows to connect inputs to observable business outcomes, background jobs and the data lifecycle. Compare guarantees by stage and condition before resolving conflicting checks. Use requests to group missing evidence, and the blind benchmark to measure review quality. The CLI makes no model calls. Reviewers remain responsible for scope and findings.
+Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](catalog.html) locally or run the Python examples below. Two optional agent skills use the same rules. The optional map command reads a local Git commit. Coverage tracks each entry, path and rule. The wave command allocates disjoint review jobs, validates responses and reserves an independent check for high-priority findings. Use audit for cross-project practices, scoped evidence gaps, operation traces and independent review of recommendations. The program command adds resumable audits, evidence discovery and local JSON, Markdown and HTML handoff. The program can check contract availability at a local commit, rotate components and revisit undecided operations. Use the repository trials to compare discovery and task quality under matched reading limits. Use flows to connect inputs to observable business outcomes, background jobs and the data lifecycle. Compare guarantees by stage and condition before resolving conflicting checks. Use requests to group missing evidence, and the blind benchmark to measure review quality. The CLI makes no model calls. Reviewers remain responsible for scope and findings.
 
 ## Как начать за минуту
 
@@ -28,6 +28,8 @@ Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](cat
 out=$(mktemp -d)
 python3 -m benchmark.trial prepare parcel "$out/study"
 ```
+
+Командный вариант в [методике испытаний](docs/trials.md) распределяет общий объём чтения между независимыми исполнителями, оставляет часть на пропуски и сохраняет все замечания до сверки. Для проверки источников в [программе аудита](docs/program.md) добавьте --repo при запуске. Без параметра программа работает только с предоставленной картой и материалами.
 
 ## Как работает отбор
 

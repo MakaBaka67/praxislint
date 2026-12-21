@@ -192,7 +192,7 @@ class Pair(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             trial.prepare('parcel',Path(tmp)/'sample')
             project=Path(tmp)/'sample'/'project'
-            for name in ('schema.json','other.json','secret.json'):
+            for name in ('schema.json','other.json','secret.json','openapi.json'):
                 (project/name).write_text('{}')
             subprocess.run(['git','add','--','*.json'],cwd=project,check=True)
             subprocess.run(['git','-c','user.name=Example','-c','user.email=example@example.invalid',
@@ -200,6 +200,8 @@ class Pair(unittest.TestCase):
                             'commit','-qm','fixture'],cwd=project,check=True)
             sha=git(project,'rev-parse','HEAD').decode().strip()
             self.assertNotIn('schema.json',window.snapshot(project,sha)['files'])
+            self.assertEqual(window.start(folder/'default',project,sha)['missingContracts'],['openapi.json'])
+            self.assertFalse(window.start(folder/'extra',project,sha,['openapi.json'])['missingContracts'])
             files=window.snapshot(project,sha,['schema.json'])['files']
             self.assertEqual(files['schema.json'],['{}'])
             self.assertNotIn('other.json',files)

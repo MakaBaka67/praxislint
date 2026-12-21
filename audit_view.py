@@ -192,6 +192,16 @@ def render(report):
         if report.get('applicabilityConflicts'):
             parts.append(f'<p>Споры о применимости · {report["applicabilityConflicts"]}. '
                          'Сверьте основания профиля в открытых вопросах.</p>')
+        if 'inventoryCheck' in report:
+            inputs=report['inventoryCheck']
+            cov=report['contractCoverage']
+            parts.append(f'<details><summary>Контракты · открыто {len(cov["open"])} из {cov["total"]}'
+                         f' · Нет файлов {len(inputs["missing"])} · Не разобрано {inputs["unresolved"]}</summary>')
+            for label,keys in [('Нет в снимке',inputs['missing']),('Проверить',cov['open'])]:
+                parts.extend(f'<p>{label} · {e(k)}</p>' for k in keys)
+            parts.extend(f'<p>{e(o["file"])} · {e(o["status"])} · {e(o["source"])}</p>'
+                         for o in cov['observations'])
+            parts.append('</details>')
         if report['limitedEvidence']:
             parts.append('<p>Есть ограничения сбора материалов. Проверьте пропущенные источники.</p>')
     if report.get('byKind'):
