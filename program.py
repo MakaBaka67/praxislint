@@ -193,11 +193,20 @@ def evaluated(state, data, rules):
                 row.update(status='UNKNOWN',category='question',nextCheck=row['verification'])
         if conflict:
             refs=[ref for k in identities(row) for ref in disputes.get(k,[])]
-            reason='Сверить противоречивые результаты на одном объекте'
+            peers=list(dict.fromkeys(other['key'] for k in identities(row) if k in disagreements
+                                     for other in claims[k] if other['key']!=row['key']))
+            reason='Сверить границы объекта и противоречивые результаты'
             if refs:
                 row['applicabilitySources']=refs
                 reason=('Сверить исключение N/A с профилем, в котором правило применимо. '
                         + ' · '.join(dict.fromkeys(ref['source'] for ref in refs)))
+            if peers:
+                row['relatedChecks']=peers
+                reason+=' · '+', '.join(peers)
+            if row['key'] in decisions:
+                review=decisions[row['key']]
+                row['independentReview']=review
+                reason+=f" · Независимая сверка ({review['decision']}) · {review['source']}"
             row.update(status='UNKNOWN',reportedStatus=row['status'],category='question',
                        decision='disputed',verification=reason,nextCheck=reason)
             for name in audit.DETAILS.split():

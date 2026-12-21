@@ -141,6 +141,11 @@ class Flows(unittest.TestCase):
         self.assertEqual(report['scenarioCoverage']['counts'],dict(UNKNOWN=4))
         self.assertEqual(report['missingVerdicts'],[])
         self.assertGreater(report['conflicts'],0)
+        disputed=next(r for r in report['checks'] if r.get('flow')=='ship')
+        self.assertTrue(disputed['relatedChecks'])
+        self.assertEqual(disputed['independentReview']['decision'],'disputed')
+        self.assertIn(disputed['relatedChecks'][0],disputed['nextCheck'])
+        self.assertNotIn('priority',disputed)
 
     def test_failed_scenario_retries_with_its_contract(self):
         p=plan(2)
