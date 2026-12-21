@@ -260,6 +260,17 @@ def render(report):
             parts.append(f'<details class="block"><summary>{title} · {len(other[key])}</summary>'
                          f'{evidence(other[key])}</details>')
 
+    if 'depthCoverage' in report:
+        import depth
+        parts.append(depth.section(report['depthCoverage']))
+    if 'usage' in report:
+        usage=report['usage']
+        parts.append('<h2>Затраты по заданиям</h2>')
+        if not usage['metrics']:
+            parts.append('<p>Измерений нет.</p>')
+        for key,metric in usage['metrics'].items():
+            parts.append(f'<p>{e(key)} · {metric["sum"]} · Измерено заданий '
+                         f'{metric["reported"]} из {usage["assignments"]}</p>')
     if 'guaranteeCoverage' in report:
         import guarantees
         parts.append(guarantees.section(report['guarantees'],report['guaranteeCoverage']))

@@ -98,7 +98,9 @@ def eligible(path):
             or p.name in {'crontab', 'dockerfile', 'procfile', 'jenkinsfile'} or 'cron.d' in p.parts)
 
 
-def collect(repo, revision, paths):
+def collect(repo, revision, paths, *, per_kind=None):
+    if per_kind is None:
+        per_kind=MAX_PER_KIND
     stats = Counter()
     by_source = defaultdict(list)
     for key, entry in paths.items():
@@ -108,7 +110,7 @@ def collect(repo, revision, paths):
 
     def record(kind, path, n):
         source = f'{path}:{n}'
-        if len(grouped[kind]) >= MAX_PER_KIND:
+        if len(grouped[kind]) >= per_kind:
             stats['truncated'] += 1
             return
         grouped[kind].append(dict(kind=kind, source=source, paths=by_source.get(source, [])))

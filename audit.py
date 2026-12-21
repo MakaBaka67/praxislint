@@ -5,6 +5,7 @@ from secrets import token_hex
 import re
 
 import praxislint as pl
+import depth
 from assessment import array, fields, match, observations, PRECEDENCE, resolve, require, strings, text
 from deep_audit import coverage
 from discovery import fingerprint
@@ -59,7 +60,11 @@ def schedule(plan, limit):
 
 
 def assess(job, reply, rules, facts):
-    optional='notes results' if 'scenarios' in job else 'notes'
+    optional='notes usage results' if 'scenarios' in job else 'notes usage'
+    if 'depth' in job:
+        optional+=' traces'
+    if 'probes' in job:
+        optional+=' probes'
     fields(reply,'token subjects',optional+' materials' if 'contracts' in job else optional)
     if 'contracts' in job:
         pending={c['file'] for c in job['contracts']}
@@ -209,7 +214,7 @@ def review_data(state, rules, facts):
             findings, contexts = assess(job,reply,rules,facts)
             rows.extend(findings)
             profiles.extend(contexts)
-            if job.get('intent')!='materials':
+            if job.get('intent') not in ('materials','probe'):
                 notes.update(reply.get('notes',{}))
     seeds = mapped_paths(state['plan']) if 'plan' in state else {}
     for k,path in seeds.items():
@@ -358,11 +363,12 @@ def accept(state,reply):
     require(isinstance(reply,dict),'Expected response object')
     job=next((j for j in state['jobs'] if j['token']==reply.get('token')),None)
     require(job is not None,'Unknown or already consumed token')
+    depth.validate(job,reply,state.get('depthPlan',{}).get('bounds'))
     if 'unavailable' in reply:
-        fields(reply,'token unavailable')
+        fields(reply,'token unavailable','usage')
         text(reply['unavailable'])
     elif job['role']=='verify':
-        fields(reply,'token verdicts')
+        fields(reply,'token verdicts','usage')
         expected = {c['key'] for c in job['claims']}
         for v in array(reply['verdicts']):
             fields(v,'key decision source')
@@ -400,7 +406,7 @@ def audit(payload,replies=(),limit=None,width=None,export=False):
 
 def validate_reply(job,reply):
     """Offline preflight without disclosing other jobs or the full session."""
-    fields(job,'role number round revision digest token','areas paths claims intent focus profile sources retryOf contexts flow scenarios lens direction contracts shared')
+    fields(job,'role number round revision digest token','areas paths claims intent focus profile sources retryOf contexts flow scenarios lens direction contracts shared depth probes')
     require(job['digest']==pl.digest(),'Changed catalog')
     require(job['role'] in ('trace','practice','verify'),'Unexpected role')
     if job.get('intent')=='scenario' or 'flow' in job or 'scenarios' in job:

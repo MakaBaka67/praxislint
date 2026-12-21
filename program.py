@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 import audit
+import depth
 import backlog
 import evidence
 import guarantees
@@ -111,6 +112,11 @@ def start(plan, mode='deep', limit=None, width=None, size=None, critical=None, p
                  project=project,sources=sources,phase='search',paused=False,
                  reused=len(state['history']),initial=len(queue),samples=[],remaining=limit)
     if repo is not None:
+        if mode=='exhaustive':
+            plan_depth=depth.collect(repo,plan['audit']['revision'],audit.mapped_paths(plan))
+            state['depthPlan']=plan_depth
+            queue.extend(depth.assignments(plan_depth['probes'],size))
+            state['initial']=len(queue)
         links=survey.contracts(state)
         if links:
             # Piggyback on the API overview, then batch the remaining dependencies.
@@ -151,7 +157,7 @@ def attach_flows(state,document,continuation):
         state['phase']='scenarios'
     else:
         first=[j for j in state['queue'] if j['intent']=='overview']
-        materials=[j for j in state['queue'] if j['intent']=='materials']
+        materials=[j for j in state['queue'] if j['intent'] in ('materials','probe')]
         ordered=survey.ordered(mapped.values(),state['critical'])
         paths=traces(ordered,set(state['critical']),state['batchSize'],
                      state.get('inventoryCheck',{}).get('shared',[]))
@@ -169,6 +175,7 @@ def preview(state):
     limit=state['limit']
     available=None if limit is None else limit-state['reused']
     return dict(inventoryCheck=state.get('inventoryCheck'),findingLimit=None,
+                depth=depth.preview(state['depthPlan']) if 'depthPlan' in state else None,
                 available=available,scenarios=state.get('flows',{}).get('scenarios',0),
                 initialOverflow=0 if limit is None else max(0,state['initial']-available),
                 initialWaves=(state['initial']+state['width']-1)//state['width'],
@@ -310,6 +317,10 @@ def follow_up(state,report):
         for part in chunks(links,state['batchSize']):
             yield dict(role='practice',intent='materials',areas=['API'],contracts=part)
     undecided=set(report['untouched'])
+    if state['phase']=='follow-up' and 'depthPlan' in state:
+        progress=depth.coverage(state)
+        undecided.update(progress['open'])
+        yield from depth.assignments(progress['openProbes'],state['batchSize'])
     if state['phase']=='follow-up':
         # A disputed verdict has already had a separate review. Preserve the dispute.
         reviewed={p for record in state['history'] for subject in record['reply'].get('subjects',[])
@@ -384,9 +395,13 @@ def blind_counts(state):
     reviews=Counter()
     for item in state['history']:
         if item['job'].get('intent') in ('trace','independent'):
-            reviews.update({key for s in item['reply'].get('subjects',[]) for key in s['paths']
-                            if s['scope']=='operation' and
-                            any(c['status'] in ('PASS','FAIL') for c in s['checks'])})
+            job,reply=item['job'],item['reply']
+            keys={key for s in reply.get('subjects',[]) for key in s['paths']
+                  if s['scope']=='operation' and
+                  any(c['status'] in ('PASS','FAIL') for c in s['checks'])}
+            if 'depth' in job:
+                keys.intersection_update(depth.complete_in_job(job,reply))
+            reviews.update(keys)
     return reviews
 
 
@@ -401,6 +416,25 @@ def unresolved(state):
             and i['job']['number'] not in replaced]
 
 
+def revisit_depth(state):
+    require('depthPlan' in state and state['phase']=='done' and not state.get('deferred')
+            and not state['jobs'],'Finish the exhaustive repository queue before revisiting depth')
+    progress=depth.coverage(state)
+    size=state['batchSize']
+    paths=audit.mapped_paths(state['plan'])
+    counts=blind_counts(state)
+    queue=state['queue']
+    for minimum in (1,2):
+        pending=[paths[k] for k in state['critical'] if counts[k]<minimum]
+        queue.extend(dict(role='trace',intent='independent',paths=g) for g in chunks(pending,size))
+    blind=set(missing_reviews(state))
+    gaps=[paths[k] for k in progress['open'] if k not in blind]
+    queue.extend(dict(role='trace',intent='follow-up',paths=g) for g in chunks(gaps,size))
+    queue.extend(depth.assignments(progress['openProbes'],size))
+    require(queue,'No outstanding depth assignments')
+    state['phase']='recovery'
+
+
 def retry_unavailable(state):
     require(state['phase']=='done' and not state['jobs'],'Finish the current queue before retrying')
     require(not state.get('deferred'),'Extend the limited queue first')
@@ -408,7 +442,7 @@ def retry_unavailable(state):
     require(failed,'No unavailable assignments')
     for item in failed:
         job=item['job']
-        task={key:job[key] for key in ('role','intent','areas','paths','focus','contexts','claims','flow','scenarios','contracts') if key in job}
+        task={key:job[key] for key in ('role','intent','areas','paths','focus','contexts','claims','flow','scenarios','contracts','probes') if key in job}
         state['queue'].append(dict(task,retryOf=job['number']))
     state['phase']='recovery'
 
@@ -436,6 +470,13 @@ def context(state,task):
     if lens:
         job.update(lens=lens,direction=survey.LENSES[lens])
     if task['role']=='trace':
+        if 'depthPlan' in state and task['intent']!='scenario':
+            targets=state['depthPlan']['targets']
+            job['depth']={p['key']:dict(targets[p['key']]) for p in task['paths']}
+            if task['intent']=='follow-up':
+                progress=depth.coverage(state,job['depth'])
+                for key,request in job['depth'].items():
+                    request['focus']=progress[key]['missing']+progress[key]['conflicts']
         groups=state.get('inventoryCheck',{}).get('shared',[])
         relevant=survey.annotations(groups,[p['key'] for p in task['paths']])
         if relevant:
@@ -550,6 +591,13 @@ def export(state,data,rules):
             reasons.append(dict(reason='untracedFlowPaths',count=len(details['untraced'])))
         if skipped_cases:
             reasons.append(dict(reason='skippedScenarios',count=skipped_cases))
+    report['usage']=depth.measured(state)
+    if 'depthPlan' in state:
+        progress=depth.coverage(state)
+        report['depthCoverage']=progress
+        for label,values in [('incompleteTraces',progress['open']),('openProbes',progress['openProbes'])]:
+            if values:
+                reasons.append(dict(reason=label,count=len(values)))
     uncertain=any(r['status'] in ('UNKNOWN','PARTIAL') for r in report['checks'])
     if 'flows' in state:
         uncertain=uncertain or details['open'] or details['unassigned']
@@ -576,6 +624,7 @@ def export(state,data,rules):
         report.update(inventoryCheck=inputs,contractCoverage=materials)
         limited=limited or bool(inputs['missing'] or inputs['unresolved'] or materials['open']
                                 or any(inputs['stats'].get(k) for k in ('overLimit','binary','nonRegular')))
+    limited=limited or state.get('depthPlan',{}).get('limited',False)
     if completion=='COMPLETE' and (limited or unconfirmed):
         completion='COMPLETE_WITH_GAPS'
     path_stats=path_coverage(state,report)
@@ -594,7 +643,12 @@ def export(state,data,rules):
 
 
 def program(payload,replies=(),*,pause=False,resume=False,extend=None,report=False,
-            estimate=False,retry=False,flows=None,conflicts=False,bind=None,**options):
+            estimate=False,retry=False,flows=None,conflicts=False,bind=None,revisit=False,**options):
+    if revisit:
+        require(isinstance(payload,dict) and payload.get('format')==FORMAT
+                and not (pause or resume or replies or retry or report or estimate or options
+                         or conflicts or bind is not None or flows is not None),
+                'Use revisit-depth on a saved session alone or with extend')
     if conflicts or bind is not None:
         require(not (conflicts and bind is not None) and not (pause or resume or replies or retry
                 or flows is not None or report or estimate or options or extend is not None),
@@ -650,6 +704,8 @@ def program(payload,replies=(),*,pause=False,resume=False,extend=None,report=Fal
         audit.accept(state,reply)
     if retry:
         retry_unavailable(state)
+    if revisit:
+        revisit_depth(state)
     facts,_,catalog,_=pl.load()
     rules={r['id']:r for r in catalog}
     data=audit.review_data(state,rules,facts)
@@ -670,6 +726,7 @@ def configure(actions):
     parser.add_argument('--extend',type=int)
     parser.add_argument('--bind',type=Path)
     parser.add_argument('--conflicts',action='store_true')
+    parser.add_argument('--revisit-depth',action='store_true')
     parser.add_argument('--retry-unavailable',action='store_true')
     parser=actions.add_parser('evidence')
     parser.add_argument('--repo',required=True)
@@ -737,7 +794,7 @@ def command(args):
         options['bind']=read(args.bind)
         require(isinstance(options['bind'],dict),'Expected guarantee groups')
     result=program(payload,[read(p) for p in args.reply],conflicts=args.conflicts,pause=args.pause,resume=args.resume,
-                   extend=args.extend,retry=args.retry_unavailable,report=args.export or args.html,estimate=args.preview,**options)
+                   extend=args.extend,revisit=args.revisit_depth,retry=args.retry_unavailable,report=args.export or args.html,estimate=args.preview,**options)
     if args.html:
         from audit_view import render
         return render(result)
