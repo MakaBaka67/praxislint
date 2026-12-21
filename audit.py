@@ -59,7 +59,7 @@ def schedule(plan, limit):
     return jobs
 
 
-def assess(job, reply, rules, facts):
+def assess(job, reply, rules, facts, *, scenario_history=None):
     optional='notes usage results' if 'scenarios' in job else 'notes usage'
     if 'recheck' in job:
         optional+=' clarifications'
@@ -217,7 +217,7 @@ def assess(job, reply, rules, facts):
                 rows[-1]['challenge']=True
     if 'scenarios' in job:
         from flows import validate_results
-        validate_results(job,reply,rows)
+        validate_results(job,reply,rows,scenario_history)
         for row in rows:
             row['flow']=job['flow']['id']
     return rows, profiles
@@ -225,6 +225,7 @@ def assess(job, reply, rules, facts):
 
 def review_data(state, rules, facts):
     rows, profiles, notes, decisions = [], [], {}, {}
+    scenario_history = set()
     for item in state['history']:
         job,reply = item['job'], item['reply']
         if 'unavailable' in reply:
@@ -232,7 +233,7 @@ def review_data(state, rules, facts):
         if job['role']=='verify':
             decisions.update({v['key']:v for v in reply['verdicts']})
         else:
-            findings, contexts = assess(job,reply,rules,facts)
+            findings, contexts = assess(job,reply,rules,facts,scenario_history=scenario_history)
             rows.extend(findings)
             profiles.extend(contexts)
             if job.get('intent') not in ('materials','probe'):
@@ -465,10 +466,10 @@ def audit(payload,replies=(),limit=None,width=None,export=False):
 
 def validate_reply(job,reply):
     """Offline preflight without disclosing other jobs or the full session."""
-    fields(job,'role number round revision digest token','areas paths claims intent focus profile sources retryOf contexts flow scenarios lens direction contracts shared depth probes discover missingPromises questions guidance recheck')
+    fields(job,'role number round revision digest token','areas paths claims intent focus profile sources retryOf contexts flow scenarios lens direction contracts shared depth probes discover missingPromises questions guidance recheck resumeCases')
     require(job['digest']==pl.digest(),'Changed catalog')
     require(job['role'] in ('trace','practice','verify'),'Unexpected role')
-    if job.get('intent')=='scenario' or 'flow' in job or 'scenarios' in job:
+    if job.get('intent')=='scenario' or 'flow' in job or 'scenarios' in job or 'resumeCases' in job:
         require(job.get('intent')=='scenario' and 'flow' in job and 'scenarios' in job
                 and job['role']=='trace','Invalid scenario job')
     if job['role']=='practice':

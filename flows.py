@@ -119,16 +119,24 @@ def assignments(plan,document,size):
                    paths=[paths[k] for k in flow['paths']])
 
 
-def validate_results(job,reply,rows):
+def validate_results(job,reply,rows,scenario_history=None):
     """Tie every scenario to specific checks or an explicit evidence gap."""
     require(job['role']=='trace' and job.get('intent')=='scenario','Unexpected scenario answer')
     keys={p['key'] for p in job['paths']}
     validate(job['flow'],keys)
-    require(keys==set(job['flow']['paths']) and job['scenarios']==scenarios(job['flow']),
+    expected_cases=scenarios(job['flow'])
+    if 'resumeCases' in job:
+        focus=job['resumeCases']
+        require(isinstance(focus,dict) and focus and set(focus)<={c['id'] for c in expected_cases},
+                'Expected open scenario questions')
+        for question in focus.values():
+            text(question)
+        expected_cases=[c for c in expected_cases if c['id'] in focus]
+    require(keys==set(job['flow']['paths']) and job['scenarios']==expected_cases,
             'Inconsistent scenario assignment')
     expected={c['id']:c for c in job['scenarios']}
     refs={(p,r['id'],r.get('aspect')):r for r in rows for p in r['paths']}
-    observations=set()
+    observations=set() if scenario_history is None else scenario_history
     for result in array(reply.get('results')):
         fields(result,'case source','checks fault persisted observed recovery counterexample nextCheck comparison')
         key=text(result['case'])
@@ -143,7 +151,7 @@ def validate_results(job,reply,rows):
         for name in ('fault','persisted','observed','recovery','counterexample'):
             text(result.get(name))
         if 'evidence' in job['flow']:
-            observation=tuple(' '.join(result[k].casefold().split()) for k in
+            observation=(job['flow']['id'],) + tuple(' '.join(result[k].casefold().split()) for k in
                               ('fault','persisted','observed','recovery','counterexample'))
             require(observation not in observations,'Do not reuse one result for distinct failure scenarios')
             observations.add(observation)

@@ -80,6 +80,8 @@ echo "$out/demo.html"
 
 [Граница движка и агента, форматы и переносимость](docs/runtime.md)
 
+Use [chains](docs/flows.md) to group confirmed operations by shared stages and outcomes. With a measured reading budget, replay receipts to assign unused reads to unfinished operations. Reading progress is separate from audit coverage. Use [program --revisit-scenarios](docs/program.md) to resume standalone questions in a finished Exhaustive queue while keeping prior evidence.
+
 ## Навыки для команды
 
 После сборки распакуйте `praxislint-skills.zip` во временную папку. Сверьте содержимое. Для Codex поместите нужные каталоги целиком в `.agents/skills/` целевого проекта через обычное ревью. В исходной папке skills отсутствуют генерируемые справочники. Каждый навык в ZIP автономен.

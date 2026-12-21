@@ -232,7 +232,7 @@ def main():
     configure_program(actions)
     args = parser.parse_args()
     try:
-        if args.action in ('program','evidence','backlog','flows','requests'):
+        if args.action in ('program','evidence','backlog','flows','requests','chains'):
             from program import command
             result=command(args)
             print(result if isinstance(result,str) else json.dumps(

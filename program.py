@@ -519,6 +519,26 @@ def revisit_depth(state,data):
     state['phase']='recovery'
 
 
+def revisit_scenarios(state, data, rules):
+    require(state['mode']=='exhaustive' and 'flows' in state and state['phase']=='done'
+            and not state['jobs'] and not state.get('deferred') and not unresolved(state),
+            'Finish the exhaustive queue and retry unavailable work first')
+    # A result with linked checks already has evidence. Never replace it through
+    # last-write-wins replay. Only a standalone question is safe to supersede.
+    details=operations.coverage(state,evaluated(state,data,rules))
+    pending=defaultdict(dict)
+    for row in details['results']:
+        if 'nextCheck' in row and not row['refs']:
+            pending[row['flow']][row['case']]=row['nextCheck']
+    require(pending,'No standalone scenario questions')
+    for task in operations.assignments(state['plan'],state['flows'],state['batchSize']):
+        focus=pending.get(task['flow']['id'])
+        if focus:
+            selected=[c for c in task['scenarios'] if c['id'] in focus]
+            state['queue'].append(dict(task,scenarios=selected,resumeCases=focus))
+    state['phase']='recovery'
+
+
 def retry_unavailable(state):
     require(state['phase']=='done' and not state['jobs'],'Finish the current queue before retrying')
     require(not state.get('deferred'),'Extend the limited queue first')
@@ -526,7 +546,7 @@ def retry_unavailable(state):
     require(failed,'No unavailable assignments')
     for item in failed:
         job=item['job']
-        task={key:job[key] for key in ('role','intent','areas','paths','focus','contexts','claims','flow','scenarios','contracts','probes','recheck') if key in job}
+        task={key:job[key] for key in ('role','intent','areas','paths','focus','contexts','claims','flow','scenarios','contracts','probes','recheck','resumeCases') if key in job}
         state['queue'].append(dict(task,retryOf=job['number']))
     state['phase']='recovery'
 
@@ -771,12 +791,13 @@ def export(state,data,rules):
 
 
 def program(payload,replies=(),*,pause=False,resume=False,extend=None,report=False,
-            estimate=False,retry=False,flows=None,conflicts=False,bind=None,revisit=False,**options):
-    if revisit:
+            estimate=False,retry=False,flows=None,conflicts=False,bind=None,revisit=False,questions=False,**options):
+    if revisit or questions:
+        require(not (revisit and questions),'Select one recovery phase')
         require(isinstance(payload,dict) and payload.get('format')==FORMAT
                 and not (pause or resume or replies or retry or report or estimate or options
                          or conflicts or bind is not None or flows is not None),
-                'Use revisit-depth on a saved session alone or with extend')
+                'Use recovery on a saved session alone or with extend')
     if conflicts or bind is not None:
         require(not (conflicts and bind is not None) and not (pause or resume or replies or retry
                 or flows is not None or report or estimate or options or extend is not None),
@@ -837,6 +858,8 @@ def program(payload,replies=(),*,pause=False,resume=False,extend=None,report=Fal
     data=audit.review_data(state,rules,facts)
     if revisit:
         revisit_depth(state,data)
+    if questions:
+        revisit_scenarios(state,data,rules)
     if state.get('discoverPromises'):
         for row in data[0]:
             if row['category'] in audit.ACTION:
@@ -861,11 +884,19 @@ def configure(actions):
     parser.add_argument('--conflicts',action='store_true')
     parser.add_argument('--expand-map',action='store_true')
     parser.add_argument('--revisit-depth',action='store_true')
+    parser.add_argument('--revisit-scenarios',action='store_true')
     parser.add_argument('--retry-unavailable',action='store_true')
     parser=actions.add_parser('evidence')
     parser.add_argument('--repo',required=True)
     parser.add_argument('--revision',required=True)
     parser.add_argument('--base')
+    parser=actions.add_parser('chains')
+    parser.add_argument('--flows',type=Path,required=True)
+    parser.add_argument('--workers',type=int,default=1)
+    parser.add_argument('--reads',type=int)
+    parser.add_argument('--bytes',type=int)
+    parser.add_argument('--reserve',type=int)
+    parser.add_argument('--receipts',type=Path)
     parser=actions.add_parser('flows')
     source=parser.add_mutually_exclusive_group()
     source.add_argument('--operations',type=Path)
@@ -892,6 +923,15 @@ def command(args):
     if args.action=='evidence':
         return evidence.collect(args.repo,args.revision,args.base)
     payload=pl.strict_json(sys.stdin.read())
+    if args.action=='chains':
+        import chains
+        document=read(args.flows)
+        routing=chains.plan(payload,document,args.workers)
+        if all(v is None for v in (args.reads,args.bytes,args.reserve,args.receipts)):
+            return routing
+        return chains.budgeted(routing,document,args.reads,args.bytes,
+                               20 if args.reserve is None else args.reserve,
+                               read(args.receipts) if args.receipts else [])
     if args.action=='flows':
         if args.invariants:
             doc=read(args.invariants)
@@ -938,14 +978,14 @@ def command(args):
         require(isinstance(options['bind'],dict),'Expected guarantee groups')
     if args.expand_map:
         require(not (options or args.reply or args.conflicts or args.pause or args.resume or
-                args.extend is not None or args.revisit_depth or args.retry_unavailable or
+                args.extend is not None or args.revisit_depth or args.revisit_scenarios or args.retry_unavailable or
                 args.export or args.html or args.preview),'Use --expand-map alone')
         program(payload,report=True)
         result=depth.expand_map(payload)
         operations.compile_map(result,[])
         return result
     result=program(payload,[read(p) for p in args.reply],conflicts=args.conflicts,pause=args.pause,resume=args.resume,
-                   extend=args.extend,revisit=args.revisit_depth,retry=args.retry_unavailable,report=args.export or args.html,estimate=args.preview,**options)
+                   extend=args.extend,revisit=args.revisit_depth,questions=args.revisit_scenarios,retry=args.retry_unavailable,report=args.export or args.html,estimate=args.preview,**options)
     if args.html:
         from audit_view import render
         return render(result)
