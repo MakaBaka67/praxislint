@@ -449,7 +449,7 @@ def configure(actions):
     parser.add_argument('--project',type=Path,required=True)
     parser.add_argument('--previous',type=Path)
     output=parser.add_mutually_exclusive_group()
-    for name in ('markdown','html'):
+    for name in ('markdown','html','brief'):
         output.add_argument('--'+name,action='store_true')
 
 
@@ -464,6 +464,8 @@ def command(args):
         require(isinstance(payload,dict) and isinstance(project,dict)
                 and payload.get('projectId') in (None,project.get('id')), 'Wrong project')
         result=backlog.build(payload,project,read(args.previous) if args.previous else None)
+        if args.brief:
+            return backlog.brief(result)
         return backlog.markdown(result) if args.markdown else backlog.html(result) if args.html else result
     options={k:getattr(args,k) for k in ('mode','limit','width','size','critical')
              if getattr(args,k) is not None}

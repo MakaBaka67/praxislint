@@ -8,11 +8,12 @@
 
 ```sh
 python3 praxislint.py backlog --project project.json < report.json > backlog.json
+python3 praxislint.py backlog --project project.json --brief < report.json > brief.md
 python3 praxislint.py backlog --project project.json --markdown < report.json > backlog.md
 python3 praxislint.py backlog --project project.json --html < report.json > roadmap.html
 ```
 
-В комплекте навыка используй `python3 -I scripts/runner.py` вместо `python3 praxislint.py`. Markdown предназначен для передачи агенту, HTML открывается локально. Перед записью выбери новые имена файлов. Перенаправление в уже существующий файл может очистить его ещё до проверки входа.
+В комплекте навыка используй `python3 -I scripts/runner.py` вместо `python3 praxislint.py`. Для большого аудита передайте агенту короткий brief.md и JSON. В кратком перечне есть ключи задач, решения и число вопросов по каждому ID. Подробности нужной карточки прочитайте по key из items, вопросы по id из questions. Полный Markdown содержит и источники, и приёмку. HTML открывается локально. Перед записью выбери новые имена файлов. Перенаправление в уже существующий файл может очистить его ещё до проверки входа.
 
 В JSON формата `praxislint-backlog-1` проверь проект, ревизию, digest каталога и полноту аудита `completion`. У старых отчётов без этого поля указано `unknown`. Для оценки покрытия нужен исходный отчёт со всеми пропусками.
 

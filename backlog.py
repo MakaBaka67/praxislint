@@ -1,5 +1,5 @@
 """Build portable local planning artifacts from a projected audit report."""
-from collections import Counter
+from collections import Counter, defaultdict
 from copy import deepcopy
 from datetime import date
 from html import escape
@@ -358,6 +358,31 @@ def literal(value):
     return fence + ' ' + ' '.join(value.splitlines()) + ' ' + fence
 
 
+def brief(data):
+    """Stable item index for a small context. Keep the full evidence in JSON."""
+    lines=['# PraxisLint · краткая передача', '', NOTICE, '',
+           'Используйте items из сопутствующего JSON по точному key. Перед переносом сверьте '
+           'evidence, решение владельца, связи, приёмку и совпадения в трекере. '
+           'Вопросы не включайте в задачи исправления.', '']
+    lines.extend(f'- **{k}** · {literal(v)}' for k,v in context(data))
+    lines.append(f"- Предложений и инициатив · {len(data['items'])}")
+    for lane,title in LANES.items():
+        cards=[i for i in data['items'] if i['lane']==lane]
+        if cards:
+            lines.extend(['', f'## {title} · {len(cards)}', ''])
+        for item in cards:
+            label=' · '.join(filter(None,[item['priority'],item['key'],CHANGES[item['change']]]))
+            lines.append(f"- {label} · {literal(item['title'])}")
+            for reason in item['reviewReasons']:
+                lines.append(f"  - {literal(reason)}")
+    counts=Counter(r['id'] for r in data['questions'])
+    if counts:
+        lines.extend(['', f"## Вопросы по правилам · {len(data['questions'])}", '',
+                      'Смотрите questions в JSON по полю id. Один ID может относиться к разным объектам.', ''])
+        lines.extend(f'- {literal(k)} · {n}' for k,n in counts.most_common())
+    return '\n'.join(lines)+'\n'
+
+
 def markdown(data):
     lines = ['# Бэклог PraxisLint', '', NOTICE, '']
     lines.extend(f'- **{k}** · {literal(v)}' for k, v in context(data))
@@ -397,11 +422,19 @@ def html(data):
              '<article>' + listing(context(data)) + '</article>']
     for n, (title, cards) in enumerate(groups):
         page.append(f'<h2 id="s{n}">{title} · {len(cards)}</h2>')
-        for heading, name, rows in cards:
-            if heading in ('UNKNOWN','PARTIAL'):
-                page.append(f'<details class="block"><summary>{escape(heading)} · {escape(name)}</summary>'
-                            f'{listing(rows)}</details>')
-            else:
+        if cards[0][0] in ('UNKNOWN','PARTIAL'):
+            by_rule=defaultdict(list)
+            for row in data['questions']:
+                by_rule[row['id']].append(row)
+            for rule,group in sorted(by_rule.items(),key=lambda pair:-len(pair[1])):
+                page.append(f'<details class="block"><summary>{escape(rule)} · {len(group)}</summary>')
+                for row in group:
+                    page.append(f'<details class="row"><summary>{escape(row["status"])} · '
+                                f'{escape(row["target"])}</summary><p>{escape(row["nextCheck"])}</p>'
+                                f'{listing(observation(row))}</details>')
+                page.append('</details>')
+        else:
+            for heading, name, rows in cards:
                 page.append(f'<article class="action"><span class="tag">{escape(heading)}</span>'
                             f'<h3>{escape(name)}</h3>{listing(rows)}</article>')
         page.append('<a href="#top">К сводке ↑</a>')

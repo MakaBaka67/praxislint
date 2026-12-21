@@ -61,7 +61,7 @@ class Portable(unittest.TestCase):
             (path/'previous.json').write_text(initial)
             config['signals'] = ['pilot-ended']
             (path/'project.json').write_text(json.dumps(config))
-            for option in ('--html', '--markdown'):
+            for option in ('--html', '--markdown', '--brief'):
                 view = run('--previous', 'previous.json', option)
                 self.assertIn('Пересмотреть решение', view)
                 self.assertIn('Сработало условие · pilot-ended', view)
@@ -239,3 +239,15 @@ class Portable(unittest.TestCase):
         self.assertEqual(item['lane'],'review')
         self.assertIn(merge['review'],backlog.html(out))
         self.assertIn(merge['review'],backlog.markdown(out))
+
+    def test_question_index_does_not_copy_raw_evidence(self):
+        question=dict(scope='operation',target='print',paths=[],source='raw <notes>',status='UNKNOWN',
+                      id='DEV-001',category='question',nextCheck='check output')
+        b=backlog.build(report(risk(),question,dict(question,target='run')),project())
+        concise=backlog.brief(b)
+        self.assertIn(b['items'][0]['key'],concise)
+        self.assertIn('DEV-001',concise)
+        self.assertNotIn('raw <notes>',concise)
+        self.assertIn('DEV-001 · 2',backlog.html(b))
+        self.assertIn('raw &lt;notes&gt;',backlog.html(b))
+        self.assertNotIn('raw <notes>',backlog.html(b))
