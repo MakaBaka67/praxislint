@@ -30,6 +30,14 @@ class BlindBenchmark(unittest.TestCase):
         self.assertEqual(result['suite'],'systems')
         self.assertEqual(set(result['justified']),{'ok','unknown','defect'})
 
+    def test_ascii_contains_non_lf_boundaries(self):
+        # Independent reference calculation. Never execute a case as code.
+        record='A\x0bB'
+        self.assertEqual(record.count('\n')+int(not record.endswith('\n')),1)
+        self.assertEqual(len(record.splitlines()),2)
+        key=benchmark.read(benchmark.ROOT/'systems'/'key.json')
+        self.assertEqual(next(row['verdict'] for row in key if row['id']=='S02'),'defect')
+
     def test_inputs_are_independent_of_key(self):
         with patch.object(benchmark, 'read', wraps=benchmark.read) as reader:
             cases = benchmark.inputs()
