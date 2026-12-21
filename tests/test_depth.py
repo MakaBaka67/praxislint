@@ -193,3 +193,18 @@ class Depth(unittest.TestCase):
         proof['stages']['observable']=dict(at='routes.py:3',note=' Effect  <row> ')
         with self.assertRaisesRegex(ValueError,'each trace stage'):
             program(s,[dict(answer(job),traces=[proof])])
+
+    def test_checked_probe_can_reveal_unmapped_operation(self):
+        s=self.start()
+        s=program(s,list(map(answer,s['jobs'])))
+        job=next(j for j in s['jobs'] if 'probes' in j)
+        probe=job['probes'][0]
+        result=dict(key=probe['key'],status='checked',unmapped=True,at=probe['source'],note='another job')
+        with self.assertRaises(ValueError):
+            program(s,[dict(answer(job),probes=[dict(result,status='excluded')])])
+        s=program(s,[dict(answer(job),probes=[result])])
+        report=program(s,report=True)
+        self.assertEqual(report['depthCoverage']['unmapped'],[probe])
+        self.assertNotIn(probe,report['depthCoverage']['openProbes'])
+        self.assertIn(dict(reason='unmappedProbes',count=1),report['blockers'])
+        self.assertIn('Уточните карту',audit_view.render(report))

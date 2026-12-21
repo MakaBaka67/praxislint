@@ -595,7 +595,8 @@ def export(state,data,rules):
     if 'depthPlan' in state:
         progress=depth.coverage(state)
         report['depthCoverage']=progress
-        for label,values in [('incompleteTraces',progress['open']),('openProbes',progress['openProbes'])]:
+        for label,values in [('incompleteTraces',progress['open']),('openProbes',progress['openProbes']),
+                             ('unmappedProbes',progress['unmapped'])]:
             if values:
                 reasons.append(dict(reason=label,count=len(values)))
     uncertain=any(r['status'] in ('UNKNOWN','PARTIAL') for r in report['checks'])

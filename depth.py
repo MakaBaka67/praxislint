@@ -196,12 +196,15 @@ def validate(job,reply,bounds=None):
     if 'probes' in reply:
         pending={p['key'] for p in job.get('probes',[])}
         for result in array(reply['probes']):
-            fields(result,'key status note','at')
+            fields(result,'key status note','at unmapped')
             key=text(result['key'])
             require(key==result['key'] and key in pending,'Unexpected or repeated probe')
             pending.remove(key)
             text(result['note'])
             require(result['status'] in ('checked','excluded','unknown'),'Invalid probe result')
+            if 'unmapped' in result:
+                require(result['unmapped'] is True and result['status']=='checked',
+                        'Only a confirmed missing entry can expand the map')
             if 'at' in result or result['status']!='unknown':
                 location(result.get('at'),bounds)
     if 'traces' not in reply:
@@ -303,7 +306,8 @@ def coverage(state,keys=None):
     unresolved=[p for p in plan['probes'] if probes.get(p['key'],{}).get('status') not in ('checked','excluded')]
     opened=[key for key,row in paths.items() if row['missing'] or row['conflicts']]
     return dict(paths=paths,stages=counts,open=opened,complete=len(paths)-len(opened),summary=preview(plan),
-                probes=plan['probes'],openProbes=unresolved,probeResults=probes)
+                probes=plan['probes'],openProbes=unresolved,probeResults=probes,
+                unmapped=[p for p in plan['probes'] if probes.get(p['key'],{}).get('unmapped')])
 
 
 def section(result):
@@ -314,6 +318,9 @@ def section(result):
            '<p>Ссылки и выводы исполнителей требуют содержательной сверки. '
            'Обоснованное исключение этапа учитывается отдельно.</p>']
     parts.append('<details class="block"><summary>Какие этапы остались открытыми</summary>')
+    if result['unmapped']:
+        parts.insert(1,'<p class="notice">Уточните карту и запустите проверку по новой карте. '
+                     'Точки с операциями вне карты · '+', '.join(escape(p['key']) for p in result['unmapped'])+'</p>')
     for stage,counts in result['stages'].items():
         if any(counts.values()):
             parts.append(f'<p><b>{STAGES[stage]}</b> · Есть наблюдение {counts["observed"]} · '
@@ -335,7 +342,7 @@ def section(result):
     parts.append('<details class="block"><summary>Фоновые процессы, длительные операции и восстановление</summary>')
     for probe in result['probes']:
         answer=result['probeResults'].get(probe['key'],{})
-        parts.append(f'<p>{STAGES[probe["stage"]]} · <code>{escape(probe["source"])}</code> · '
+        parts.append(f'<p>{escape(probe["key"])} · {STAGES[probe["stage"]]} · <code>{escape(probe["source"])}</code> · '
                      f'{escape(answer.get("status","Нет ответа"))} {escape(answer.get("at",""))} '
                      f'{escape(answer.get("note",""))}</p>')
     return ''.join(parts)+'</details>'
