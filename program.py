@@ -569,6 +569,11 @@ def verification(state,rows):
     return [dict(role='verify',intent='verify',claims=part) for part in chunks(claims,10)]
 
 
+def review_profile(project):
+    return {k:v for k,v in (project or {}).items()
+            if k in ('stage','constraints','evidence','asOf')}
+
+
 def context(state,task):
     job=dict(task)
     lens={'trace':'forward','independent':'reverse','follow-up':'gap','materials':'gap'}.get(task['intent'])
@@ -602,8 +607,7 @@ def context(state,task):
         if relevant:
             job['shared']=relevant
     if state['project']:
-        job['profile']={k:v for k,v in state['project'].items()
-                        if k in ('stage','constraints','evidence','asOf')}
+        job['profile']=review_profile(state['project'])
     if state['sources'] and task['role']=='practice' and task['intent']=='overview':
         job['sources']=state['sources']['sources']
     return job

@@ -43,7 +43,7 @@ def check_review(job, response, editor, original):
     return verdict
 
 
-def step(context, rows, decisions, checks, bounds, edits, reviews):
+def step(context, rows, decisions, checks, bounds, edits, reviews, profile=None):
     """Project a single editorial round. Inputs other than responses come from the coordinator."""
     pending, judgments = indexed(edits), indexed(reviews)
     raw = {r['key']:r for r in rows}
@@ -59,6 +59,8 @@ def step(context, rows, decisions, checks, bounds, edits, reviews):
         claim, first = raw[key], decisions[key]
         record.update(stage='edit',originalBasis=claim['basis'],originalReview=first)
         editor_job = dict(role='edit',revision=context['revision'],claim=claim,objection=first)
+        if profile:
+            editor_job['profile'] = profile
         editor_job['token'] = fingerprint([FORMAT,context,editor_job])
         edit = pending.pop(key,None)
         if edit is None:
@@ -82,6 +84,8 @@ def step(context, rows, decisions, checks, bounds, edits, reviews):
         candidate = dict(claim,basis=basis)
         # Only the current proposal goes to the new judge. No prior verdict or edit history.
         job = dict(role='review',revision=context['revision'],claim=candidate)
+        if profile:
+            job['profile'] = profile
         job['token'] = fingerprint([FORMAT,context,edit,job])
         record['stage'] = 'review'
         response = judgments.pop(key,None)
@@ -111,7 +115,8 @@ def run(session, revision, plan, project=None, edits=None, reviews=None, export=
     rules,data = program.review_inputs(deepcopy(session))
     rows,profiles,notes,decisions = data
     sheet,rows = step(context,rows,decisions,original['checks'],session.get('depthPlan',{}).get('bounds'),
-                      [] if edits is None else deepcopy(edits),[] if reviews is None else deepcopy(reviews))
+                      [] if edits is None else deepcopy(edits),[] if reviews is None else deepcopy(reviews),
+                      program.review_profile(deepcopy(project)))
     if not export:
         return sheet
     result = program.export(session,(rows,profiles,notes,decisions),rules)
@@ -133,8 +138,7 @@ def run(session, revision, plan, project=None, edits=None, reviews=None, export=
 
 def projection_digest(report):
     section = report['amendments']
-    return fingerprint([report.get('revision'), report.get('digest'), report.get('projectId'),
-                        report.get('checks'), {k:v for k,v in section.items() if k!='digest'}])
+    return fingerprint(dict(report, amendments={k:v for k,v in section.items() if k!='digest'}))
 
 
 def validate_projection(report):
@@ -189,6 +193,7 @@ def history(row):
     yield 'Уточнение основания', labels[stage]
     yield 'Первоначальная версия', text(basis['promise'])+' · '+text(basis['at'])
     yield 'Первое возражение', text(first.get('source'))
+    yield 'Первый контрпример', text(first.get('counterexample'))
     if stage=='review':
         edit = item.get('edit')
         require(isinstance(edit,dict),'Expected proposed basis')

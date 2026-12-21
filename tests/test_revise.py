@@ -77,6 +77,8 @@ class Amendments(unittest.TestCase):
         self.assertIn('&lt;empty&gt;',backlog.html(data))
         self.assertIn('Keep <empty> fields',backlog.markdown(data))
         self.assertIn('Первое возражение',audit_view.render(report))
+        for view in (audit_view.render(report),backlog.markdown(data),backlog.html(data)):
+            self.assertIn('no alternate reader',view)
 
     def test_no_approval_from_editor_or_missing_review(self):
         ask=dict(key=self.key,token=self.job['token'],editor='first',nextCheck='Missing contract?')
@@ -142,9 +144,21 @@ class Amendments(unittest.TestCase):
         self.assertFalse(backlog.build(report,self.project)['items'])
         self.assertTrue(report['checks'][0]['heldBy'])
 
+    def test_scope_for_both_roles_excludes_owner_decisions(self):
+        shared=dict(stage='pilot', constraints=['1 day'], evidence=['decision.md:2'], asOf='2027-01-01')
+        self.project.update(shared,signals=['private-marker'])
+        session=self.fixture()
+        job,=self.run_edits(session=session)['jobs']
+        self.assertEqual(job['profile'],shared)
+        patch=dict(self.patch,token=job['token'])
+        review,=self.run_edits([patch],session=session)['jobs']
+        self.assertEqual(review['profile'],shared)
+        self.assertNotIn('private-marker',json.dumps([job,review]))
+        self.assertNotIn('objection',review)
+
     def test_mixed_projection_cannot_be_used_for_handoff(self):
         report=self.run_edits([self.patch],[self.success],True)
-        for field in ('revision','projectId','digest','checks','amendments'):
+        for field in ('revision','projectId','digest','checks','amendments','completion','invariantCoverage'):
             mixed=deepcopy(report)
             if field=='checks':
                 mixed['checks'][0]['basis']['promise']='Another promise'
