@@ -274,6 +274,13 @@ def handoff(items, questions):
         item.update(readyForHandoff=not blockers, handoffBlockers=blockers)
         for root in set(map(root_cause, rows)) - {None}:
             groups[root].append(item['key'])
+    # A common cause is a review lead, never permission to submit duplicate
+    # tasks or silently discard a distinct manifestation.
+    overlaps={key for keys in groups.values() if len(keys)>1 for key in keys}
+    for item in items:
+        if item['key'] in overlaps:
+            item['handoffBlockers'].append('Сверить другие карточки с этой первопричиной')
+            item['readyForHandoff']=False
     return [dict(boundary=b, mechanism=m, keys=sorted(keys), questions=pending[b, m])
             for (b, m), keys in sorted(groups.items()) if len(keys) > 1 or pending[b, m]]
 

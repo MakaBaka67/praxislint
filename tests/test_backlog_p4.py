@@ -37,7 +37,9 @@ class BacklogP4(unittest.TestCase):
         self.assertEqual(len(data['items']), 3)
         group, = data['rootCauseGroups']
         self.assertEqual(len(group['keys']), 2)
-        self.assertTrue(all(i['readyForHandoff'] and i['lane'] == 'proposed' for i in data['items']))
+        for item in data['items']:
+            self.assertEqual(item['readyForHandoff'],item['key'] not in group['keys'])
+            self.assertEqual(item['lane'],'proposed')
         self.assertFalse(run('v1', None, risk(), risk(id='API-003'))['rootCauseGroups'])
         for render in (backlog.brief, backlog.markdown, backlog.html):
             view = render(data)
