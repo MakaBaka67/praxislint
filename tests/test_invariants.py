@@ -172,3 +172,23 @@ class Invariants(unittest.TestCase):
                     input=json.dumps(self.map),capture_output=True,text=True)
             self.assertNotEqual(run('wrong').returncode,0)
             self.assertEqual(len(json.loads(run(draft['mapDigest']).stdout)['flows']),1)
+
+    def test_explicit_input_without_a_language_detector(self):
+        root=Path(self.root)
+        (root/'pack.any').write_text('function pack()\nreturn value')
+        (root/'sample.any').write_text('assert pack()')
+        subprocess.run(['git','-C',self.root,'add','pack.any','sample.any'],check=True)
+        subprocess.run(['git','-C',self.root,'-c','user.name=test','-c','user.email=t@example.org',
+                        'commit','-qm','fixture'],check=True)
+        rev=subprocess.check_output(['git','-C',self.root,'rev-parse','HEAD']).decode().strip()
+        m=discovery.discover(self.root,rev)
+        m['audit']['operations'].append(dict(component='local',operation='pack',entries=[],
+            paths=['pack'],source='pack.any:1',risk='low',effect='return',reason='pure'))
+        s=program(m,mode='exhaustive',repo=self.root,support=['sample.any'])
+        self.assertEqual(s['depthPlan']['bounds']['pack.any'],2)
+        self.assertEqual(s['depthPlan']['bounds']['sample.any'],1)
+        for bad in ['secret.py','../sample.any','absent.any','*.any']:
+            with self.assertRaises(ValueError):
+                program(m,mode='exhaustive',repo=self.root,support=[bad])
+        with self.assertRaises(ValueError):
+            program(m,mode='quick',support=['sample.any'])

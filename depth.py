@@ -124,7 +124,7 @@ def hints(start,files,index):
     return links[:12]
 
 
-def collect(repo,revision,paths):
+def collect(repo,revision,paths,additional=()):
     stats=Counter()
     files={}
     mapped=set()
@@ -164,10 +164,17 @@ def collect(repo,revision,paths):
             required.append('lifetime')
         targets[key]=dict(required=required,hints=links,
                           mapped=(p.get('source'),p.get('surface'),p.get('label')) in mapped)
+    # Exact mapped inputs and explicitly authorised supporting sources are indexed
+    # even when no language-specific registration detector understands the suffix.
+    import survey
+    explicit={x['file'] for x in survey.inspect(paths.values(),{})['files']}
+    explicit.update(strings(list(additional)))
+    require(all(evidence.safe_path(name) for name in explicit),'Invalid supporting file')
     extra=Counter()
     bounds={name:len(lines) for name,lines in files.items()}
-    for name,body in discovery.blobs(repo,revision,extra,select=lambda p:p not in files and include(p)):
+    for name,body in discovery.blobs(repo,revision,extra,select=lambda p:p not in files and (p in explicit or include(p))):
         bounds[name]=len(body.splitlines())
+    require(set(additional)<=bounds.keys(),'Supporting file absent or outside snapshot limits')
     limited=any(c.get(k) for c in (stats,extra,signals['stats']) for k in
                 ('overLimit','binary','nonRegular','longLines','overReferenceLimit','truncated'))
     return dict(targets=targets,probes=probes,stats=dict(stats),activityStats=signals['stats'],

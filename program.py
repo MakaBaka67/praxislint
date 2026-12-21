@@ -64,8 +64,10 @@ def traces(ordered,required,size,shared):
 
 
 def start(plan, mode='deep', limit=None, width=None, size=None, critical=None, project=None,
-          sources=None, reuse=None, repo=None):
+          sources=None, reuse=None, repo=None, support=None):
     require(isinstance(mode,str) and mode in LIMITS,'Unknown mode')
+    require(support is None or (repo is not None and mode=='exhaustive' and isinstance(support,list)),
+            'Use --support with exhaustive and --repo')
     width = 2 if width is None else width
     size = 12 if size is None else size
     require(type(size) is int and size>0, 'Expected positive batch size')
@@ -114,7 +116,7 @@ def start(plan, mode='deep', limit=None, width=None, size=None, critical=None, p
                  reused=len(state['history']),initial=len(queue),samples=[],remaining=limit)
     if repo is not None:
         if mode=='exhaustive':
-            plan_depth=depth.collect(repo,plan['audit']['revision'],audit.mapped_paths(plan))
+            plan_depth=depth.collect(repo,plan['audit']['revision'],audit.mapped_paths(plan),support or [])
             state['depthPlan']=plan_depth
             state['discoverPromises']=True
             queue.extend(depth.assignments(plan_depth['probes'],size))
@@ -798,6 +800,7 @@ def configure(actions):
     parser.add_argument('--repo')
     parser.add_argument('--batch-size',type=int,dest='size')
     parser.add_argument('--critical',action='append')
+    parser.add_argument('--support',action='append')
     for name in ('project','evidence','reuse','flows'):
         parser.add_argument('--'+name,type=Path)
     for name in ('pause','resume','preview'):
@@ -870,7 +873,7 @@ def command(args):
         if args.brief:
             return backlog.brief(result)
         return backlog.markdown(result) if args.markdown else backlog.html(result) if args.html else result
-    options={k:getattr(args,k) for k in ('mode','limit','width','size','critical','repo')
+    options={k:getattr(args,k) for k in ('mode','limit','width','size','critical','repo','support')
              if getattr(args,k) is not None}
     for name in ('project','evidence','reuse','flows'):
         path=getattr(args,name)
