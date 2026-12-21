@@ -49,7 +49,7 @@ def eligible(path):
             (p.parts[:2] == ('.github','workflows') and p.suffix in {'.yml','.yaml'}))
 
 
-def blobs(repo, revision, stats):
+def blobs(repo, revision, stats, select=eligible):
     if not re.fullmatch('[0-9a-f]{40}|[0-9a-f]{64}', revision):
         raise ValueError('Expected full commit ID')
     if not repo or git(repo, 'rev-parse', '--show-prefix') != b'\n':
@@ -67,7 +67,7 @@ def blobs(repo, revision, stats):
         path = raw.decode('utf8', 'replace')
         if mode not in (b'100644',b'100755'):
             stats['nonRegular'] += 1
-        elif not path.isprintable() or '\ufffd' in path or not eligible(path):
+        elif not path.isprintable() or '\ufffd' in path or not select(path):
             stats['filtered'] += 1
         elif int(length) > MAX_BYTES or size+int(length) > MAX_TOTAL or len(pending) >= MAX_FILES:
             stats['overLimit'] += 1

@@ -167,12 +167,27 @@ def render(report):
     total = sum(a['total'] for a in report['areas'])
     gaps = Counter(g['level'].lower() for g in report['gaps'])
     status = 'Ожидаются ответы' if report['status'] == 'waiting' else 'Выдача заданий завершена'
+    if 'completion' in report:
+        status = {'limited':'Лимит исчерпан', 'paused':'На паузе'}.get(report['status'],status)
     metrics = [(f'{done} / {total}', 'Охвачено правил'), (f'{report["started"]} / {report["paths"]}', 'Путей с проверкой'),
                (len(groups), 'Задач и предложений'), (len(other['question']), 'Открытых вопросов')]
     cards = ''.join(f'<div><b>{e(value)}</b>{label}</div>' for value, label in metrics)
     parts = [HEAD, f'<header><b>PraxisLint · TL;DR</b><h1>Углублённый аудит</h1>'
              f'<p>Ревизия · {e(report["revision"])}</p><div class="metrics">{cards}</div>',
              f'<p>Без PASS или FAIL · <b>MUST {gaps["must"]}</b> · <b>SHOULD {gaps["should"]}</b></p>']
+    if 'completion' in report:
+        label={'INCOMPLETE':'Проверка не завершена','PAUSED':'Пауза',
+               'COMPLETE_WITH_GAPS':'Обход завершён, есть неопределённость',
+               'COMPLETE':'План выполнен в заявленных границах'}[report['completion']]
+        parts.append(f'<p><b>{e(report["mode"])} · {label}</b> · {e(report["completion"])}</p>'
+                     f'<p>Критические входы с двумя разборами · {len(report["critical"])-len(report["criticalRemaining"])}'
+                     f' / {len(report["critical"])} · Без попытки проверки MUST и SHOULD · {len(report["unattempted"])}'
+                     f' · Расхождения · {report["conflicts"]} · Без вердикта · {len(report["missingVerdicts"])}</p>')
+        parts.append(f'<p>Входы без PASS или FAIL · {len(report["noDecision"])}'
+                     f' · Только одно правило · {len(report["singleCheck"])}'
+                     f' · Кандидаты автоматической карты · {len(report["unconfirmed"])}</p>')
+        if report['limitedEvidence']:
+            parts.append('<p>Есть ограничения сбора материалов. Проверьте пропущенные источники.</p>')
     if report.get('byKind'):
         final=sum(x['decided'] for x in report['byKind'].values())
         reviewed=sum(x.get('overview',False) for x in report['areas'])
@@ -224,8 +239,20 @@ def render(report):
                          f'{evidence(other[key])}</details>')
 
     parts.extend([coverage(report), '<h2 id="next">Следующие шаги</h2><div class="block>',
-                  f'<p>{status} · Задания {e(report["used"])} / {e(report["limit"])} · '
-                  f'В работе {e(report["waiting"])} · Остаток {e(report["remaining"])}</p>'])
+                  f'<p>{status} · Задания {e(report["used"])} / {e(report["limit"] if report["limit"] is not None else "без лимита")} · '
+                  f'В работе {e(report["waiting"])} · Остаток {e(report["remaining"] if report["remaining"] is not None else "∞")}</p>'])
+    if 'completion' in report:
+        parts.append(f'<p>В очереди · {report["queued"]} · Учтено прошлых поручений · {report["reused"]}'
+                     f' · PASS на сверку · {len(report["samples"])}</p>')
+        for label, key in [('Нужен повторный разбор','criticalRemaining'),('Нужна сверка','missingVerdicts')]:
+            if report[key]:
+                parts.append(f'<p><b>{label}</b> · {", ".join(map(e, report[key]))}</p>')
+        parts.append('<details><summary>Покрытие каждого входа</summary>')
+        for p in report['pathCoverage']:
+            parts.append(f'<p><b>{e(p["key"])} · {e(p["label"])}</b> · {e(p["component"])}'
+                         f'<br>Правил · {p["checked"]} · С результатом · {p["decided"]}'
+                         f' · Пробелы MUST и SHOULD · {p["gaps"]}</p>')
+        parts.append('</details>')
     for label, key in [('Без результата', 'unavailable'), ('Неначатые пути', 'untouched')]:
         if report[key]:
             parts.append(f'<p><b>{label}</b> · {", ".join(map(e, report[key]))}</p>')

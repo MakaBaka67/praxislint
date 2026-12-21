@@ -1,0 +1,482 @@
+"""Resumable local practice, path and verification queues. No agent or tracker client."""
+from collections import Counter, defaultdict
+from copy import deepcopy
+from pathlib import Path
+import sys
+
+import audit
+import backlog
+import evidence
+import praxislint as pl
+from assessment import require, strings
+from discovery import fingerprint
+from waves import configure as wave_options, issue, RISKS
+
+FORMAT = 'praxislint-program-1'
+LIMITS = dict(quick=0, standard=4, deep=15, full=40, exhaustive=None)
+DOMAINS = ('ARC DOC AGT', 'DEV TST', 'SEC PRV', 'API UX', 'DAT REL',
+           'PERF OBS', 'DEL SUP OPS', 'AI')
+
+
+def chunks(items, size):
+    return [items[i:i+size] for i in range(0,len(items),size)]
+
+
+def queues(plan, mode, size, critical, limit, reuse):
+    paths = audit.mapped_paths(plan)
+    required = set(strings(critical))
+    require(required <= paths.keys(), 'Unknown critical path')
+    for key,path in paths.items():
+        facts = path.get('common',[]) + path.get('context',{}).get('facts',[])
+        if path['risk']=='high' or any(f['key']=='critical' and f['value'] is True for f in facts):
+            required.add(key)
+    ordered = sorted(paths.values(), key=lambda p:(p['key'] not in required,
+                                                  RISKS.index(p['risk']),p['unit']))
+    second = [p for p in ordered if p['key'] in required]
+    if mode=='quick':
+        return [], [p['key'] for p in second]
+    groups = DOMAINS if mode in ('full','exhaustive') else audit.GROUPS
+    if mode=='standard' or (limit is not None and limit<5):
+        groups = [' '.join(groups)]
+    areas = [group.split() for group in groups]
+    codes = [code for group in areas for code in group]
+    require(sorted(codes)==sorted(set(audit.prefix(r['id']) for r in pl.load()[2])),
+            'Update program domains')
+    tasks = [] if reuse else [dict(role='practice',areas=a,intent='overview') for a in areas]
+    for intent, group in [('trace',ordered),('independent',second)]:
+        tasks.extend(dict(role='trace',intent=intent,paths=part) for part in chunks(group,size))
+    return tasks, [p['key'] for p in second]
+
+
+def start(plan, mode='deep', limit=None, width=None, size=None, critical=None, project=None,
+          sources=None, reuse=None):
+    require(isinstance(mode,str) and mode in LIMITS,'Unknown mode')
+    width = 2 if width is None else width
+    size = 12 if size is None else size
+    require(type(size) is int and size>0, 'Expected positive batch size')
+    require(isinstance(plan,dict) and isinstance(plan.get('audit'),dict),'Expected an operation map')
+    plan = deepcopy(plan)
+    cap = plan.get('budget')
+    if 'budget' in plan:
+        del plan['budget']
+        require(type(cap) is int and cap>=0,'Invalid map budget')
+    state = audit.start(plan,0,width)
+    if cap is not None:
+        plan['budget']=cap
+    if limit is None:
+        limit = LIMITS[mode]
+        if cap is not None:
+            limit = cap if limit is None else min(limit,cap)
+    require(limit is None or (type(limit) is int and limit>=0 and (cap is None or limit<=cap)),
+            'Invalid limit or exceeds map budget')
+    require(mode!='quick' or limit==0,'Quick is a self-check')
+    if project is not None:
+        backlog.validate_project(project)
+    if sources is not None:
+        evidence.validate(sources,plan['audit']['revision'])
+    if reuse is not None:
+        audit.audit(reuse,export=True)
+        require(plan==reuse['plan'] and mode!='quick','Reuse requires identical map')
+        history = state['history']
+        for item in reuse['history']:
+            job = item['job']
+            if job['role']!='practice':
+                break
+            require('unavailable' not in item['reply'] and job['number']==len(history)+1,
+                    'Expected completed practice prefix')
+            history.append(deepcopy(item))
+        areas = [a for item in history for a in item['job']['areas']]
+        require(sorted(areas)==sorted(' '.join(DOMAINS).split()),'Incomplete practice prefix')
+        require(limit is None or limit>=len(history),'Budget includes reused assignments')
+        state['round']=max(i['job']['round'] for i in history)
+    queue, keys = queues(plan,mode,size,critical or [],limit,reuse is not None)
+    state.update(format=FORMAT,mode=mode,limit=limit,queue=queue,batchSize=size,critical=keys,
+                 project=project,sources=sources,phase='search',paused=False,
+                 reused=len(state['history']),initial=len(queue),samples=[],remaining=limit)
+    return state
+
+
+def preview(state):
+    counts=Counter(t['intent'] for t in state['queue'])
+    limit=state['limit']
+    available=None if limit is None else limit-state['reused']
+    return dict(available=available,
+                initialOverflow=0 if limit is None else max(0,state['initial']-available),
+                initialWaves=(state['initial']+state['width']-1)//state['width'],
+                mode=state['mode'],revision=state['plan']['audit']['revision'],
+                paths=len(audit.mapped_paths(state['plan'])),critical=state['critical'],
+                reused=state['reused'],initial=dict(counts),initialTotal=state['initial'],
+                width=state['width'],limit=state['limit'],batchSize=state['batchSize'],
+                additional='coverage follow-up and verification depend on evidence')
+
+
+def identities(row):
+    return [(path or (row['scope'],row['target']),row['id']) for path in row['paths'] or [None]]
+
+
+def evaluated(state, data, rules):
+    rows,profiles,notes,decisions = data
+    rows=deepcopy(rows)
+    outcomes=defaultdict(set)
+    for row in rows:
+        if row['status'] in ('PASS','FAIL','N/A'):
+            for key in identities(row):
+                outcomes[key].add(row['status'])
+    disagreements = {k for k,v in outcomes.items() if len(v)>1}
+    for row in rows:
+        conflict = any(k in disagreements for k in identities(row))
+        if row['key'] in state['samples']:
+            verdict = decisions.get(row['key'],{})
+            row.update(decision=verdict.get('decision','pending'),
+                       verification=verdict.get('source','Ожидается независимая проверка PASS'))
+            if row['decision']!='confirmed':
+                row.update(status='UNKNOWN',category='question',nextCheck=row['verification'])
+        if conflict:
+            row.update(status='UNKNOWN',category='question',decision='disputed',
+                       nextCheck='Сверить противоречивые результаты на одном объекте')
+            for name in audit.DETAILS.split():
+                row.pop(name,None)
+    report=audit.summarize(state,rules,(rows,profiles,notes,decisions))
+    attempted={k for r in rows if r['status']!='N/A' for k in identities(r)}
+    report['unattempted']=[g for g in report['gaps'] if identities(g)[0] not in attempted]
+    report['conflicts']=len(disagreements)
+    return report
+
+
+def follow_up(state,report):
+    """One bounded second pass. Never infer coverage from an assignment."""
+    paths=audit.mapped_paths(state['plan'])
+    by_path=defaultdict(list)
+    by_area=defaultdict(list)
+    # Hand off source locations and facts, never a prior verdict or proposed fix.
+    context={}
+    for item in state['history']:
+        for subject in item['reply'].get('subjects',[]):
+            for path in subject.get('paths',[]) or [None]:
+                key=(path,subject['scope'],subject['target'])
+                context.setdefault(key,{name:subject[name] for name in
+                    ('source','facts','events','eventSource','complete') if name in subject})
+    for key in report['untouched']:
+        by_path[key]
+    for gap in report['unattempted']:
+        if gap['paths']:
+            by_path[gap['paths'][0]].append(gap)
+        else:
+            by_area[audit.prefix(gap['id'])].append(gap)
+    targeted={g['id'] for g in report['unattempted']}
+    for r in report['rules']:
+        if r['status']=='SKIPPED' and r['id'] not in targeted:
+            by_area[audit.prefix(r['id'])].append(dict(id=r['id']))
+    for area in report['areas']:
+        if not area['overview']:
+            by_area[area['code']]
+    # A targeted gap check has prior context. It cannot act as a blind second view.
+    counts=blind_counts(state)
+    for required in (1,2):
+        missing=[paths[k] for k in state['critical'] if counts[k]<required]
+        for group in chunks(missing,state['batchSize']):
+            yield dict(role='trace',intent='independent',paths=group)
+    for group in chunks(list(by_path),state['batchSize']):
+        # Pack whole inputs. A repeated rule on similar paths can share a review,
+        # but each input still needs its own evidence.
+        batch, focus = [], []
+        for key in group:
+            if batch and len(focus)+len(by_path[key])>96:
+                yield focused('trace',batch,focus,context)
+                batch, focus = [], []
+            batch.append(paths[key])
+            focus.extend(by_path[key])
+        yield focused('trace',batch,focus,context)
+    # Keep each domain's questions together, without issuing a job per small domain.
+    areas, focus = [], []
+    for area, questions in by_area.items():
+        for part in chunks(questions,64) or [[]]:
+            if areas and len(focus)+len(part)>64:
+                yield focused('practice',areas,focus,context)
+                areas, focus = [], []
+            areas.append(area)
+            focus.extend(part)
+    if areas:
+        yield focused('practice',areas,focus,context)
+
+
+def focused(role,group,focus,context):
+    subjects=[]
+    for gap in focus:
+        for path in gap.get('paths',[]) or [None]:
+            key=(path,gap.get('scope'),gap.get('target'))
+            if key in context:
+                ref=dict(path=path,scope=key[1],target=key[2],**context[key])
+                if ref not in subjects:
+                    subjects.append(ref)
+    task=dict(role=role,intent='follow-up',focus=focus,contexts=subjects)
+    task['paths' if role=='trace' else 'areas']=group
+    return task
+
+
+def blind_counts(state):
+    reviews=Counter()
+    for item in state['history']:
+        if item['job'].get('intent') in ('trace','independent'):
+            reviews.update({key for s in item['reply'].get('subjects',[]) for key in s['paths']
+                            if any(c['status'] in ('PASS','FAIL') for c in s['checks'])})
+    return reviews
+
+
+def missing_reviews(state):
+    reviews=blind_counts(state)
+    return [key for key in state['critical'] if reviews[key]<2]
+
+
+def unresolved(state):
+    replaced={i['job']['retryOf'] for i in state['history'] if 'retryOf' in i['job']}
+    return [i for i in state['history'] if 'unavailable' in i['reply']
+            and i['job']['number'] not in replaced]
+
+
+def retry_unavailable(state):
+    require(state['phase']=='done' and not state['jobs'],'Finish the current queue before retrying')
+    require(not state.get('deferred'),'Extend the limited queue first')
+    failed=unresolved(state)
+    require(failed,'No unavailable assignments')
+    for item in failed:
+        job=item['job']
+        task={key:job[key] for key in ('role','intent','areas','paths','focus','contexts','claims') if key in job}
+        state['queue'].append(dict(task,retryOf=job['number']))
+    state['phase']='recovery'
+
+
+def verification(state,rows):
+    seen={c['key'] for i in state['history'] for c in i['job'].get('claims',[])}
+    claims=[r for r in rows if audit.needs_check(r) and r['key'] not in seen]
+    claims.sort(key=lambda r:r['priority'])
+    if state['mode'] in ('deep','full','exhaustive'):
+        candidates=[r for r in rows if r['status']=='PASS' and not audit.needs_check(r)]
+        # Stable stratified sample, one per represented domain.
+        chosen={}
+        sampled={audit.prefix(r['id']) for r in rows if r['key'] in state['samples']}
+        for row in sorted(candidates,key=fingerprint):
+            if audit.prefix(row['id']) not in sampled:
+                chosen.setdefault(audit.prefix(row['id']),row)
+        state['samples']=list(dict.fromkeys(state['samples']+[r['key'] for r in chosen.values()]))
+        claims.extend(r for r in rows if r['key'] in state['samples'] and r['key'] not in seen)
+    return [dict(role='verify',intent='verify',claims=part) for part in chunks(claims,10)]
+
+
+def context(state,task):
+    job=dict(task)
+    if state['project']:
+        job['profile']={k:v for k,v in state['project'].items()
+                        if k in ('stage','constraints','evidence','asOf')}
+    if state['sources'] and task['role']=='practice' and task['intent']=='overview':
+        job['sources']=state['sources']['sources']
+    return job
+
+
+def advance(state,data,rules):
+    limit=state['limit']
+    while not state['jobs'] and not state['paused'] and state['phase']!='done':
+        slots=None if limit is None else limit-len(state['history'])
+        phase=state['phase']
+        verifying=phase in ('interim','verify','recovery')
+        if not verifying and slots is not None:
+            # Reserve enough slots for currently known important findings.
+            reserve=len(verification(dict(state),data[0]))
+            if slots>1 and state['queue']:
+                reserve=max(1,reserve)
+            if slots<=reserve and reserve and state['queue']:
+                state['deferredPhase']=phase
+                state['deferred']=state['queue']
+                state['queue']=[]
+        if state['queue']:
+            if slots==0:
+                break
+            count=min(state['width'],len(state['queue']))
+            if slots is not None:
+                count=min(count, slots if verifying else slots-reserve)
+            state['round']+=1
+            for _ in range(count):
+                issue(state,**context(state,state['queue'].pop(0)))
+            break
+        if phase=='search' and state['mode']=='exhaustive' and not state.get('deferred'):
+            # Verify high-impact claims before the potentially long tail of coverage.
+            state['phase']='interim'
+            state['queue']=verification(state,data[0])
+        elif phase in ('search','interim') and state['mode'] in ('deep','full','exhaustive') and not state.get('deferred'):
+            state['phase']='follow-up'
+            state['queue']=list(follow_up(state,evaluated(state,data,rules)))
+        elif phase!='verify':
+            state['phase']='verify'
+            state['queue']=verification(state,data[0])
+        else:
+            state['phase']='done'
+    state['remaining']=None if limit is None else limit-len(state['jobs'])-len(state['history'])
+    state['status']=('paused' if state['paused'] else 'waiting' if state['jobs'] else
+                     'stopped' if state['phase']=='done' and not state.get('deferred') else 'limited')
+    state['seal']=fingerprint(state)
+    return state
+
+
+def path_coverage(state, report):
+    paths=audit.mapped_paths(state['plan'])
+    checked=defaultdict(set)
+    decided=defaultdict(set)
+    pending=Counter()
+    for row in report['checks']:
+        for path in row['paths']:
+            if row['status']!='N/A':
+                checked[path].add(row['id'])
+            if row['status'] in ('PASS','FAIL'):
+                decided[path].add(row['id'])
+    for gap in report['gaps']:
+        pending.update(gap['paths'])
+    return [dict(key=k,label=p.get('label',p['path']),component=p['component'],
+                 operation=p['operation'],risk=p['risk'],checked=len(checked[k]),
+                 decided=len(decided[k]),gaps=pending[k],critical=k in state['critical'])
+            for k,p in paths.items()]
+
+
+def export(state,data,rules):
+    report=evaluated(state,data,rules)
+    report['unavailable']=[i['reply']['unavailable'] for i in unresolved(state)]
+    rows,_,_,decisions=data
+    missing=[r['key'] for r in rows if (audit.needs_check(r) or r['key'] in state['samples'])
+             and r['key'] not in decisions]
+    skipped=sum(r['status']=='SKIPPED' for r in report['rules'])
+    overview=sum(not a['overview'] for a in report['areas'])
+    critical=missing_reviews(state)
+    reasons=[]
+    for key,n in [('skippedRules',skipped),('missingAreas',overview),
+                  ('untouched',len(report['untouched'])),('critical',len(critical)),
+                  ('unattempted',len(report['unattempted'])),('verification',len(missing)),
+                  ('unavailable',len(report['unavailable']))]:
+        if n:
+            reasons.append(dict(reason=key,count=n))
+    if state['status'] in ('limited','waiting') or state['mode']=='quick':
+        reasons.append(dict(reason=state['status'] if state['mode']!='quick' else 'self-check'))
+    uncertain=any(r['status'] in ('UNKNOWN','PARTIAL') for r in report['checks'])
+    completion=('PAUSED' if state['paused'] else 'INCOMPLETE' if reasons else
+                'COMPLETE_WITH_GAPS' if uncertain or report['gaps'] or not report['paths']
+                else 'COMPLETE')
+    # A mapped candidate still requires human confirmation that it is a real input.
+    inventory=state['plan']['inventory'].get('stats',{})
+    unconfirmed=[p['key'] for p in audit.mapped_paths(state['plan']).values()
+                 if not p.get('context',{}).get('source')]
+    sources=(state['sources'] or {}).get('stats',{})
+    history=(state['sources'] or {}).get('history')
+    stats=None
+    if history:
+        stats=dict(base=state['sources']['base'],commits=len(history['commits']),
+                   changes=len(history['changes']),**{k:history[k] for k in
+                   ('shallow','truncated','filtered','omitted')})
+    limited=any(item.get(key) for key in ('overLimit','truncated','nonRegular','binary')
+                for item in (inventory,sources)) or any((stats or {}).get(k) for k in
+                ('shallow','truncated','filtered','omitted'))
+    if completion=='COMPLETE' and (limited or unconfirmed):
+        completion='COMPLETE_WITH_GAPS'
+    path_stats=path_coverage(state,report)
+    report.update(historyStats=stats,pathCoverage=path_stats,
+                  singleCheck=[p['key'] for p in path_stats if p['checked']==1],
+                  noDecision=[p['key'] for p in path_stats if not p['decided']],
+                  unconfirmed=unconfirmed,inventoryStats=inventory,limitedEvidence=limited,
+                  format='praxislint-report-1',mode=state['mode'],completion=completion,
+                  blockers=reasons,phase=state['phase'],critical=state['critical'],
+                  criticalRemaining=critical,samples=state['samples'],missingVerdicts=missing,
+                  reused=state['reused'],queued=len(state['queue'])+len(state.get('deferred',[])),
+                  projectId=(state['project'] or {}).get('id'),
+                  sourceStats=(state['sources'] or {}).get('stats'),
+                  excluded=state['plan'].get('excluded',[]))
+    return report
+
+
+def program(payload,replies=(),*,pause=False,resume=False,extend=None,report=False,
+            estimate=False,retry=False,**options):
+    require(isinstance(payload,dict),'Expected a map or program session')
+    require(not (pause and resume),'Use either pause or resume')
+    if 'format' not in payload:
+        require(not (replies or report or resume or retry or extend is not None),'Start a session first')
+        state=start(payload,**options)
+        if estimate:
+            return preview(state)
+    else:
+        require(not options and not estimate,'Session inputs are immutable')
+        state=deepcopy(payload)
+        seal=state.pop('seal',None)
+        require(state['format']==FORMAT and seal==fingerprint(state),'Invalid program session')
+        require(state['digest']==pl.digest(),'Changed catalog')
+    if report:
+        require(not (pause or resume or replies or retry or extend is not None),'Export the saved state only')
+    if extend is not None:
+        cap=state['plan'].get('budget')
+        require(state['mode']!='quick' and type(extend) is int and extend>0
+                and state['limit'] is not None and (cap is None or state['limit']+extend<=cap),
+                'Expected positive increase within the map budget')
+        state['limit']+=extend
+        if state.get('deferred'):
+            require(not state['jobs'],'Finish outstanding verification before extending')
+            state['queue']=state.pop('deferred')
+            state['phase']=state.pop('deferredPhase')
+    if resume:
+        require(state['paused'],'Session is not paused')
+    state['paused']=pause or (state['paused'] and not resume)
+    for reply in replies:
+        audit.accept(state,reply)
+    if retry:
+        retry_unavailable(state)
+    facts,_,catalog,_=pl.load()
+    rules={r['id']:r for r in catalog}
+    data=audit.review_data(state,rules,facts)
+    return export(state,data,rules) if report else advance(state,data,rules)
+
+
+def configure(actions):
+    parser=actions.add_parser('program')
+    wave_options(parser)
+    parser.add_argument('--mode',choices=LIMITS)
+    parser.add_argument('--batch-size',type=int,dest='size')
+    parser.add_argument('--critical',action='append')
+    for name in ('project','evidence','reuse'):
+        parser.add_argument('--'+name,type=Path)
+    for name in ('pause','resume','preview'):
+        parser.add_argument('--'+name,action='store_true')
+    parser.add_argument('--extend',type=int)
+    parser.add_argument('--retry-unavailable',action='store_true')
+    parser=actions.add_parser('evidence')
+    parser.add_argument('--repo',required=True)
+    parser.add_argument('--revision',required=True)
+    parser.add_argument('--base')
+    parser=actions.add_parser('backlog')
+    parser.add_argument('--project',type=Path,required=True)
+    parser.add_argument('--previous',type=Path)
+    output=parser.add_mutually_exclusive_group()
+    for name in ('markdown','html'):
+        output.add_argument('--'+name,action='store_true')
+
+
+def command(args):
+    def read(path):
+        return pl.strict_json(path.read_text(encoding='utf8'))
+    if args.action=='evidence':
+        return evidence.collect(args.repo,args.revision,args.base)
+    payload=pl.strict_json(sys.stdin.read())
+    if args.action=='backlog':
+        project=read(args.project)
+        require(isinstance(payload,dict) and isinstance(project,dict)
+                and payload.get('projectId') in (None,project.get('id')), 'Wrong project')
+        result=backlog.build(payload,project,read(args.previous) if args.previous else None)
+        return backlog.markdown(result) if args.markdown else backlog.html(result) if args.html else result
+    options={k:getattr(args,k) for k in ('mode','limit','width','size','critical')
+             if getattr(args,k) is not None}
+    for name in ('project','evidence','reuse'):
+        path=getattr(args,name)
+        if path:
+            obj=read(path)
+            require(isinstance(obj,dict),'Expected JSON object')
+            options['sources' if name=='evidence' else name]=obj
+    require(not (args.preview and args.pause),'Preview cannot pause')
+    result=program(payload,[read(p) for p in args.reply],pause=args.pause,resume=args.resume,
+                   extend=args.extend,retry=args.retry_unavailable,report=args.export or args.html,estimate=args.preview,**options)
+    if args.html:
+        from audit_view import render
+        return render(result)
+    return result

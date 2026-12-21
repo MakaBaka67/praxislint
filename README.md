@@ -2,7 +2,7 @@
 
 **Choose engineering practices by risk. Turn evidence into reviewable tasks.**
 
-Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](catalog.html) locally or run the Python examples below. Two optional agent skills use the same rules. The optional map command reads a local Git commit. Coverage tracks each entry, path and rule. The wave command allocates disjoint review jobs, validates responses and reserves an independent check for high-priority findings. Use audit for cross-project practices, scoped evidence gaps, operation traces and independent review of recommendations. The CLI makes no model calls. Reviewers remain responsible for scope and findings.
+Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](catalog.html) locally or run the Python examples below. Two optional agent skills use the same rules. The optional map command reads a local Git commit. Coverage tracks each entry, path and rule. The wave command allocates disjoint review jobs, validates responses and reserves an independent check for high-priority findings. Use audit for cross-project practices, scoped evidence gaps, operation traces and independent review of recommendations. The program command adds resumable audits, evidence discovery and local JSON, Markdown and HTML handoff. The CLI makes no model calls. Reviewers remain responsible for scope and findings.
 
 ## Как начать за минуту
 
@@ -44,7 +44,9 @@ python3 bundle.py
 
 Попросите навык «Проведи глубокий аудит проекта по PraxisLint и покажи, что осталось проверить». Агент сам строит [карту операций](docs/deep.md), уточняет границы по коду и распределяет проверки по риску. Для небольшого PR достаточно обычного ревью.
 
-Для глубокого аудита навык применяет [audit](docs/audit.md). Он распределяет все разделы между исполнителями и выделяет отдельный разбор операций. [Масштабы](catalog/scopes.tsv) связывают каждое правило с объектом проверки. Для отдельного обхода входов сохранён [wave](docs/waves.md). Код распределяет операции, проверяет ответы и запоминает остаток. Нативных исполнителей запускает агент-координатор. Состояние можно сохранить локально и продолжить со следующего ответа. Без делегирования тот же порядок доступен одному исполнителю. Для воспроизводимой проверки см. [протокол CLI](docs/usage.md#аудит-практик).
+Для глубокого аудита навык применяет [program](docs/program.md). Он распределяет все разделы между исполнителями и выделяет отдельный разбор операций. [Масштабы](catalog/scopes.tsv) связывают каждое правило с объектом проверки. Для отдельного обхода входов сохранён [wave](docs/waves.md). Код распределяет операции, проверяет ответы и запоминает остаток. Нативных исполнителей запускает агент-координатор. Состояние можно сохранить локально и продолжить со следующего ответа. Без делегирования тот же порядок доступен одному исполнителю. Для воспроизводимой проверки см. [протокол CLI](docs/usage.md#аудит-практик).
+
+Для исчерпывающего обхода попросите «Проведи Exhaustive по доступным материалам. Покажи покрытие, открытые вопросы, задачи и дорожную карту». Сначала проверьте [источники](docs/evidence.md) и предварительную оценку. [Пример проекта](examples/project.json) показывает отложенное решение о Kubernetes. Команда [backlog](docs/backlog.md) создаёт JSON, Markdown или автономный HTML. Публикацию выполняет агент отдельно по поручению владельца.
 
 Для просмотра учебной карты без доступа к чужому проекту выполните в доверенной копии.
 
@@ -55,6 +57,8 @@ echo "$out/demo.html"
 ```
 
 Откройте локальный HTML. Раскройте операцию print и сравните три пути одной проверки. Для реального проекта используйте [команды map и coverage](docs/usage.md#карта-и-покрытие). Сохраняйте данные карты вне публичного репозитория.
+
+[Граница движка и агента, форматы и переносимость](docs/runtime.md)
 
 ## Навыки для команды
 

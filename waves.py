@@ -190,7 +190,7 @@ def materialize(state,provisional=False):
 
 def issue(state,role,**payload):
     number = len(state['history'])+len(state['jobs'])+1
-    require(number<=state['limit'],'Budget exhausted')
+    require(state['limit'] is None or number<=state['limit'],'Budget exhausted')
     job = dict(role=role,number=number,round=state['round'],
                revision=state['plan']['audit']['revision'],digest=state['digest'],**payload)
     job['token'] = fingerprint([state['session'],job])[:24]

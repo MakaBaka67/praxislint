@@ -228,9 +228,16 @@ def main():
     flat.add_argument('--area')
     flat.add_argument('--kind', choices=KINDS)
     flat.add_argument('--event', action='append')
+    from program import configure as configure_program
+    configure_program(actions)
     args = parser.parse_args()
     try:
-        if args.action == 'map':
+        if args.action in ('program','evidence','backlog'):
+            from program import command
+            result=command(args)
+            print(result if isinstance(result,str) else json.dumps(
+                result,ensure_ascii=False,indent=2,allow_nan=False))
+        elif args.action == 'map':
             print(json.dumps(discover(args.repo, args.revision), ensure_ascii=False, indent=2))
         elif args.action == 'build':
             build()
