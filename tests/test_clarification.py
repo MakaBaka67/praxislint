@@ -146,3 +146,23 @@ class P4(unittest.TestCase):
         with self.assertRaises(ValueError):
             recheck.validate(dict(role='trace',intent='trace'),{'clarifications':[]},None)
         self.assertEqual(program(plan(),mode='quick')['jobs'],[])
+
+    def test_conflicting_catalog_result_blocks_related_project_task(self):
+        s=self.start()
+        while s['jobs']:
+            replies=[]
+            for j in s['jobs']:
+                a=verify(j) if j['role']=='verify' else answer(j)
+                if j['intent']=='trace':
+                    t=a['subjects'][0]
+                    t['target']='reader'
+                    t['checks'][0].update(status='FAIL',category='risk',priority='P2',
+                        cause='error',consequence='missing entry',fix='guard',acceptance='retry')
+                    a['subjects'].append(dict(t,target='import',checks=[custom()]))
+                replies.append(a)
+            s=program(s,replies)
+        r=program(s,report=True)
+        b=backlog.build(r,dict(id='strip'))
+        self.assertFalse(b['items'][0]['readyForHandoff'])
+        self.assertEqual(len(b['rootCauseGroups']),1)
+        self.assertTrue(b['rootCauseGroups'][0]['questions'])

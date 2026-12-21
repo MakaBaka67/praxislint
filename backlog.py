@@ -278,6 +278,19 @@ def handoff(items, questions):
             for (b, m), keys in sorted(groups.items()) if len(keys) > 1 or pending[b, m]]
 
 
+def content_id(evidence):
+    dimensions = ('backlogKey category priority title ' + DETAILS).split()
+    if any('rootCause' in e or 'basis' in e for e in evidence):
+        dimensions.extend(['rootCause','basis'])
+    def values(row):
+        data={k:row.get(k) for k in dimensions}
+        if data.get('basis'):
+            basis=data['basis']
+            data['basis']=dict(basis,at=re.sub(r':\d+$','',basis['at']))
+        return [data[k] for k in dimensions]
+    return fingerprint(sorted({fingerprint(values(row)) for row in evidence}))
+
+
 def snapshot(item, revision):
     rows = array(item.get('evidence'))
     require(rows and all(isinstance(r, dict) for r in rows), 'Missing previous evidence')
@@ -300,8 +313,24 @@ def compare(previous, old, items, current, questions, project, revision):
     absent = unique(history.get('absent', []))
     events = list(array(history.get('events', [])))
     for name, before in old.items():
-        if name not in current:
+        if 'pendingReturn' in before:
+            pending=before['pendingReturn']
+            require(isinstance(pending,dict) and 'fixed' in pending and pending.get('key')==name
+                    and pending.get('content')==before['content'],'Invalid pending recurrence')
+            absent[name]=pending
+        elif name not in current:
             absent[name] = snapshot(before, previous['revision'])
+        # If the anchor remains but a merged member drops out, retain that
+        # member with its own acceptance obligations and evidence identity.
+        if name in current and before.get('merge'):
+            rows=defaultdict(list)
+            for r in array(before.get('evidence')):
+                rows[key(r.get('backlogKey'))].append(r)
+            for member in sorted(rows.keys()-current.keys()):
+                evidence=rows[member]
+                entry=dict(key=member,title=evidence[0].get('title') or evidence[0]['cause'],
+                           content=content_id(evidence),evidence=evidence)
+                absent[member]=snapshot(entry,previous['revision'])
     proofs = unique(project.get('rechecks', []))
     require(proofs.keys() <= absent.keys(), 'Recheck needs a previously observed, absent task')
     uncertain = subjects(questions)
@@ -344,6 +373,8 @@ def compare(previous, old, items, current, questions, project, revision):
             if 'decisionHash' in last and not item['decision']:
                 item['lastDecision'] = dict(key=text(last['decisionHash']), content='unmatched')
             item['change'] = 'changed' if item['content'] != last['content'] else 'reobserved'
+            if ('fixed' in last and item['content']==last['content'] and not item['readyForHandoff']):
+                item['pendingReturn']=last
             if ('fixed' in last and revision not in (last['fixed']['revision'], last['revision'])
                     and last['content'] == item['content'] and item['readyForHandoff']):
                 item['change'] = 'returned'
@@ -428,10 +459,7 @@ def build(report, project, previous=None):
             reasons.append(group['review'])
         if target in groups and target not in active:
             reasons.append(INCOMPLETE_MERGE)
-        dimensions = ('backlogKey category priority title ' + DETAILS).split()
-        if any('rootCause' in e or 'basis' in e for e in evidence):
-            dimensions.extend(['rootCause', 'basis'])
-        content = fingerprint(sorted({fingerprint([e.get(f) for f in dimensions]) for e in evidence}))
+        content = content_id(evidence)
         before = old.get(name)
         decision_content = content if decision else None
         if previous and not before and decision:

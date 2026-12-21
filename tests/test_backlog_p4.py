@@ -133,3 +133,37 @@ class BacklogP4(unittest.TestCase):
         for row in (question, reviewed(), custom()):
             with self.assertRaises(ValueError):
                 run('v3', first, row, rechecks=[proof])
+
+    def test_partial_merge_retains_missing_member(self):
+        a,b=reviewed(),custom()
+        original=run('v0',None,a,b)
+        keys={row['evidence'][0]['id']:row['key'] for row in original['items']}
+        target,member=keys[a['id']],keys[b['id']]
+        groups=[{'into':target,'from':[member],'reason':'common code'}]
+        merged=run('v1',None,a,b,merges=groups)
+        partial=run('v2',merged,a,merges=groups)
+        self.assertEqual([r['key'] for r in partial['comparison']['notObserved']],[member])
+        accepted=run('v3',partial,rechecks=[check(partial['items'][0])])
+        self.assertEqual([r['key'] for r in accepted['comparison']['notObserved']],[member])
+        self.assertEqual([r['key'] for r in accepted['comparison']['fixed']],[target])
+
+    def test_deferred_return_requires_later_confirmation(self):
+        initial=run('v1',None,reviewed())
+        fixed=run('v3',initial,rechecks=[check(initial['items'][0])])
+        question=dict(id='API-002',scope='operation',target='other',paths=[],status='UNKNOWN',
+                      source='file:2',nextCheck='inspect',category='question',rootCause=reviewed()['rootCause'])
+        pending=run('v4',fixed,reviewed(),question)
+        self.assertFalse(pending['comparison']['returned'])
+        self.assertFalse(pending['items'][0]['readyForHandoff'])
+        for prior in (pending,run('v5',pending),run('v5',pending,reviewed(),question)):
+            confirmed=run('v6',prior,reviewed())
+            self.assertEqual(confirmed['items'][0]['change'],'returned')
+            self.assertEqual(confirmed['comparison']['returned'][0]['fixedAt'],'v3')
+            self.assertFalse(run('v7',confirmed,reviewed())['comparison']['returned'])
+
+    def test_line_move_preserves_contract_and_real_change_does_not(self):
+        initial=run('v1',None,custom())
+        moved=run('v2',initial,custom(basis=dict(promise='one write per id',at='contract.md:22')))
+        self.assertEqual(moved['items'][0]['change'],'unchanged')
+        changed=run('v2',initial,custom(basis=dict(promise='one write per user',at='contract.md:9')))
+        self.assertEqual(changed['items'][0]['change'],'changed')

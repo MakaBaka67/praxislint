@@ -335,6 +335,8 @@ def evaluated(state, data, rules):
             if row['key'] in decisions:
                 review=decisions[row['key']]
                 row['independentReview']=review
+                if 'rootCause' in review:
+                    row['rootCause']=review['rootCause']
                 reason+=f" · Независимая сверка ({review['decision']}) · {review['source']}"
             row.update(status='UNKNOWN',reportedStatus=row['status'],category='question',
                        decision='disputed',verification=reason,nextCheck=reason)
