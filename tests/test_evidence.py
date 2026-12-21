@@ -86,7 +86,7 @@ class Evidence(unittest.TestCase):
             'docs/old.md': None, 'stable.py': 'first', 'new.py': 'HiddenText',
             'docs/secret.md': 'HiddenText', '.env.local': 'HiddenText',
             'private_key.pem': 'HiddenText', 'tokens/README.md': 'HiddenText',
-            'vendor/sub/README.md': 'HiddenText', 'bad\nname.md': 'HiddenText',
+            'vendor/sub/README.md': 'HiddenText', 'unexpected\nname.md': 'HiddenText',
         })
         self.git('config', 'diff.external', '/no/external/diff')
         result = evidence.collect(self.repo, revision, base)
@@ -97,7 +97,7 @@ class Evidence(unittest.TestCase):
         self.assertEqual(log['changes'], [
             {'source':'README.md', 'status':'M'}, {'source':'docs/old.md', 'status':'D'},
             {'source':'new.py', 'status':'A'}])
-        for forbidden in ('Hidden', 'hidden@', 'secret', '.env', 'tokens', 'link.md', 'vendor', 'bad'):
+        for forbidden in ('Hidden', 'hidden@', 'secret', '.env', 'tokens', 'link.md', 'vendor', 'unexpected'):
             self.assertNotIn(forbidden, json.dumps(result))
         self.assertEqual(result['stats']['nonRegular'], 1)
         self.assertEqual(evidence.collect(self.repo, revision, revision)['history']['commits'], [])
