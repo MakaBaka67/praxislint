@@ -41,7 +41,7 @@ def lines(files,mode,args):
                 'Use tree [pattern] or find pattern [path pattern]')
         pattern=re.compile(args[0] if args else '.',re.I)
         paths=re.compile(args[1],re.I) if len(args)==2 else None
-        for name,body in files.items():
+        for name,body in sorted(files.items()):
             if mode=='tree':
                 if pattern.search(name):
                     yield f'{name} ({len(body)})'

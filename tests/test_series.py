@@ -205,3 +205,45 @@ class Handlers(unittest.TestCase):
         self.assertEqual((r['found'],r['correctControls'],len(r['unknown'])),(0,0,16))
         with self.assertRaises(ValueError):
             probes.grade(questions,dict(response,digest='stale'))
+
+
+class Reproduction(unittest.TestCase):
+    def test_rejection_of_sample_applies_to_exact_copies(self):
+        s,r=study_data()
+        s['manifest'].pop('controls')
+        s.pop('seal')
+        s['seal']=fingerprint(s)
+        task=r['solo-1'][0]['answer']['items'][0]
+        for team in r.values():
+            for sub in team:
+                sub['answer']['items']=[task,task]
+        q,key=series.mix(s,r,random.Random(40))
+        key=json.loads(json.dumps(key,sort_keys=True))
+        first=series.blank(q)
+        for row in first['marks']:
+            row.update(family='shared',verdict='supported',note='path:2',**dict.fromkeys(series.QUALITY,True))
+        packet=series.second(s,r,key,q,first)
+        other=series.blank(packet)
+        for row in other['marks']:
+            row.update(family='copy',verdict='rejected',note='path:3',**dict.fromkeys(series.QUALITY,False))
+        result=series.score(s,r,key,q,first,packet,other)
+        self.assertEqual(result['disputed'],12)
+        self.assertFalse(result['modes']['solo']['findings']['union'])
+
+    def test_reject_conflicting_reference_mappings(self):
+        s,r,key,q,first,_,_=reviewed()
+        for row in first['marks']:
+            if key['links'][row['tag']][0]=='team-2' and key['links'][row['tag']][1]:
+                row['match']='stale'
+        check=series.second(s,r,key,q,first)
+        rows={v['tag']:v for v in first['marks']}
+        second=dict(digest=check['digest'],marks=[dict(rows[orig['tag']],tag='R'+str(i))
+            for i,orig in enumerate(series.selection(s,r,key,q,first),1)])
+        with self.assertRaisesRegex(ValueError,'Multiple case IDs'):
+            series.score(s,r,key,q,first,check,second)
+
+    def test_counter_is_stable_when_json_keys_are_sorted(self):
+        files={'z.py':['zz'],'a.py':['aa']}
+        for cmd,args in [('tree',[]),('find',['.'])]:
+            self.assertEqual(window.serve(files,cmd,args,10),
+                             window.serve(dict(sorted(files.items())),cmd,args,10))

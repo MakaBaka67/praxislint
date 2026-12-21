@@ -114,7 +114,9 @@ def verify(study,runs,mapping,q):
             all(isinstance(x,list) and len(x)==3 and type(x[0]) is str and
                 all(type(n) is int for n in x[1:]) for x in links.values())
             and set(map(tuple,links.values()))==set(raw),'Incomplete mapping')
-    expected=packet(study,[dict(tag=tag,task=raw[tuple(idx)]) for tag,idx in links.items()])
+    tags=['T'+str(i) for i in range(1,len(raw)+1)]
+    require(set(tags)==links.keys(),'Unexpected or missing tag')
+    expected=packet(study,[dict(tag=tag,task=raw[tuple(links[tag])]) for tag in tags])
     require(q==expected and q['digest']==mapping['digest'],'Wrong packet or task order')
     return records
 
@@ -188,8 +190,10 @@ def score(study,runs,mapping,q,first,check,other):
     require(check==second(study,runs,mapping,q,first),'Recheck all selected tasks')
     primary=marks(q,first)
     regraded=marks(check,other)
-    secondary={row['tag']:regraded['R'+str(i)] for i,row in enumerate(
-        selection(study,runs,mapping,q,first),1)}
+    # A sampled verdict also applies to every exact copy of that submission.
+    by_text={fingerprint(r['task']):regraded[r['tag']] for r in check['items']}
+    secondary={r['tag']:by_text[fingerprint(r['task'])] for r in q['items']
+               if fingerprint(r['task']) in by_text}
     rows=[]
     for tag,(key,i,n) in sorted(mapping['links'].items(),key=lambda link:link[1]):
         left=primary[tag]
@@ -209,6 +213,12 @@ def score(study,runs,mapping,q,first,check,other):
         rows.append(row)
     for key,record in records.items():
         group=[r for r in rows if r['run']==key]
+        evidence={}
+        for row in group:
+            for field in ('match','control'):
+                if row[field] is not None:
+                    require(evidence.setdefault(row['family'],(field,row[field]))==(field,row[field]),
+                            'Multiple case IDs for one cause in the same run')
         families={r['family'] for r in group if r['verdict']=='supported'}
         record.update(items=len(group),verdicts=dict(Counter(r['verdict'] for r in group)),
                       families=sorted(families),
