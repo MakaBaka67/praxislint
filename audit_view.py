@@ -76,6 +76,10 @@ def evidence(rows):
         if row.get('basis'):
             parts.append('<p><b>Контракт проекта</b> · '+e(row['basis']['promise'])+
                          ' · '+e(row['basis']['at'])+'</p>')
+        if 'amendment' in row:
+            from revise import history
+            for label,value in history(row):
+                parts.append(f'<p><b>{e(label)}</b> · {e(value)}</p>')
         if row.get('rootCause'):
             parts.append('<p>Общая причина · '+e(row['rootCause']['boundary'])+
                          ' · '+e(row['rootCause']['mechanism'])+'</p>')

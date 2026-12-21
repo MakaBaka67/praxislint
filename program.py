@@ -874,21 +874,28 @@ def program(payload,replies=(),*,pause=False,resume=False,extend=None,report=Fal
         audit.accept(state,reply)
     if retry:
         retry_unavailable(state)
-    facts,_,catalog,_=pl.load()
-    rules={r['id']:r for r in catalog}
-    data=audit.review_data(state,rules,facts)
+    rules,data=review_inputs(state)
     if revisit:
         revisit_depth(state,data)
     if questions:
         revisit_scenarios(state,data,rules)
+    return export(state,data,rules) if report else advance(state,data,rules)
+
+
+def review_inputs(state):
+    facts,_,catalog,_=pl.load()
+    rules={r['id']:r for r in catalog}
+    data=audit.review_data(state,rules,facts)
     if state.get('discoverPromises'):
         for row in data[0]:
             if row['category'] in audit.ACTION:
                 row['challenge']=True
-    return export(state,data,rules) if report else advance(state,data,rules)
+    return rules,data
 
 
 def configure(actions):
+    import revise
+    revise.configure(actions)
     parser=actions.add_parser('program')
     wave_options(parser)
     parser.add_argument('--mode',choices=LIMITS)
@@ -946,6 +953,9 @@ def command(args):
     if args.action=='evidence':
         return evidence.collect(args.repo,args.revision,args.base)
     payload=pl.strict_json(sys.stdin.read())
+    if args.action=='revise':
+        import revise
+        return revise.command(args,payload,read)
     if args.action=='chains':
         import chains
         document=read(args.flows)

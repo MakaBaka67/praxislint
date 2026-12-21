@@ -403,6 +403,8 @@ def build(report, project, previous=None):
     require(report.get('format', 'praxislint-report-1') == 'praxislint-report-1',
             'Expected audit or program report')
     require(report.get('projectId') in (None, project_id), 'Wrong project')
+    from revise import validate_projection
+    validate_projection(report)
     old = previous_items(previous, project_id)
     current, questions = candidates(report, project)
     if 'clarificationCoverage' in report:
@@ -580,6 +582,9 @@ def observation(row):
     yield 'Свидетельство', row['source']
     if row.get('id', '').startswith('project/'):
         yield 'Контракт проекта', row['basis']['promise'] + ' · ' + row['basis']['at']
+    if 'amendment' in row:
+        from revise import history
+        yield from history(row)
     if root_cause(row):
         yield 'Граница и механизм', ' · '.join(root_cause(row))
     if row.get('verification'):
