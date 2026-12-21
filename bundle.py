@@ -12,7 +12,7 @@ from praxislint import ROOT, CAT, LEVELS, VERSION, digest, expand_events, load
 INIT = 'praxislint-init'
 REVIEW = 'praxislint-review'
 POLICY = 'agents/openai.yaml'
-RUNTIME = ('discovery.py','assessment.py','praxislint.py','deep_audit.py','waves.py','runner.py','audit.py','audit_view.py','program.py','evidence.py','backlog.py','flows.py','activity.py','lifecycle.py','guarantees.py','evidence_requests.py','survey.py','depth.py')
+RUNTIME = ('discovery.py','assessment.py','praxislint.py','deep_audit.py','waves.py','runner.py','audit.py','audit_view.py','program.py','evidence.py','backlog.py','flows.py','activity.py','lifecycle.py','guarantees.py','evidence_requests.py','survey.py','depth.py','invariants.py')
 EXTRA = ('rules.tsv','sources.tsv','examples.json')
 COMMON = ('profile.md', 'routing.md', 'report.md')
 TABLES = ('ids.tsv', 'facts.tsv', 'events.tsv', 'mapping.tsv','scopes.tsv')

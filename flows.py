@@ -6,12 +6,13 @@ import re
 
 import audit
 import lifecycle
+import invariants
 from assessment import array, fields, require, strings, text
 from discovery import fingerprint
 
 FORMAT = 'praxislint-flows-1'
 TRAITS = ('effect','remote','retry','concurrent','queue','stream','durable','destructive',
-          'batch','handoff','artifact','scheduled')
+          'batch','handoff','artifact','scheduled') + invariants.TRAITS
 # Scenario names describe questions, never a finding or its expected answer.
 CASES = (
     ('interruption', (), 'Прерви мысленно один шаг. Как различить успех, отказ и неизвестный итог?'),
@@ -27,7 +28,8 @@ CASES = (
 
 def scenarios(flow):
     traits=set(flow['traits'])
-    return [dict(id=key,question=question) for key,when,question in CASES
+    extra=invariants.questions(flow) if 'evidence' in flow or traits.intersection(invariants.TRAITS) else []
+    return extra+[dict(id=key,question=question) for key,when,question in CASES
             if not when or traits.intersection(when)]+list(lifecycle.cycles(flow))
 
 
@@ -44,7 +46,11 @@ def resource(path):
 
 
 def validate(flow,paths):
-    fields(flow,'id name paths effect source risk reason stages traits','cycles')
+    fields(flow,'id name paths effect source risk reason stages traits','cycles evidence')
+    if 'evidence' in flow:
+        invariants.validate(dict(paths=flow['paths'],at=flow['source'],promise=flow['name'],
+                                 effect=flow['effect'],risk=flow['risk'],reason=flow['reason'],
+                                 evidence=flow['evidence'],traits=flow['traits']),paths,TRAITS)
     for k in ('name','effect','source','reason'):
         text(flow[k])
     require(isinstance(flow['id'],str) and re.fullmatch('[a-z][a-z0-9-]{0,62}',flow['id']),
@@ -91,6 +97,17 @@ def compile_map(plan,selected):
                 scenarios=sum(len(scenarios(f)) for f in selected))
 
 
+def from_cards(plan,cards,critical=(),bounds=None):
+    paths=audit.mapped_paths(plan)
+    selected={}
+    for card in array(cards):
+        invariants.validate(card,paths,TRAITS,bounds)
+        require('promise' in card,'Use confirmed promises to compile a flow map')
+        flow=invariants.operation(card,paths,critical)
+        selected[flow['id']]=flow
+    return compile_map(plan,list(selected.values()))
+
+
 def assignments(plan,document,size):
     require(isinstance(document,dict) and document.get('flows'),'Confirm at least one business operation')
     expected=compile_map(plan,document['flows'])
@@ -111,8 +128,9 @@ def validate_results(job,reply,rows):
             'Inconsistent scenario assignment')
     expected={c['id']:c for c in job['scenarios']}
     refs={(p,r['id'],r.get('aspect')):r for r in rows for p in r['paths']}
+    observations=set()
     for result in array(reply.get('results')):
-        fields(result,'case source','checks fault persisted observed recovery counterexample nextCheck')
+        fields(result,'case source','checks fault persisted observed recovery counterexample nextCheck comparison')
         key=text(result['case'])
         require(key==result['case'] and key in expected,'Unknown or duplicate scenario')
         case=expected.pop(key)
@@ -124,6 +142,18 @@ def validate_results(job,reply,rows):
             continue
         for name in ('fault','persisted','observed','recovery','counterexample'):
             text(result.get(name))
+        if 'evidence' in job['flow']:
+            observation=tuple(' '.join(result[k].casefold().split()) for k in
+                              ('fault','persisted','observed','recovery','counterexample'))
+            require(observation not in observations,'Do not reuse one result for distinct failure scenarios')
+            observations.add(observation)
+        if key=='contract':
+            comparison=result.get('comparison')
+            fields(comparison,'code docs test')
+            for note in comparison.values():
+                text(note)
+        else:
+            require('comparison' not in result,'Comparison belongs to the contract case')
         linked=set()
         for link in array(result.get('checks')):
             fields(link,'path id','aspect')
@@ -197,6 +227,8 @@ def section(data):
         for stage in flow['stages']:
             html.append(f'<li>{escape(stage["name"])} · <small>{escape(stage["source"])}</small></li>')
         html.append('</ol>')
+        for item in flow.get('evidence',[]):
+            html.append(f'<p>{escape(item["kind"])} · <code>{escape(item["at"])}</code></p>')
         html.append(lifecycle.section(flow,grouped[flow['id']]))
         missed=[v['path'] for v in data.get('untraced',[]) if v['flow']==flow['id']]
         if missed:
@@ -211,6 +243,8 @@ def section(data):
                                 ('source','Основание'),('nextCheck','Что выяснить')]:
                 if field in r:
                     html.append(f'<p><b>{title}</b> · {escape(r[field])}</p>')
+            for kind,value in r.get('comparison',{}).items():
+                html.append(f'<p>{escape(kind)} · {escape(value)}</p>')
             if r.get('unlinked'):
                 html.append('<p>Без связанной проверки · '+escape(', '.join(r['unlinked']))+'</p>')
             html.append('<small>'+escape(', '.join(r['refs']))+'</small></details>')

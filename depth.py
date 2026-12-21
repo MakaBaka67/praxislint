@@ -196,12 +196,17 @@ def validate(job,reply,bounds=None):
     if 'probes' in reply:
         pending={p['key'] for p in job.get('probes',[])}
         for result in array(reply['probes']):
-            fields(result,'key status note','at unmapped')
+            fields(result,'key status note','at unmapped entry')
             key=text(result['key'])
             require(key==result['key'] and key in pending,'Unexpected or repeated probe')
             pending.remove(key)
             text(result['note'])
             require(result['status'] in ('checked','excluded','unknown'),'Invalid probe result')
+            if 'entry' in result:
+                require(result.get('unmapped') is True,'Entry requires a confirmed missing operation')
+                fields(result['entry'],'at name')
+                location(result['entry']['at'],bounds)
+                text(result['entry']['name'])
             if 'unmapped' in result:
                 require(result['unmapped'] is True and result['status']=='checked',
                         'Only a confirmed missing entry can expand the map')
@@ -362,3 +367,31 @@ def section(result):
                      f'{escape(answer.get("status","Нет ответа"))} {escape(answer.get("at",""))} '
                      f'{escape(answer.get("note",""))}</p>')
     return ''.join(parts)+'</details>'
+
+
+def expand_map(state):
+    """Start a fresh map. Never transfer results or infer aliases from a filename."""
+    from copy import deepcopy
+    plan=deepcopy(state['plan'])
+    require('depthPlan' in state,'Expansion needs a repository program')
+    found=coverage(state)['unmappedEvidence']
+    inv=plan['inventory']
+    known={entry['source'] for entry in inv['entries']}
+    before=len(known)
+    for row in found.values():
+        marker=row.get('entry',{})
+        source=marker.get('at',row['at'])
+        if source in known:
+            continue
+        known.add(source)
+        key='E'+str(len(inv['entries'])+1)
+        label=marker.get('name',source)
+        inv['entries'].append(dict(id=key,surface='observed',label=label,source=source))
+        plan['audit']['operations'].append(dict(component=source.rpartition(':')[0],
+            operation='observed '+key,entries=[key],paths=[key]))
+    require(len(known)>before,'No new entry locations. Check the reported aliases')
+    inv['stats']['observed']=inv['stats'].get('observed',0)+len(known)-before
+    plan['inventoryDigest']=discovery.fingerprint(inv)
+    for op in plan['audit']['operations']:
+        op.pop('observations',None)
+    return plan

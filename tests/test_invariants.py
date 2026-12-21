@@ -1,0 +1,174 @@
+"""Portable, evidence-based failure plans on arbitrary inputs."""
+from copy import deepcopy
+from pathlib import Path
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import audit
+import audit_view
+import depth
+import discovery
+import flows
+from program import program
+from test_program import answer
+from test_waves import plan
+from test_audit import proposal,practice
+import test_depth
+
+
+def card(**values):
+    obj=dict(paths=['E1'],promise='Every accepted item has one receipt',effect='Caller sees a receipt',
+             at='daemon.py:1',risk='high',reason='Effects cannot be undone',
+             traits=['effect','concurrent','deadline'],evidence=[dict(kind='test',at='routes.py:2')])
+    obj.update(values)
+    return obj
+
+
+def scenario(job):
+    reply=answer(job)
+    reply['results']=[]
+    for case in job['scenarios']:
+        row=dict(case=case['id'],source='app.ts:3',checks=[dict(id='DEV-001',path='E1')],
+                 fault='check '+case['id'],persisted='value',observed='result',
+                 recovery='restart',counterexample='independent keys')
+        if case['id']=='contract':
+            row['comparison']=dict(docs='guide:6',code='app.ts:3',test='test.ts:4')
+        reply['results'].append(row)
+    return reply
+
+
+class Invariants(unittest.TestCase):
+    setUp=test_depth.Depth.setUp
+    start=test_depth.Depth.start
+
+    def test_profile_changes_questions_even_without_parser(self):
+        for surface in ('library','script','event','device','pipeline'):
+            p=plan(1)
+            p['inventory']['entries'][0].update(surface=surface,source='module.any:2')
+            p['inventoryDigest']=discovery.fingerprint(p['inventory'])
+            for traits,expected,absent in [
+                    (['output'],['consumer'],['lost-result','delivery']),
+                    (['rollback','versioned'],['stale','compensation'],['consumer']),
+                    (['batch','collection'],['membership','boundary','partial'],['expiry']),
+                    (['queue','retry'],['delivery','lost-result'],['compensation']),
+                    (['stream','deadline'],['expiry','stream-end'],['membership']),
+                    (['artifact','bounded'],['boundary','readback'],['expiry']),
+                    (['optional','validation'],['missing-value','input-domain'],['delivery'])]:
+                flow=flows.from_cards(p,[card(traits=traits)])['flows'][0]
+                cases={c['id'] for c in flows.scenarios(flow)}
+                self.assertTrue(set(expected)<=cases)
+                self.assertFalse(cases.intersection(absent))
+
+    def test_discover_then_reverse_without_leaking_prior_answers(self):
+        s=self.start()
+        s=program(s,list(map(answer,s['jobs'])))
+        replies=[]
+        for job in s['jobs']:
+            row=answer(job)
+            if 'discover' in job:
+                row.update(invariants=[card(),card()])
+                row['subjects'][0]['source']='not-a-hint'
+            replies.append(row)
+        s=program(s,replies,pause=True)
+        self.assertEqual(program(s,report=True)['completion'],'PAUSED')
+        s=program(s,resume=True)
+        while s['jobs'][0]['role']=='verify':
+            s=program(s,list(map(answer,s['jobs'])))
+        self.assertEqual(len(s['jobs']),1)
+        j=s['jobs'][0]
+        self.assertEqual(j['intent'],'scenario')
+        self.assertEqual(j['lens'],'reverse')
+        self.assertNotIn('not-a-hint',str(j))
+        self.assertEqual(s['critical'],['E1'])
+        a=scenario(j)
+        self.assertTrue(audit.validate_reply(j,a)['valid'])
+        bad=deepcopy(a)
+        del bad['results'][0]['comparison']
+        with self.assertRaises(ValueError):
+            audit.validate_reply(j,bad)
+        bad=deepcopy(a)
+        bad['results'][1]['fault']=bad['results'][0]['fault']
+        with self.assertRaises(ValueError):
+            audit.validate_reply(j,bad)
+        s=program(s,[a])
+        r=program(s,report=True)
+        self.assertEqual(r['invariantCoverage']['assigned'],['E1'])
+        self.assertEqual(r['invariantCoverage']['open'],['E2'])
+        self.assertEqual(r['scenarioCoverage']['open'],0)
+        self.assertIn('test.ts:4',audit_view.render(r))
+        self.assertTrue(any(job['intent']=='independent' for job in s['jobs']))
+
+    def test_small_scope_unknown_and_critical(self):
+        for critical in ([],['E1']):
+            s=self.start(critical=critical)
+            s=program(s,list(map(answer,s['jobs'])))
+            j=next(j for j in s['jobs'] if j['intent']=='trace')
+            for invalid in [card(paths=['Z']),card(at='routes.py:7'),card(traits=['vendor']),
+                            card(evidence=[dict(kind='docs',at='else:8')]),card(promise=' ')]:
+                with self.assertRaises(ValueError):
+                    program(s,[dict(answer(j),invariants=[invalid])])
+            s=program(s,[dict(answer(j),invariants=[dict(paths=['E1'],simple='local read only',at='daemon.py:1'),
+                                                  dict(paths=['E2'],unknown='missing client')])])
+            r=program(s,report=True)
+            self.assertEqual(r['invariantCoverage']['simple'],[] if critical else ['E1'])
+            self.assertIn('E2',r['invariantCoverage']['open'])
+            self.assertNotIn('scenarioCoverage',r)
+        self.assertNotIn('discoverPromises',program(self.map,mode='quick'))
+
+    def test_task_quality_requires_independent_disproof_attempt(self):
+        s=self.start()
+        sub=proposal(priority='P3',category='risk')
+        s=program(s,[practice(s['jobs'][0],sub),*map(answer,s['jobs'][1:])])
+        s=program(s,list(map(answer,s['jobs'])))
+        j=s['jobs'][0]
+        self.assertTrue(j['claims'][0]['challenge'])
+        reply=answer(j)
+        with self.assertRaises(ValueError):
+            audit.validate_reply(j,reply)
+        v=reply['verdicts'][0]
+        quality=dict(supported=True,rule=True,minimal=True,testable=False,priority=True)
+        v.update(counterexample='other trigger is excluded',quality=quality)
+        with self.assertRaises(ValueError):
+            program(s,[reply])
+        v['decision']='disputed'
+        r=program(program(s,[reply]),report=True)
+        self.assertEqual(r['taskQuality']['failed'],dict(testable=1))
+        self.assertNotIn('fix',r['checks'][0])
+        v['decision']='confirmed'
+        quality['testable']=True
+        r=program(program(s,[reply]),report=True)
+        self.assertEqual(r['taskQuality']['decisions'],dict(confirmed=1))
+        self.assertIn('fix',r['checks'][0])
+
+    def test_frozen_map_adds_one_entry_per_confirmed_location(self):
+        s=self.start()
+        s=program(s,list(map(answer,s['jobs'])))
+        replies=[]
+        for job in s['jobs']:
+            a=answer(job)
+            if 'probes' in job:
+                a['probes']=[dict(key=q['key'],at=q['source'],note='another trigger',
+                    status='checked',unmapped=True,entry=dict(name='Trigger',at='routes.py:4'))
+                    for q in job['probes']]
+            replies.append(a)
+        s=program(s,replies)
+        updated=depth.expand_map(s)
+        self.assertEqual(len(updated['inventory']['entries']),3)
+        self.assertEqual(len(s['plan']['inventory']['entries']),2)
+        self.assertEqual(program(updated,estimate=True)['paths'],3)
+        self.assertEqual(updated['inventory']['entries'][-1]['id'],'E3')
+        self.assertEqual(len(program(s,report=True)['depthCoverage']['unmapped']),2)
+
+    def test_cli_binds_cards_to_map(self):
+        draft=flows.compile_map(self.map,[])
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'input.json'
+            def run(digest):
+                path.write_text(json.dumps(dict(revision=draft['revision'],mapDigest=digest,items=[card()])))
+                return subprocess.run([sys.executable,'praxislint.py','flows','--invariants',str(path)],
+                    input=json.dumps(self.map),capture_output=True,text=True)
+            self.assertNotEqual(run('wrong').returncode,0)
+            self.assertEqual(len(json.loads(run(draft['mapDigest']).stdout)['flows']),1)

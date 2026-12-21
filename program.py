@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 import audit
+import invariants
 import depth
 import backlog
 import evidence
@@ -115,6 +116,7 @@ def start(plan, mode='deep', limit=None, width=None, size=None, critical=None, p
         if mode=='exhaustive':
             plan_depth=depth.collect(repo,plan['audit']['revision'],audit.mapped_paths(plan))
             state['depthPlan']=plan_depth
+            state['discoverPromises']=True
             queue.extend(depth.assignments(plan_depth['probes'],size))
             state['initial']=len(queue)
         links=survey.contracts(state)
@@ -134,6 +136,11 @@ def attach_flows(state,document,continuation):
     require(state['mode'] in ('deep','full','exhaustive'),
             'Use business maps in deep, full or exhaustive sessions')
     tasks=list(operations.assignments(state['plan'],document,state['batchSize']))
+    if 'depthPlan' in state:
+        for f in document['flows']:
+            if 'evidence' in f:
+                for at in [f['source']]+[row['at'] for row in f['evidence']]:
+                    depth.location(at,state['depthPlan']['bounds'])
     if 'flows' in state:
         previous=state['flows']['flows']
         require(continuation and document['flows'][:len(previous)]==previous and len(tasks)>len(previous),
@@ -168,6 +175,38 @@ def attach_flows(state,document,continuation):
                 if i<len(group):
                     state['queue'].append(group[i])
         state['initial']=len(state['queue'])
+
+
+def add_promises(state):
+    # Consume only new observations at a wave boundary. Never mutate prior jobs.
+    if not state.get('discoverPromises'):
+        return []
+    offset=state.get('promiseCursor',0)
+    cards=[card for item in state['history'][offset:] for card in item['reply'].get('invariants',[])
+           if 'promise' in card]
+    state['promiseCursor']=len(state['history'])
+    if not cards:
+        return []
+    paths=audit.mapped_paths(state['plan'])
+    previous=state.get('flows',{}).get('flows',[])
+    existing={f['id']:f for f in previous}
+    new=[]
+    for card in cards:
+        flow=invariants.operation(card,paths,state['critical'])
+        key=flow['id']
+        if key in existing:
+            require(existing[key]==flow,'Invariant ID conflict')
+            continue
+        existing[key]=flow
+        new.append(flow)
+    if not new:
+        return []
+    state['flows']=operations.compile_map(state['plan'],previous+new)
+    high={k for f in new if f['risk']=='high' for k in f['paths']}
+    state['critical'].extend(k for k in paths if k in high and k not in state['critical'])
+    return [dict(role='trace',intent='scenario',flow=f,scenarios=operations.scenarios(f),
+                 paths=[paths[k] for k in f['paths']])
+            for f in sorted(new,key=lambda f:('high','medium','low').index(f['risk']))]
 
 
 def preview(state):
@@ -320,6 +359,8 @@ def follow_up(state,report):
     if state['phase']=='follow-up' and 'depthPlan' in state:
         progress=depth.coverage(state)
         undecided.update(progress['open'])
+        if state.get('discoverPromises'):
+            undecided.update(invariants.review(state)['open'])
         yield from depth.assignments(progress['openProbes'],state['batchSize'])
     if state['phase']=='follow-up':
         # A disputed verdict has already had a separate review. Preserve the dispute.
@@ -433,7 +474,10 @@ def revisit_depth(state):
         pending=[paths[k] for k in state['critical'] if counts[k]<minimum]
         queue.extend(dict(role='trace',intent='independent',paths=g) for g in chunks(pending,size))
     blind=set(missing_reviews(state))
-    gaps=[paths[k] for k in progress['open'] if k not in blind]
+    incomplete=set(progress['open'])
+    if state.get('discoverPromises'):
+        incomplete.update(invariants.review(state)['open'])
+    gaps=[paths[k] for k in paths if k in incomplete and k not in blind]
     queue.extend(dict(role='trace',intent='follow-up',paths=g) for g in chunks(gaps,size))
     queue.extend(depth.assignments(progress['openProbes'],size))
     require(queue,'No outstanding depth assignments')
@@ -472,10 +516,18 @@ def verification(state,rows):
 def context(state,task):
     job=dict(task)
     lens={'trace':'forward','independent':'reverse','follow-up':'gap','materials':'gap'}.get(task['intent'])
+    if task['intent']=='scenario' and (task['flow']['risk']=='high' or
+            set(task['flow']['paths']).intersection(state['critical'])):
+        lens='reverse'
     if lens:
         job.update(lens=lens,direction=survey.LENSES[lens])
     if task['role']=='trace':
         if 'depthPlan' in state and task['intent']!='scenario':
+            if state.get('discoverPromises') and task['intent'] in ('trace','independent','follow-up'):
+                job['discover']=list(operations.TRAITS)
+                if task['intent']=='follow-up':
+                    pending=set(invariants.review(state)['open'])
+                    job['missingPromises']=[p['key'] for p in task['paths'] if p['key'] in pending]
             targets=state['depthPlan']['targets']
             job['depth']={p['key']:dict(targets[p['key']]) for p in task['paths']}
             progress=depth.coverage(state,job['depth'])
@@ -520,6 +572,11 @@ def advance(state,data,rules):
             for _ in range(count):
                 issue(state,**context(state,state['queue'].pop(0)))
             break
+        if phase!='search' and not state.get('deferred'):
+            new=add_promises(state)
+            if new:
+                state['queue']=new
+                continue
         if phase=='search' and state['mode']=='exhaustive' and not state.get('deferred'):
             # Verify high-impact claims before the potentially long tail of coverage.
             state['phase']='interim'
@@ -589,6 +646,11 @@ def export(state,data,rules):
             reasons.append(dict(reason=key,count=n))
     if state['status'] in ('limited','waiting') or state['mode']=='quick':
         reasons.append(dict(reason=state['status'] if state['mode']!='quick' else 'self-check'))
+    if state.get('discoverPromises'):
+        checked=[decisions.get(r['key'],{}) for r in rows if r.get('challenge')]
+        report['taskQuality']=dict(total=len(checked),
+            decisions=dict(Counter(v.get('decision','pending') for v in checked)),
+            failed=dict(Counter(k for v in checked for k,ok in v.get('quality',{}).items() if not ok)))
     if 'flows' in state:
         details=operations.coverage(state,report)
         report['scenarioCoverage']=details
@@ -597,6 +659,11 @@ def export(state,data,rules):
             reasons.append(dict(reason='untracedFlowPaths',count=len(details['untraced'])))
         if skipped_cases:
             reasons.append(dict(reason='skippedScenarios',count=skipped_cases))
+    if state.get('discoverPromises'):
+        inv=invariants.review(state)
+        report['invariantCoverage']=inv
+        if inv['open']:
+            reasons.append(dict(reason='missingInvariants',count=len(inv['open'])))
     report['usage']=depth.measured(state)
     if 'depthPlan' in state:
         progress=depth.coverage(state)
@@ -607,7 +674,8 @@ def export(state,data,rules):
                 reasons.append(dict(reason=label,count=len(values)))
     uncertain=any(r['status'] in ('UNKNOWN','PARTIAL') for r in report['checks'])
     if 'flows' in state:
-        uncertain=uncertain or details['open'] or details['unassigned']
+        unassigned=set(details['unassigned'])-set(report.get('invariantCoverage',{}).get('simple',[]))
+        uncertain=uncertain or bool(details['open'] or unassigned)
     completion=('PAUSED' if state['paused'] else 'INCOMPLETE' if reasons else
                 'COMPLETE_WITH_GAPS' if uncertain or report['gaps'] or not report['paths']
                 else 'COMPLETE')
@@ -716,6 +784,10 @@ def program(payload,replies=(),*,pause=False,resume=False,extend=None,report=Fal
     facts,_,catalog,_=pl.load()
     rules={r['id']:r for r in catalog}
     data=audit.review_data(state,rules,facts)
+    if state.get('discoverPromises'):
+        for row in data[0]:
+            if row['category'] in audit.ACTION:
+                row['challenge']=True
     return export(state,data,rules) if report else advance(state,data,rules)
 
 
@@ -733,6 +805,7 @@ def configure(actions):
     parser.add_argument('--extend',type=int)
     parser.add_argument('--bind',type=Path)
     parser.add_argument('--conflicts',action='store_true')
+    parser.add_argument('--expand-map',action='store_true')
     parser.add_argument('--revisit-depth',action='store_true')
     parser.add_argument('--retry-unavailable',action='store_true')
     parser=actions.add_parser('evidence')
@@ -742,6 +815,7 @@ def configure(actions):
     parser=actions.add_parser('flows')
     source=parser.add_mutually_exclusive_group()
     source.add_argument('--operations',type=Path)
+    source.add_argument('--invariants',type=Path)
     source.add_argument('--repo')
     parser.add_argument('--html',action='store_true')
     parser=actions.add_parser('requests')
@@ -765,7 +839,15 @@ def command(args):
         return evidence.collect(args.repo,args.revision,args.base)
     payload=pl.strict_json(sys.stdin.read())
     if args.action=='flows':
-        result=operations.compile_map(payload,read(args.operations) if args.operations else [])
+        if args.invariants:
+            doc=read(args.invariants)
+            expected=operations.compile_map(payload,[])
+            require(isinstance(doc,dict) and set(doc)=={'revision','mapDigest','items'}
+                    and all(doc[k]==expected[k] for k in ('revision','mapDigest')),
+                    'Expected invariant items bound to this revision and flow map')
+            result=operations.from_cards(payload,doc['items'])
+        else:
+            result=operations.compile_map(payload,read(args.operations) if args.operations else [])
         if args.repo is not None:
             import activity
             result['activity']=activity.collect(args.repo,result['revision'],audit.mapped_paths(payload))
@@ -800,6 +882,14 @@ def command(args):
     if args.bind:
         options['bind']=read(args.bind)
         require(isinstance(options['bind'],dict),'Expected guarantee groups')
+    if args.expand_map:
+        require(not (options or args.reply or args.conflicts or args.pause or args.resume or
+                args.extend is not None or args.revisit_depth or args.retry_unavailable or
+                args.export or args.html or args.preview),'Use --expand-map alone')
+        program(payload,report=True)
+        result=depth.expand_map(payload)
+        operations.compile_map(result,[])
+        return result
     result=program(payload,[read(p) for p in args.reply],conflicts=args.conflicts,pause=args.pause,resume=args.resume,
                    extend=args.extend,revisit=args.revisit_depth,retry=args.retry_unavailable,report=args.export or args.html,estimate=args.preview,**options)
     if args.html:

@@ -61,6 +61,8 @@ def schedule(plan, limit):
 
 def assess(job, reply, rules, facts):
     optional='notes usage results' if 'scenarios' in job else 'notes usage'
+    if 'discover' in job:
+        optional+=' invariants'
     if 'depth' in job:
         optional+=' traces'
     if 'probes' in job:
@@ -228,7 +230,7 @@ def review_data(state, rules, facts):
 
 
 def needs_check(row):
-    return row.get('priority') in HIGH or row['category'] in ('recommendation','opportunity')
+    return row.get('priority') in HIGH or row['category'] in ('recommendation','opportunity') or row.get('challenge',False)
 
 
 def project(rows, decisions):
@@ -241,6 +243,9 @@ def project(rows, decisions):
             verdict = decisions.get(row['key'],{})
             row['decision'] = verdict.get('decision','pending')
             row['verification'] = verdict.get('source','Требуется независимая сверка')
+            if 'counterexample' in verdict:
+                row['counterexample']=verdict['counterexample']
+                row['quality']=verdict['quality']
             if row['decision']!='confirmed':
                 pending[identity(row)] = row
     for row in rows:
@@ -363,15 +368,31 @@ def accept(state,reply):
     require(isinstance(reply,dict),'Expected response object')
     job=next((j for j in state['jobs'] if j['token']==reply.get('token')),None)
     require(job is not None,'Unknown or already consumed token')
-    depth.validate(job,reply,state.get('depthPlan',{}).get('bounds'))
+    bounds=state.get('depthPlan',{}).get('bounds')
+    depth.validate(job,reply,bounds)
+    if 'invariants' in reply:
+        import invariants
+        import flows
+        require(job['role']=='trace' and job.get('discover')==list(flows.TRAITS),'Unexpected invariant')
+        for card in array(reply['invariants']):
+            invariants.validate(card,{p['key'] for p in job['paths']},flows.TRAITS,bounds)
     if 'unavailable' in reply:
         fields(reply,'token unavailable','usage')
         text(reply['unavailable'])
     elif job['role']=='verify':
         fields(reply,'token verdicts','usage')
         expected = {c['key'] for c in job['claims']}
+        challenge = {c['key'] for c in job['claims'] if c.get('challenge')}
         for v in array(reply['verdicts']):
-            fields(v,'key decision source')
+            fields(v,'key decision source','counterexample quality')
+            if text(v['key']) in challenge and v['decision']!='unknown':
+                text(v.get('counterexample'))
+                quality=v.get('quality')
+                fields(quality,'supported minimal testable priority rule')
+                require(all(type(b) is bool for b in quality.values()),'Use boolean quality criteria')
+                require(all(quality.values())==(v['decision']=='confirmed'),'Inconsistent verification')
+            else:
+                fields(v,'key decision source')
             require(text(v['key'])==v['key'] and v['key'] in expected,'Invalid verification key')
             expected.remove(v['key'])
             require(v['decision'] in ('confirmed','disputed','unknown'),'Invalid decision')
@@ -406,7 +427,7 @@ def audit(payload,replies=(),limit=None,width=None,export=False):
 
 def validate_reply(job,reply):
     """Offline preflight without disclosing other jobs or the full session."""
-    fields(job,'role number round revision digest token','areas paths claims intent focus profile sources retryOf contexts flow scenarios lens direction contracts shared depth probes')
+    fields(job,'role number round revision digest token','areas paths claims intent focus profile sources retryOf contexts flow scenarios lens direction contracts shared depth probes discover missingPromises')
     require(job['digest']==pl.digest(),'Changed catalog')
     require(job['role'] in ('trace','practice','verify'),'Unexpected role')
     if job.get('intent')=='scenario' or 'flow' in job or 'scenarios' in job:

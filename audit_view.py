@@ -83,6 +83,8 @@ def evidence(rows):
                          e(json.dumps(row['profile'],ensure_ascii=False))+'</code></details>')
         if row['decision']:
             parts.append(f'<p><b>{DECISIONS[row["decision"]]}</b> {e(row.get("verification", ""))}</p>')
+        if row.get('counterexample'):
+            parts.append('<p>Контрпример · '+e(row['counterexample'])+'</p>')
         if row.get('nextCheck') and row['nextCheck'] != row.get('verification'):
             parts.append(f'<p><b>Проверить далее</b> · {e(row["nextCheck"])}</p>')
         parts.append('</div>')
@@ -260,6 +262,17 @@ def render(report):
             parts.append(f'<details class="block"><summary>{title} · {len(other[key])}</summary>'
                          f'{evidence(other[key])}</details>')
 
+    if 'taskQuality' in report:
+        stats=report['taskQuality']
+        parts.append(f'<p>Независимая проверка задач · подтверждено '
+                     f'{stats["decisions"].get("confirmed",0)} из {stats["total"]}</p>')
+        names=dict(supported='Основание',minimal='Соразмерность',testable='Приёмка',
+                   priority='Приоритет',rule='Применимость правила')
+        for key,count in stats['failed'].items():
+            parts.append(f'<p>{names[key]} · не прошли проверку {count}</p>')
+    if 'invariantCoverage' in report:
+        import invariants
+        parts.append(invariants.section(report['invariantCoverage']))
     if 'depthCoverage' in report:
         import depth
         parts.append(depth.section(report['depthCoverage']))

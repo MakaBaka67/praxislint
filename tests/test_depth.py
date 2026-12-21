@@ -176,7 +176,9 @@ class Depth(unittest.TestCase):
         before=len(s['history'])
         s=program(s,revisit=True)
         self.assertEqual(len(s['history']),before)
-        self.assertEqual([j['intent'] for j in s['jobs']],['independent','probe','probe'])
+        self.assertEqual([j['intent'] for j in s['jobs']],['independent','follow-up','probe','probe'])
+        self.assertEqual(s['jobs'][1]['missingPromises'],['E2'])
+        self.assertEqual(s['jobs'][1]['depth']['E2']['focus'],[])
         self.assertEqual(list(s['jobs'][0]['depth']),['E1'])
         self.assertNotIn('focus',s['jobs'][0]['depth']['E1'])
 

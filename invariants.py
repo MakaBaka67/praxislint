@@ -1,0 +1,95 @@
+"""Compile evidenced promises into neutral failure questions, independent of stack."""
+from collections import defaultdict
+from html import escape
+
+import depth
+from assessment import array, fields, require, strings, text
+from discovery import fingerprint
+
+TRAITS = ('rollback','versioned','deadline','bounded','collection','optional','output','validation')
+QUESTIONS = (
+    ('contract', (), 'Что обещано потребителю? Сверь документацию, реальный код и тест для одной границы. Укажи недостающие источники.'),
+    ('compensation', ('rollback',), 'Что можно отменить после новой правки? Проследи владение результатом до последней записи и повтор отмены.'),
+    ('stale', ('versioned','concurrent'), 'Останови первую попытку между чтением и записью. Заверши следующую. Что изменит старый результат или ошибка?'),
+    ('expiry', ('deadline',), 'Сравни последнюю проверку срока с реальным окончанием действия. Учти зависание внутри одного шага.'),
+    ('boundary', ('bounded','batch'), 'Сравни ноль, предел и предел плюс один. Кто продолжит работу и как отличит неполный результат от успеха?'),
+    ('membership', ('collection',), 'Сравни отсутствие элемента, пустую выборку и неполное чтение. Как меняются область действия, история и стоимость чтения при росте?'),
+    ('missing-value', ('optional',), 'Что произойдёт, если данные исчезли, повреждены или пришли только частично? Проверь ранее сохранённое значение и значение по умолчанию.'),
+    ('consumer', ('output',), 'Проследи результат и диагностику до вызывающего. Сравни отказ вывода до и после эффекта.'),
+    ('input-domain', ('validation',), 'Сравни весь допустимый диапазон контракта с реализацией, включая вложенные значения и неизвестные поля.'),
+    ('acknowledgement', ('effect','handoff','queue','durable'), 'Сопоставь эффект, его фиксацию и подтверждение. Что произойдёт при отказе между ними? Проверь всю последовательность до следующего чтения.'),
+)
+
+
+def questions(flow):
+    kinds=set(flow['traits'])
+    return [dict(id=key,question=q) for key,when,q in QUESTIONS if not when or kinds.intersection(when)]
+
+
+def validate(card,paths,traits,bounds=None):
+    require(isinstance(card,dict),'Expected invariant object')
+    keys=strings(card.get('paths'))
+    require(keys and keys==card['paths'] and set(keys)<=set(paths),'Unknown invariant path')
+    if 'simple' in card:
+        fields(card,'paths at simple')
+        text(card['simple'])
+    elif 'unknown' in card:
+        fields(card,'paths unknown')
+        text(card['unknown'])
+        return
+    else:
+        fields(card,'paths at promise risk reason effect traits evidence')
+        for key in ('promise','reason','effect'):
+            text(card[key])
+        require(card['risk'] in ('low','medium','high'),'Expected justified risk')
+        flags=strings(card['traits'])
+        require(flags==card['traits'] and set(flags)<=set(traits),'Invalid invariant traits')
+        seen=set()
+        for row in array(card['evidence']):
+            fields(row,'kind at')
+            require(row['kind'] in ('docs','test','code'),'Unknown evidence type')
+            depth.location(row['at'],bounds)
+            require(row['at']!=card['at'] and row['at'] not in seen,'Duplicate evidence')
+            seen.add(row['at'])
+    depth.location(card['at'],bounds)
+
+
+def operation(card,paths,critical):
+    """Build one flow per promise. A shared entry can have several promises."""
+    evidence=sorted(card['evidence'],key=lambda row:(row['kind'],row['at']))
+    sources=[p.get('source') or p.get('context',{}).get('source') or p['path']
+             for p in (paths[key] for key in card['paths'])]
+    high=any(k in critical or paths[k]['risk']=='high' for k in card['paths'])
+    flow=dict(paths=sorted(card['paths']),name=card['promise'],effect=card['effect'],
+              source=card['at'],traits=sorted(card['traits']),reason=card['reason'],
+              risk='high' if high else card['risk'],evidence=evidence,
+              stages=[dict(name='Вход',source=', '.join(sorted(sources))),
+                      dict(name='Результат',source=card['at'])])
+    flow['id']='inv-'+fingerprint(flow)[:20]
+    return flow
+
+
+def review(state):
+    """Missing scope remains open. A low-impact disposition never hides a promise."""
+    paths=state['depthPlan']['targets']
+    assigned={k for f in state.get('flows',{}).get('flows',[]) for k in f['paths']}
+    simple=defaultdict(list)
+    unknown=defaultdict(list)
+    for item in state['history']:
+        for card in item['reply'].get('invariants',[]):
+            if 'simple' in card or 'unknown' in card:
+                for key in card['paths']:
+                    (simple if 'simple' in card else unknown)[key].append(card)
+    excluded=sorted(simple.keys()-assigned-set(state['critical'])-unknown.keys())
+    return dict(assigned=sorted(assigned),simple=excluded,reasons=dict(simple),unknown=dict(unknown),
+                open=sorted(paths.keys()-assigned-set(excluded)))
+
+
+def section(data):
+    lines=['<details class="block"><summary>Гарантии по входам · с операцией '
+           f'{len(data["assigned"])} · простых {len(data["simple"])} · без решения {len(data["open"])}</summary>']
+    for key in data['open']+data['simple']:
+        notes=[c['simple']+' · '+c['at'] for c in data['reasons'].get(key,[])]
+        notes.extend(c['unknown'] for c in data['unknown'].get(key,[]))
+        lines.append(f'<p>{escape(key)} · {escape(" · ".join(notes) or "Уточнить гарантию и последствия")}</p>')
+    return ''.join(lines)+'</details>'
