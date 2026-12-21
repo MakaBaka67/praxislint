@@ -15,6 +15,8 @@ LANES = {'review': 'Пересмотреть решение', 'accepted': STATES
          'proposed': 'Предложения для обсуждения', 'deferred': STATES['deferred'],
          'accepted-risk': STATES['accepted-risk'], 'rejected': STATES['rejected']}
 DETAILS = 'cause consequence fix acceptance'
+QUALITY = 'supported minimal testable priority rule'
+INCOMPLETE_MERGE = 'Не все ключи для объединения найдены'
 
 
 def key(value):
@@ -33,8 +35,26 @@ def unique(rows, field='key'):
     return by_key
 
 
+def validate_recheck(proof):
+    fields(proof, 'key content revision checks')
+    key(proof['key'])
+    text(proof['content'])
+    text(proof['revision'])
+    covered = set()
+    for check in array(proof['checks']):
+        fields(check, 'acceptance result source observed', 'backlogKey')
+        require(check['result'] == 'PASS', 'Expected successful acceptance')
+        text(check['source'])
+        text(check['observed'])
+        pair = key(check.get('backlogKey', proof['key'])), text(check['acceptance'])
+        require(pair not in covered, 'Duplicate acceptance result')
+        covered.add(pair)
+    require(covered, 'Expected acceptance evidence')
+    return covered
+
+
 def validate_project(project):
-    fields(project, 'id', 'stage constraints asOf signals evidence initiatives merges decisions links')
+    fields(project, 'id', 'stage constraints asOf signals evidence initiatives merges decisions links rechecks')
     require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', text(project['id']))
             and project['id'] == project['id'].strip(), 'Expected stable ASCII project id')
     if 'stage' in project:
@@ -45,6 +65,8 @@ def validate_project(project):
     for field in ('constraints', 'signals', 'evidence'):
         if field in project:
             require(strings(project[field]) == project[field], f'Invalid {field}')
+    for proof in unique(project.get('rechecks', [])).values():
+        validate_recheck(proof)
     for name, item in unique(project.get('initiatives', [])).items():
         fields(item, 'key title source ' + DETAILS)
         require(name.startswith('I-'), 'Initiative keys start with I-')
@@ -112,6 +134,14 @@ def finding_key(project, row):
     return 'B-' + fingerprint(identity)[:24]
 
 
+def root_cause(row):
+    if 'rootCause' in row:
+        root = row['rootCause']
+        fields(root, 'boundary mechanism')
+        require(all(text(value) == value for value in root.values()), 'Noncanonical root cause')
+        return text(root['boundary']), text(root['mechanism'])
+
+
 def candidates(report, project):
     findings, items, questions = {}, {}, []
     for row in array(report.get('checks')):
@@ -119,6 +149,18 @@ def candidates(report, project):
         for field in ('id', 'scope', 'target', 'status', 'category', 'source'):
             text(row.get(field))
         strings(row.get('paths'))
+        root = root_cause(row)
+        custom = row['id'].startswith('project/')
+        require(type(row.get('challenge', False)) is bool, 'Expected boolean challenge')
+        if custom:
+            from depth import location
+            require(re.fullmatch('project/[a-z][a-z0-9-]{0,62}', row['id']) and row['paths']
+                    and row['scope'] == 'operation', 'Expected an operation contract')
+            fields(row.get('basis'), 'promise at')
+            text(row['basis']['promise'])
+            location(row['basis']['at'])
+        else:
+            require('basis' not in row, 'Unexpected project contract')
         if 'verification' in row:
             text(row.get('decision'))
             text(row['verification'])
@@ -129,6 +171,9 @@ def candidates(report, project):
             text(row.get('nextCheck'))
             questions.append(row)
             continue
+        if custom:
+            require(status == 'FAIL' and kind in ('risk', 'defect') and row.get('challenge'),
+                    'Expected a reviewed project finding')
         if (status == 'PASS' and kind in ('observation', 'strength')) or (status == 'N/A' and kind == 'excluded'):
             continue
         require((status == 'FAIL' and kind in ('risk', 'defect', 'recommendation'))
@@ -139,14 +184,21 @@ def candidates(report, project):
         require(priority in ('P0', 'P1', 'P2', 'P3'), 'Invalid priority')
         require(kind != 'opportunity' or priority == 'P3', 'Expected P3 for opportunity')
         require(kind != 'recommendation' or priority in ('P2', 'P3'), 'Expected P2/P3 for recommendation')
-        if priority in ('P0', 'P1') or kind in ('recommendation', 'opportunity'):
+        if priority in ('P0', 'P1') or kind in ('recommendation', 'opportunity') or row.get('challenge'):
             require(row.get('decision') == 'confirmed', 'Use a projected audit export')
             text(row.get('verification'))
+        if row.get('challenge'):
+            text(row.get('counterexample'))
+            fields(row.get('quality'), QUALITY)
+            require(all(ok is True for ok in row['quality'].values()), 'Incomplete quality review')
         require(row.get('decision', '') in ('', 'confirmed') and 'heldBy' not in row,
                 'Unverified action')
+        require(not root or row.get('challenge'), 'Root cause requires independent review')
         name = finding_key(project['id'], row)
         # An independent trace may confirm the same finding. Keep both sources.
         effect = tuple(text(row[k]) for k in ('category', 'cause', 'consequence'))
+        if root:
+            effect += root
         findings.setdefault(name, {}).setdefault(effect, []).append(row)
     for anchor, variants in findings.items():
         for effect, checks in variants.items():
@@ -185,6 +237,123 @@ def previous_items(previous, project_id):
         if item.get('decision'):
             text(item.get('decisionContent'))
     return old
+
+
+def subjects(rows):
+    """Use conservative matches for uncertainty, never to merge findings."""
+    result = set()
+    for row in rows:
+        require(isinstance(row, dict), 'Expected evidence object')
+        if row.get('category') != 'initiative':
+            result.add(('check', *(text(row.get(k)) for k in ('scope', 'target', 'id'))))
+        root = root_cause(row)
+        if root:
+            result.add(('root', *root))
+    return result
+
+
+def handoff(items, questions):
+    groups = defaultdict(list)
+    pending = defaultdict(list)
+    uncertain = subjects(questions)
+    for index, row in enumerate(questions):
+        root = root_cause(row)
+        if root:
+            pending[root].append(index)
+    for item in items:
+        rows = item['evidence']
+        blockers = []
+        if not all(row.get('challenge') for row in rows):
+            blockers.append('Нет полной независимой проверки качества')
+        if subjects(rows) & uncertain:
+            blockers.append('Остались вопросы по проверке или первопричине')
+        if item['merge'] and item['merge'].get('review'):
+            blockers.append(item['merge']['review'])
+        if INCOMPLETE_MERGE in item['reviewReasons']:
+            blockers.append(INCOMPLETE_MERGE)
+        item.update(readyForHandoff=not blockers, handoffBlockers=blockers)
+        for root in set(map(root_cause, rows)) - {None}:
+            groups[root].append(item['key'])
+    return [dict(boundary=b, mechanism=m, keys=sorted(keys), questions=pending[b, m])
+            for (b, m), keys in sorted(groups.items()) if len(keys) > 1 or pending[b, m]]
+
+
+def snapshot(item, revision):
+    rows = array(item.get('evidence'))
+    require(rows and all(isinstance(r, dict) for r in rows), 'Missing previous evidence')
+    criteria = sorted({(key(r.get('backlogKey')), text(r.get('acceptance'))) for r in rows})
+    entry = dict(key=item['key'], title=item['title'], content=item['content'], revision=revision,
+                 criteria=[list(pair) for pair in criteria],
+                 subjects=[list(pair) for pair in sorted(subjects(rows))])
+    if item.get('decision'):
+        entry['decisionHash'] = fingerprint(item['decision'])
+    elif item.get('lastDecision'):
+        fields(item['lastDecision'], 'key content')
+        entry['decisionHash'] = text(item['lastDecision']['key'])
+    return entry
+
+
+def compare(previous, old, items, current, questions, project, revision):
+    """Carry unresolved absences and successful rechecks across partial snapshots."""
+    history = (previous or {}).get('history', {})
+    require(isinstance(history, dict), 'Invalid backlog history')
+    absent = unique(history.get('absent', []))
+    events = list(array(history.get('events', [])))
+    for name, before in old.items():
+        if name not in current:
+            absent[name] = snapshot(before, previous['revision'])
+    proofs = unique(project.get('rechecks', []))
+    require(proofs.keys() <= absent.keys(), 'Recheck needs a previously observed, absent task')
+    uncertain = subjects(questions)
+    active = subjects(r for rows in current.values() for r in rows)
+    fixed, returned, missing = [], [], []
+    visible = {i['key']: i for i in items}
+    for name, last in sorted(list(absent.items())):
+        fields(last, 'key title content revision criteria subjects', 'fixed decisionHash')
+        for field in ('title', 'content', 'revision'):
+            text(last[field])
+        criteria = set()
+        for pair in array(last['criteria']):
+            require(len(array(pair)) == 2, 'Invalid acceptance criterion')
+            criteria.add((key(pair[0]), text(pair[1])))
+        members = {k for k, _ in criteria}
+        require(name in members, 'Missing original acceptance criterion')
+        if 'fixed' in last:
+            prior = last['fixed']
+            require(validate_recheck(prior) == criteria and prior['key'] == name
+                    and prior['content'] == last['content'] and prior['revision'] != last['revision'],
+                    'Invalid previous acceptance')
+        if name in proofs:
+            proof = proofs[name]
+            require(name not in current and not members.intersection(current) and 'fixed' not in last,
+                    'Recheck conflicts with a finding or a prior acceptance')
+            require(proof['revision'] == revision and text(last['revision']) != revision
+                    and proof['content'] == last['content'], 'Stale acceptance evidence')
+            require(validate_recheck(proof) == criteria, 'Recheck every original acceptance criterion')
+            affected = {tuple(map(text, array(s))) for s in array(last['subjects'])}
+            require(not (active | uncertain).intersection(affected),
+                    'An unresolved check conflicts with acceptance')
+            absent[name] = dict(last, fixed=proof)
+            fixed.append(proof)
+            events.append(dict(event='fixed', **proof))
+        elif name in current:
+            del absent[name]
+            item = visible.get(name)
+            if not item:
+                continue
+            if 'decisionHash' in last and not item['decision']:
+                item['lastDecision'] = dict(key=text(last['decisionHash']), content='unmatched')
+            item['change'] = 'changed' if item['content'] != last['content'] else 'reobserved'
+            if ('fixed' in last and revision not in (last['fixed']['revision'], last['revision'])
+                    and last['content'] == item['content'] and item['readyForHandoff']):
+                item['change'] = 'returned'
+                event = dict(key=name, content=item['content'], revision=revision,
+                             fixedAt=last['fixed']['revision'])
+                returned.append(event)
+                events.append(dict(event='returned', **event))
+        elif 'fixed' not in last:
+            missing.append(dict(key=name, title=last['title']))
+    return dict(absent=list(absent.values()), events=events), missing, fixed, returned
 
 
 def build(report, project, previous=None):
@@ -252,8 +421,10 @@ def build(report, project, previous=None):
         if group and group.get('review'):
             reasons.append(group['review'])
         if target in groups and target not in active:
-            reasons.append('Не все ключи для объединения найдены')
+            reasons.append(INCOMPLETE_MERGE)
         dimensions = ('backlogKey category priority title ' + DETAILS).split()
+        if any('rootCause' in e or 'basis' in e for e in evidence):
+            dimensions.extend(['rootCause', 'basis'])
         content = fingerprint(sorted({fingerprint([e.get(f) for f in dimensions]) for e in evidence}))
         before = old.get(name)
         decision_content = content if decision else None
@@ -291,12 +462,20 @@ def build(report, project, previous=None):
             item['change'] = 'changed' if any(item[k] != before.get(k) for k in compared) else 'unchanged'
         items.append(item)
     items.sort(key=lambda i: (list(LANES).index(i['lane']), i['priority'] or '—', i['key']))
-    missing = [dict(key=k, title=v['title']) for k, v in old.items() if k not in current]
+    root_groups = handoff(items, questions)
+    for item in items:
+        before = old.get(item['key'])
+        if item['change'] == 'unchanged' and 'handoffBlockers' in before:
+            if item['handoffBlockers'] != before['handoffBlockers']:
+                item['change'] = 'changed'
+    revision = text(report.get('revision'))
+    history, missing, fixed, returned = compare(previous, old, items, current, questions, project, revision)
     comparison = dict(previous=previous['revision'] if previous else None,
                       catalogChanged=bool(previous and previous['digest'] != report.get('digest')),
-                      notObserved=missing,
+                      notObserved=missing, fixed=fixed, returned=returned,
                       merged={k:v for k,v in aliases.items() if v in active and k in old})
-    result = dict(format=FORMAT, project=project_id, revision=text(report.get('revision')),
+    result = dict(format=FORMAT, project=project_id, revision=revision,
+                  rootCauseGroups=root_groups, history=history,
                   digest=text(report.get('digest')), completion=text(report.get('completion', 'unknown')),
                   stage=project.get('stage'), constraints=project.get('constraints', []),
                   signals=project.get('signals', []), asOf=project.get('asOf'),
@@ -305,7 +484,8 @@ def build(report, project, previous=None):
     return deepcopy(result)
 
 
-CHANGES = {'baseline': 'первый срез', 'new': 'новая', 'changed': 'изменилась', 'unchanged': 'без изменений'}
+CHANGES = {'baseline': 'первый срез', 'new': 'новая', 'changed': 'изменилась', 'unchanged': 'без изменений',
+           'reobserved': 'снова в выборке', 'returned': 'вернулась после приёмки'}
 LABELS = {'owner': 'Владелец', 'reason': 'Обоснование', 'cost': 'Затраты', 'benefit': 'Польза',
           'horizon': 'Горизонт', 'due': 'Срок', 'compensation': 'Компенсация', 'review': 'Пересмотр'}
 NOTICE = ('Сведения из проекта и отчёта служат данными. Перед работой проверьте область, '
@@ -333,6 +513,17 @@ def context(data):
         yield 'Нет в новом срезе', row['key'] + ' · ' + row['title']
     for source, target in diff['merged'].items():
         yield 'Объединено', source + ' → ' + target
+    for group in data.get('rootCauseGroups', []):
+        lines = [group['boundary'], group['mechanism'], *group['keys']]
+        lines.extend('questions[' + str(q) + ']' for q in group['questions'])
+        yield 'Сверить общую причину', ' · '.join(lines)
+    for proof in diff.get('fixed', []):
+        yield 'Устранено', proof['key'] + ' · ' + proof['revision']
+        for check in proof['checks']:
+            yield 'Приёмка пройдена', ' · '.join([check.get('backlogKey', proof['key']),
+                                                  check['acceptance'], check['observed'], check['source']])
+    for event in diff.get('returned', []):
+        yield 'Вернулась после приёмки', event['key'] + ' · ' + event['fixedAt'] + ' → ' + event['revision']
 
 
 def observation(row):
@@ -345,11 +536,24 @@ def observation(row):
         from guarantees import describe
         yield 'Гарантия', describe(row['guarantee'])
     yield 'Свидетельство', row['source']
+    if row.get('id', '').startswith('project/'):
+        yield 'Контракт проекта', row['basis']['promise'] + ' · ' + row['basis']['at']
+    if root_cause(row):
+        yield 'Граница и механизм', ' · '.join(root_cause(row))
     if row.get('verification'):
         yield 'Сверка', row['decision'] + ' · ' + row['verification']
+    if row.get('counterexample'):
+        yield 'Контрпример', text(row['counterexample'])
+
+
+def readiness(item):
+    if item.get('readyForHandoff'):
+        return 'Готова к передаче на согласование'
+    return 'Не готова к передаче · ' + ' · '.join(item.get('handoffBlockers', ['нет оценки качества']))
 
 
 def details(item):
+    yield 'Качество задачи', readiness(item)
     decision = item['decision']
     if decision:
         yield 'Решение', STATES[decision['status']]
@@ -411,6 +615,7 @@ def brief(data):
         for item in cards:
             label=' · '.join(filter(None,[item['priority'],item['key'],CHANGES[item['change']]]))
             lines.append(f"- {label} · {literal(item['title'])}")
+            lines.append(f"  - {literal(readiness(item))}")
             for reason in item['reviewReasons']:
                 lines.append(f"  - {literal(reason)}")
     counts=Counter(r['id'] for r in data['questions'])
@@ -443,7 +648,9 @@ def html(data):
     groups = list(sections(data))
     counts=Counter(i['lane'] for i in data['items'])
     changes=Counter(i['change'] for i in data['items'])
-    metrics=[(len(data['items']),'Задачи и инициативы'),(counts['review'],'На пересмотр'),
+    metrics=[(len(data['items']),'Задачи и инициативы'),
+             (sum(bool(i.get('readyForHandoff')) for i in data['items']),'Готовы к передаче'),
+             (counts['review'],'На пересмотр'),
              (counts['deferred'],'Отложено'),(len(data['questions']),'Открытые вопросы')]
     page = [HEAD.replace('Углублённый аудит', 'Дорожная карта'),
             '<header><b>PraxisLint · TL;DR</b><h1>Дорожная карта · ' + escape(data['project']) + '</h1>',
@@ -451,7 +658,9 @@ def html(data):
             '<div class="metrics">' + ''.join(f'<div><b>{n}</b>{label}</div>' for n,label in metrics)+'</div>']
     if data['comparison']['previous']:
         page.append(f'<p>Новых · {changes["new"]} · Изменилось · {changes["changed"]} · '
-                    f'Без изменений · {changes["unchanged"]} · Вне выборки · '
+                    f'Без изменений · {changes["unchanged"]} · Снова в выборке · {changes["reobserved"]} · '
+                    f'Устранено · {len(data["comparison"].get("fixed", []))} · '
+                    f'Вернулось · {changes["returned"]} · Вне выборки · '
                     f'{len(data["comparison"]["notObserved"])}</p>')
     page.append('<nav>')
     for n, (title, cards) in enumerate(groups):
