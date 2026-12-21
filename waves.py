@@ -285,12 +285,19 @@ def render_session(payload):
     html = render_coverage(plan,report)
     progress = payload['progress']
     skipped = sum(g.get('SKIPPED',0) for g in report['coverageByKind'].values())
+    sampled = defaultdict(set)
+    for _,check in records(payload):
+        for path in check['paths']:
+            sampled[path].add(check['id'])
+    single = sum(len(ids)==1 for ids in sampled.values())
     metrics = [(f"{progress['started']} / {progress['paths']}",'Начатые пути'),
                (progress['decided'],'Пути с PASS или принятым FAIL'),
                (skipped,'Пары путь × правило без проверки'),
                (len(progress['held']),'P0 и P1 на уточнении')]
     cards = ''.join(f'<article><b>{n}</b>{label}</article>' for n,label in metrics)
     parts = ['<h2>TL;DR</h2><section class="metrics">'+cards+'</section>',
+             f'<p>Только один ID проверяли на <b>{single} из {len(sampled)}</b> начатых путей. '
+             'Охват входов не показывает глубину аудита.</p>',
              f"<p>Волны · {payload['round']}　Ответы · {len(payload['history'])}/{payload['limit']}"
              f"　Ожидаются · {len(payload['jobs'])}</p>",
              f'<a href="#tasks">Задачи ({len(report["tasks"])})</a> · <a href="#matrix">Матрица</a>']
@@ -323,6 +330,9 @@ def render_session(payload):
     parts.append('<h2>Следующие шаги</h2>')
     if payload['jobs']:
         parts.append('<p>Соберите ответы по активным назначениям. Продолжите с сохранённого состояния.</p>')
+    if single:
+        parts.append('<p>На путях с одним ID выберите операцию с самым дорогим отказом. '
+                     'Сверьте результат у вызывающей стороны и фактическое состояние после отказа.</p>')
     if progress['held']:
         parts.append('<p>Разберите до планирования · '+', '.join(progress['held'])+'</p>')
     if progress['untouched']:

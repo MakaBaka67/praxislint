@@ -199,6 +199,7 @@ class Waves(unittest.TestCase):
         s=wave(s,[verdict(s['jobs'][0],'disputed')])
         page=render_session(s)
         self.assertIn('TL;DR',page)
+        self.assertIn('1 из 1</b> начатых путей',page)
         self.assertIn('Оспорено',page)
         self.assertNotIn('<unsafe>',page)
         self.assertIn('&lt;unsafe&gt;',page)
@@ -271,3 +272,13 @@ class Waves(unittest.TestCase):
             state['seal']=fingerprint(state)
             with self.assertRaisesRegex(ValueError,'Verification keys changed'):
                 wave(state,export=True)
+
+    def test_depth_counts_distinct_ids_per_path_before_adjudication(self):
+        from waves import render_session
+        s=wave(plan(2),limit=1)
+        job=s['jobs'][0]
+        answer=finding(job)
+        answer['checks']+=finding(job,cause='other')['checks']
+        answer['checks']+=respond(job,id='DEV-007',facts=['cli','machineout'],paths=['E2'])['checks']
+        page=render_session(wave(s,[answer]))
+        self.assertIn('1 из 2</b> начатых путей',page)
