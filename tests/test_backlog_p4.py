@@ -157,7 +157,9 @@ class BacklogP4(unittest.TestCase):
         pending=run('v4',fixed,reviewed(),question)
         self.assertFalse(pending['comparison']['returned'])
         self.assertFalse(pending['items'][0]['readyForHandoff'])
-        for prior in (pending,run('v5',pending),run('v5',pending,reviewed(),question)):
+        repeated=run('v4',pending,reviewed(),question)
+        self.assertEqual(repeated['items'][0]['change'],'unchanged')
+        for prior in (pending,repeated,run('v5',pending),run('v5',pending,reviewed(),question)):
             confirmed=run('v6',prior,reviewed())
             self.assertEqual(confirmed['items'][0]['change'],'returned')
             self.assertEqual(confirmed['comparison']['returned'][0]['fixedAt'],'v3')

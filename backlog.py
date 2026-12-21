@@ -379,7 +379,8 @@ def compare(previous, old, items, current, questions, project, revision):
                 continue
             if 'decisionHash' in last and not item['decision']:
                 item['lastDecision'] = dict(key=text(last['decisionHash']), content='unmatched')
-            item['change'] = 'changed' if item['content'] != last['content'] else 'reobserved'
+            if name not in old:
+                item['change'] = 'changed' if item['content'] != last['content'] else 'reobserved'
             if ('fixed' in last and item['content']==last['content'] and not item['readyForHandoff']):
                 item['pendingReturn']=last
             if ('fixed' in last and revision not in (last['fixed']['revision'], last['revision'])
