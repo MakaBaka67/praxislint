@@ -25,7 +25,7 @@ def chunks(items, size):
     return [items[i:i+size] for i in range(0,len(items),size)]
 
 
-def queues(plan, mode, size, critical, limit, reuse):
+def queues(plan, mode, size, critical, limit, reuse, shared=()):
     paths = audit.mapped_paths(plan)
     required = set(strings(critical))
     require(required <= paths.keys(), 'Unknown critical path')
@@ -45,14 +45,14 @@ def queues(plan, mode, size, critical, limit, reuse):
     require(sorted(codes)==sorted(set(audit.prefix(r['id']) for r in pl.load()[2])),
             'Update program domains')
     tasks = [] if reuse else [dict(role='practice',areas=a,intent='overview') for a in areas]
-    tasks.extend(traces(ordered,required,size))
+    tasks.extend(traces(ordered,required,size,shared))
     return tasks, [p['key'] for p in second]
 
 
-def traces(ordered,required,size):
+def traces(ordered,required,size,shared):
     # Reserve an early independent view of critical paths even in a short queue.
     tasks=[]
-    for part in chunks(ordered,size):
+    for part in survey.batches(ordered,required,size,shared):
         tasks.append(dict(role='trace',intent='trace',paths=part))
         second=[p for p in part if p['key'] in required]
         if second:
@@ -102,13 +102,15 @@ def start(plan, mode='deep', limit=None, width=None, size=None, critical=None, p
         require(sorted(areas)==sorted(' '.join(DOMAINS).split()),'Incomplete practice prefix')
         require(limit is None or limit>=len(history),'Budget includes reused assignments')
         state['round']=max(i['job']['round'] for i in history)
-    queue, keys = queues(plan,mode,size,critical or [],limit,reuse is not None)
+    if repo is not None:
+        require(mode in ('deep','full','exhaustive'),'Inventory requires deep, full or exhaustive')
+        state['inventoryCheck']=survey.collect(repo,plan['audit']['revision'],audit.mapped_paths(plan).values())
+    queue, keys = queues(plan,mode,size,critical or [],limit,reuse is not None,
+                        state.get('inventoryCheck',{}).get('shared',[]))
     state.update(format=FORMAT,mode=mode,limit=limit,queue=queue,batchSize=size,critical=keys,
                  project=project,sources=sources,phase='search',paused=False,
                  reused=len(state['history']),initial=len(queue),samples=[],remaining=limit)
     if repo is not None:
-        require(mode in ('deep','full','exhaustive'),'Inventory requires deep, full or exhaustive')
-        state['inventoryCheck']=survey.collect(repo,plan['audit']['revision'],audit.mapped_paths(plan).values())
         links=survey.contracts(state)
         if links:
             # Piggyback on the API overview, then batch the remaining dependencies.
@@ -151,7 +153,8 @@ def attach_flows(state,document,continuation):
         first=[j for j in state['queue'] if j['intent']=='overview']
         materials=[j for j in state['queue'] if j['intent']=='materials']
         ordered=survey.ordered(mapped.values(),state['critical'])
-        paths=traces(ordered,set(state['critical']),state['batchSize'])
+        paths=traces(ordered,set(state['critical']),state['batchSize'],
+                     state.get('inventoryCheck',{}).get('shared',[]))
         # Do not let a long list of scenarios consume every path assignment.
         state['queue']=first
         for i in range(max(len(tasks),len(paths),len(materials))):
@@ -432,6 +435,11 @@ def context(state,task):
     lens={'trace':'forward','independent':'reverse','follow-up':'gap','materials':'gap'}.get(task['intent'])
     if lens:
         job.update(lens=lens,direction=survey.LENSES[lens])
+    if task['role']=='trace':
+        groups=state.get('inventoryCheck',{}).get('shared',[])
+        relevant=survey.annotations(groups,[p['key'] for p in task['paths']])
+        if relevant:
+            job['shared']=relevant
     if state['project']:
         job['profile']={k:v for k,v in state['project'].items()
                         if k in ('stage','constraints','evidence','asOf')}

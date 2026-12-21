@@ -20,7 +20,7 @@ ROUTE = re.compile(
     r"""(?m)^[ \t]*@?([\w.]+)\.(get|post|put|patch|delete|head|options)\(\s*["'`]((?:/[\w./:~{}*<>-]*)?)["'`]""",
     re.I)
 FUNCTION = re.compile(r'(?m)^(?:async )?def ([a-zA-Z]\w*)\(')
-COMMAND = re.compile(r"""(?m)^[ \t]*(?:[\w.]+\.add_parser\(|Use:\s*)\s*["']([\w-]+)""")
+COMMAND = re.compile(r"""(?m)^[ \t]*(?:(?:[A-Za-z_]\w*[ \t]*=[ \t]*)?[\w.]+\.add_parser\(|Use:\s*)\s*["']([\w-]+)""")
 LABEL = re.compile(r'[\w. /:-]{1,100}')
 
 

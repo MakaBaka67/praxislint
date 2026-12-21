@@ -19,8 +19,8 @@ CRITERIA = ('specific', 'minimal', 'testable', 'priority', 'rule')
 
 def prepare(name, destination):
     """Materialise a fresh local repository with no oracle or host Git settings."""
-    require(name in ('parcel','folio'), 'Unknown sample')
-    key=read(ROOT/'oracle.json')[name]
+    require(name in ('parcel','folio','harbor'), 'Unknown sample')
+    oracle=read(ROOT/'harbor.json') if name=='harbor' else {'reference':read(ROOT/'oracle.json')[name]}
     dest=Path(destination)
     dest.mkdir()
     repo=dest/'project'
@@ -29,7 +29,7 @@ def prepare(name, destination):
         path=file.relative_to(source)
         if file.is_symlink() or not file.is_file() or '__pycache__' in path.parts:
             continue
-        if file.suffix not in ('.py','.md') or any(p.startswith('.') for p in path.parts):
+        if file.suffix not in ('.py','.md','.sql','.json') or any(p.startswith('.') for p in path.parts):
             continue
         target=repo/path
         target.parent.mkdir(exist_ok=True,parents=True)
@@ -46,19 +46,29 @@ def prepare(name, destination):
     git('add','--','.')
     git('commit','--quiet','-m','Initial version')
     revision=git('rev-parse','HEAD')
-    manifest=dict(project=name,revision=revision,reference=key,limits=LIMITS)
+    manifest=dict(project=name,revision=revision,limits=LIMITS,**oracle)
     (dest/'judge.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding='utf8')
     return dict(project=name,revision=revision,limits=LIMITS)
 
 
-def validate(manifest, answer, usage):
-    fields(manifest,'project revision reference limits')
+def validate_manifest(manifest):
+    fields(manifest,'project revision reference limits','controls')
+    controls=manifest.get('controls',{})
+    require(isinstance(controls,dict),'Expected control cases')
+    for key,description in controls.items():
+        text(key)
+        text(description)
     text(manifest['project'])
     ref=manifest['reference']
     require(isinstance(ref,dict) and ref,'Supply the fixed reference cases')
+    require(not set(controls).intersection(ref),'Overlapping controls and reference cases')
     for k,v in ref.items():
         text(k)
         text(v)
+
+
+def validate(manifest, answer, usage):
+    validate_manifest(manifest)
     validate_answer(manifest['revision'],manifest['limits'],answer,usage)
     return fingerprint([manifest,answer,usage])
 
@@ -172,7 +182,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     commands=parser.add_subparsers(dest='mode',required=True)
     prepare_cmd=commands.add_parser('prepare')
-    prepare_cmd.add_argument('sample',choices=['parcel','folio'])
+    prepare_cmd.add_argument('sample',choices=['parcel','folio','harbor'])
     prepare_cmd.add_argument('destination')
     for name in ('form','score','compare'):
         command=commands.add_parser(name)

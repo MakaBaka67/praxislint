@@ -157,7 +157,7 @@ def collect(repo,revision,paths):
         for k in ('overLimit','binary','read'):
             stats[k]+=extra[k]
         result=inspect(paths,files)
-    return dict(result,stats=dict(stats))
+    return dict(result,stats=dict(stats),shared=mechanisms(paths,files))
 
 
 def contracts(state):
@@ -175,3 +175,109 @@ def coverage(state):
         if last.get(row['file'],{}).get('status') not in ('checked','excluded'):
             opened.append(row['file'])
     return dict(total=len(contracts(state)),open=opened,observations=list(last.values()))
+
+
+def mechanisms(paths, files):
+    """Group candidate handlers by file and literal name. Never transfer a verdict."""
+    cache={}
+    groups=defaultdict(list)
+    for path in paths:
+        ref=path.get('source','')
+        name,_,suffix=ref.partition('#/')
+        kind=path.get('surface')
+        if kind=='command' and suffix.isdecimal() and name in files:
+            # A command catalog shares plumbing, even when its resource schemas differ.
+            groups['catalog',name,'dispatcher'].append(path['key'])
+            continue
+        name,_,number=ref.rpartition(':')
+        if kind!='http' or name not in files or not re.fullmatch('[1-9][0-9]{0,7}',number):
+            continue
+        if name not in cache:
+            cache[name]=files[name].splitlines() if isinstance(files[name],str) else files[name]
+        lines=cache[name]
+        n=int(number)-1
+        if n>=len(lines):
+            continue
+        handler=None
+        if name.endswith('.go'):
+            handler=re.search(r',\s*([\w.]+)\s*\)\s*$',lines[n])
+        elif name.endswith('.py'):
+            for row in lines[n+1:n+10]:
+                if not row.strip() or row.lstrip().startswith(('@','#')):
+                    continue
+                handler=re.match(r'\s*(?:async\s+)?def\s+(\w+)\s*\(',row)
+                break
+        if handler:
+            groups['handler',name,handler[1]].append(path['key'])
+    return [dict(kind=k,file=name,name=symbol,paths=keys)
+            for (k,name,symbol),keys in groups.items()
+            if len(keys)>1 and evidence.safe_path(name) and evidence.safe_path(symbol)]
+
+
+def grouped(paths, shared):
+    """Keep handler aliases together. Within a dispatcher, balance resource families."""
+    by_key={key:i for i,row in enumerate(shared) for key in row['paths']}
+    buckets=defaultdict(list)
+    for p in paths:
+        n=by_key.get(p['key'])
+        if n is None:
+            identity=('one',p['key'])
+        elif shared[n]['kind']=='handler':
+            identity=('handler',n)
+        else:
+            words=p.get('label','').split()
+            identity=('resource',n,words[1] if len(words)>1 else p['key'])
+        buckets[identity].append(p)
+    return list(buckets.values())
+
+
+def annotations(shared, keys):
+    """Give one owner the common check, preserving each path's own contract."""
+    selected=set(keys)
+    result=[]
+    for row in shared:
+        local=[k for k in row['paths'] if k in selected]
+        if local:
+            result.append(dict(row,paths=local,owner=row['paths'][0] in selected))
+    return result
+
+
+def partition(paths,files,reviewers,byte_limit,read_limit):
+    """Fixed parallel arms without a gap reserve, for repeated comparisons."""
+    require(type(reviewers) is int and 1<=reviewers<=8,'Expected 1..8 reviewers')
+    require(len(paths)>=reviewers and len({p['key'] for p in paths})==len(paths),'Check path count and IDs')
+    require(all(type(n) is int and n>=reviewers for n in (byte_limit,read_limit)),'Insufficient budget')
+    shared=mechanisms(paths,files)
+    units=sorted(grouped(ordered(paths),shared),key=len,reverse=True)
+    while len(units)<reviewers:
+        largest=max(units,key=len)
+        units.append(largest[len(largest)//2:])
+        del largest[len(largest)//2:]
+    batches=[[] for _ in range(reviewers)]
+    for unit in units:
+        min(batches,key=len).extend(unit)
+    jobs=[]
+    for i,(group,b,r) in enumerate(zip(batches,divide(byte_limit,reviewers),divide(read_limit,reviewers))):
+        paths_by_key={p['key']:(p.get('label') or ' · '.join((p['component'],p['operation'],p['path'])))+
+                      ' · '+p['source'] for p in ordered(group,reverse=bool(i%2))}
+        jobs.append(dict(bytes=b,reads=r,paths=paths_by_key,shared=annotations(shared,paths_by_key)))
+    return jobs
+
+
+def batches(paths,critical,size,shared):
+    """Prefer whole handler groups without elevating adjacent lower-risk paths."""
+    tiers=defaultdict(list)
+    for p in paths:
+        tiers['critical' if p['key'] in critical else p['risk']].append(p)
+    part=[]
+    for selected in tiers.values():
+        for group in grouped(selected,shared):
+            if part and len(part)+len(group)>size:
+                yield part
+                part=[]
+            while len(group)>size:
+                yield group[:size]
+                group=group[size:]
+            part.extend(group)
+    if part:
+        yield part

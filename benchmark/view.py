@@ -70,3 +70,64 @@ td:first-child{min-width:135px}summary{padding:.25em 0}"""
                 parts.append('<p><b>'+escape(title)+'</b> · '+escape(item[k])+'</p>')
             parts.append('</details>')
     return ''.join(parts)+'</body></html>'
+
+
+def repetitions(study,runs,result):
+    """Explain denominators and show both reviews next to each original claim."""
+    css="""table{width:100%;border-collapse:collapse;background:white}
+td,th{text-align:left;padding:.6em;border-bottom:1px solid #d9e4eb}
+th{background:#deefed}td:first-child,th:first-child{background:#e8f4f4;min-width:105px}
+.scroll{overflow:auto;margin:.9em 0;border-radius:10px}summary{padding:.25em 0}"""
+    head=HEAD.replace('Углублённый аудит','Повторные проверки').replace('</style>',css+'</style>')
+    names={'solo':'Один исполнитель','team':'Два исполнителя'}
+    parts=[head,'<header><b>PraxisLint · Повторные проверки</b><h1>'+escape(result['project'])+
+           '</h1><p>'+escape(result['revision'])+'</p><div class="metrics">']
+    modes=result['modes']
+    for name,mode in modes.items():
+        parts.append(f'<div>{names[name]}<b>{mode["hits"]} / {mode["possible"]}</b>'
+                     f'совпадений за {mode["repeats"]} повтора</div>')
+    parts.append(f'<div>Вторая оценка<b>{result["rechecked"]} / {len(result["items"])}</b>'
+                 f'оценки разошлись по {result["disputed"]} записям</div></div>'
+                 '<nav><a href="#cases">Случаи</a><a href="#details">Замечания</a></nav></header>')
+    parts.append('<p>Совпадение засчитывается один раз на запуск при согласии по механизму и эффекту. '
+                 'Объём чтения учитывается в байтах. Стоимость запуска модели не измерялась.</p>')
+    rows=[]
+    for key,r in result['runs'].items():
+        rows.append([key,r['usage']['bytes'],len(r['visited']),len(r['matched']),r['items'],
+                     len(r['families']),r['duplicates'],len(r['usable'])])
+    parts.append(table(['Запуск','Байты','Входы','Найдено','Всего','Разных обоснованных причин',
+                        'Повторы','Прошли три критерия'],rows))
+    parts.append('<h2 id="cases">Частота обнаружения</h2>')
+    for field,keys in [('frequency','reference'),('controlAlerts','controls')]:
+        cases=study['manifest'].get(keys,{})
+        if not cases:
+            continue
+        if field=='controlAlerts':
+            parts.append('<h3>Ложные тревоги</h3><p>Отсутствие тревоги не подтверждает, '
+                         'что исполнитель разобрал исправный сценарий.</p>')
+        parts.append(table(['Случай',*names.values(),'Основание'],
+                     ([k,*[str(modes[mode][field][k])+'/'+str(modes[mode]['repeats'])
+                           for mode in names],v] for k,v in cases.items())))
+    parts.append('<h2 id="details">Разметка по исходникам</h2>'
+                 '<p>Для зачёта качества нужны конкретные свидетельства, соразмерное изменение '
+                 'и проверяемая приёмка. Приоритет и применимость правила здесь не оценивались.</p>')
+    for row in result['items']:
+        entry=runs[row['run']][row['reviewer']-1]['answer']['items'][row['number']-1]
+        tag=VERDICTS[row['verdict']]
+        style='good' if row['usable'] else 'bad'
+        parts.append(f'<details class="block"><summary><span class="tag {style}">{tag}</span> '+
+                     escape(row['run']+' · '+row['tag']+' · '+entry['title'])+'</summary>')
+        if row['disagreements']:
+            parts.append('<p class="notice">Расхождения · '+escape(', '.join(row['disagreements']))+'</p>')
+        weak=[CRITERIA[k] for k in ('specific','minimal','testable') if not row[k]]
+        if weak:
+            parts.append('<p>Проверить · '+', '.join(weak)+'</p>')
+        for label,value in [('Группа',row['family']),('Совпадение',row['match']),
+                            ('Ложная тревога',row['control']),('Источник',entry['source']),
+                            ('Причина',entry['cause']),('Эффект',entry['effect']),
+                            ('Изменение',entry['fix']),('Приёмка',entry['acceptance']),
+                            ('Сверка',row['note']),('Повторная сверка',row.get('anotherNote'))]:
+            if value:
+                parts.append('<p><b>'+label+'</b> · '+escape(value)+'</p>')
+        parts.append('</details>')
+    return ''.join(parts)+'</body></html>'
