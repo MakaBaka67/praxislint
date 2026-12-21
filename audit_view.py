@@ -199,6 +199,10 @@ def render(report):
         parts.append('<details><summary>По видам практик · с результатом / рассмотрено / всего</summary>'+
                      ''.join(f'<p>{e(KINDS[k])} · {e(v["decided"])} / {e(v["reviewed"])} / {e(v["total"])}</p>'
                              for k,v in report['byKind'].items())+'</details>')
+    if 'scenarioCoverage' in report:
+        sc=report['scenarioCoverage']
+        parts.append(f'<p><a href="#scenarios">Сценарии отказа · {sc["total"]}</a>'
+                     f' · Открыты · {sc["open"]} · Без разбора входа · {len(sc["untraced"])}</p>')
     if ranked:
         first = ranked[0]
         parts.append(f'<p><a href="#first">Первый приоритет · {e(first["priority"])} · {e(first["id"])}</a><br>'
@@ -241,6 +245,9 @@ def render(report):
             parts.append(f'<details class="block"><summary>{title} · {len(other[key])}</summary>'
                          f'{evidence(other[key])}</details>')
 
+    if 'scenarioCoverage' in report:
+        from flows import section
+        parts.append(section(report['scenarioCoverage']))
     parts.extend([coverage(report), '<h2 id="next">Следующие шаги</h2><div class="block>',
                   f'<p>{status} · Задания {e(report["used"])} / {e(report["limit"] if report["limit"] is not None else "без лимита")} · '
                   f'В работе {e(report["waiting"])} · Остаток {e(report["remaining"] if report["remaining"] is not None else "∞")}</p>'])

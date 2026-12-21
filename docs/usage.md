@@ -1,6 +1,6 @@
 # CLI · отбор, план и отчёт
 
-Для нового аудита используйте [program](program.md), [evidence](evidence.md) и [backlog](backlog.md). Ограничения старых команд audit и wave относятся только к этим командам.
+Для проверки сквозных операций и сбора недостающих сведений см. [flows](flows.md) и [requests](requests.md). Для нового аудита используйте [program](program.md), [evidence](evidence.md) и [backlog](backlog.md). Ограничения старых команд audit и wave относятся только к этим командам.
 
 Команды select, plan, report и coverage читают один объект JSON из stdin и печатают результат в stdout. Ошибки формата дают ненулевой код. Повторяющиеся ключи и неопределённые числа запрещены.
 

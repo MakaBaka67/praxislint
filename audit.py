@@ -59,7 +59,7 @@ def schedule(plan, limit):
 
 
 def assess(job, reply, rules, facts):
-    fields(reply,'token subjects','notes')
+    fields(reply,'token subjects','notes results' if 'scenarios' in job else 'notes')
     if job['role']=='practice':
         notes = reply.get('notes')
         require(isinstance(notes,dict) and set(notes)==set(job['areas']),
@@ -79,6 +79,7 @@ def assess(job, reply, rules, facts):
         require(scope in pl.SCOPES,'Unknown scope')
         source = text(subject['source'])
         paths = strings(subject.get('paths',[]))
+        require(paths==subject.get('paths',[]),'Non-canonical path IDs')
         require(set(paths)<=allowed and bool(paths)==(job['role']=='trace'),
                 'Trace needs assigned paths. Practice uses a named target only')
         who = (scope,target,tuple(sorted(paths)))
@@ -171,6 +172,11 @@ def assess(job, reply, rules, facts):
             rows.append(dict(row,profile=context,category=category,scope=scope,target=target,paths=paths,
                              level=level,ceiling=levels[key]['ceiling'],profileSource=source,
                              key=f"F{job['number']}.{len(rows)+1}",decision=''))
+    if 'scenarios' in job:
+        from flows import validate_results
+        validate_results(job,reply,rows)
+        for row in rows:
+            row['flow']=job['flow']['id']
     return rows, profiles
 
 
@@ -228,6 +234,10 @@ def project(rows, decisions):
                 row.pop(k,None)
 
 
+def subject_key(scope,target,path):
+    return (scope,path) if path else (scope,target,None)
+
+
 def summarize(state, rules, data):
     rows, profiles, notes, decisions = data
     project(rows,decisions)
@@ -235,16 +245,16 @@ def summarize(state, rules, data):
     counts, missing = defaultdict(Counter),defaultdict(Counter)
     for r in rows:
         counts[r['id']][r['status']]+=1
-        if r['status']!='N/A':
+        if r['scope']=='operation' and r['status']!='N/A':
             touched.update(r['paths'])
         if r['status'] in ('PASS','FAIL'):
             for path in r['paths'] or [None]:
-                observed.add((path or (r['scope'],r['target']),r['id']))
+                observed.add((subject_key(r['scope'],r['target'],path),r['id']))
     gaps = {}
     for who,levels in profiles:
         scope,target,paths = who
         for key,info in levels.items():
-            identity = (paths[0] if paths else (scope,target),key)
+            identity = (subject_key(scope,target,paths[0] if paths else None),key)
             level = info['level']
             if level not in ('must','should') or identity in observed:
                 continue
@@ -372,9 +382,12 @@ def audit(payload,replies=(),limit=None,width=None,export=False):
 
 def validate_reply(job,reply):
     """Offline preflight without disclosing other jobs or the full session."""
-    fields(job,'role number round revision digest token','areas paths claims intent focus profile sources retryOf contexts')
+    fields(job,'role number round revision digest token','areas paths claims intent focus profile sources retryOf contexts flow scenarios')
     require(job['digest']==pl.digest(),'Changed catalog')
     require(job['role'] in ('trace','practice','verify'),'Unexpected role')
+    if job.get('intent')=='scenario' or 'flow' in job or 'scenarios' in job:
+        require(job.get('intent')=='scenario' and 'flow' in job and 'scenarios' in job
+                and job['role']=='trace','Invalid scenario job')
     if job['role']=='practice':
         require(isinstance(job.get('areas'),list),'Expected practice domains')
         strings(job['areas'])

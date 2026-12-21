@@ -7,6 +7,7 @@ import sys
 import audit
 import backlog
 import evidence
+import flows as operations
 import praxislint as pl
 from assessment import require, strings
 from discovery import fingerprint
@@ -96,11 +97,40 @@ def start(plan, mode='deep', limit=None, width=None, size=None, critical=None, p
     return state
 
 
+def attach_flows(state,document,continuation):
+    require('flows' not in state and state['mode'] in ('deep','full','exhaustive'),
+            'Use one business map per deep, full or exhaustive session')
+    tasks=list(operations.assignments(state['plan'],document,state['batchSize']))
+    high={k for t in tasks if t['flow']['risk']=='high' for k in t['flow']['paths']}
+    mapped=audit.mapped_paths(state['plan'])
+    state['flows']=deepcopy(document)
+    state['critical']=list(dict.fromkeys(state['critical']+[k for k in mapped if k in high]))
+    if continuation:
+        require(state['phase']=='done' and state['status']=='stopped' and not state.get('deferred'),
+                'Finish the existing program before adding a business map')
+        # Reuse blind path reviews, never a previous conclusion about a new scenario.
+        counts=blind_counts(state)
+        for minimum in (1,2):
+            outstanding=[mapped[k] for k in state['critical'] if counts[k]<minimum]
+            tasks.extend(dict(role='trace',intent='independent',paths=g)
+                         for g in chunks(outstanding,state['batchSize']))
+        state['queue']=tasks
+        state['phase']='scenarios'
+    else:
+        previous={p['key'] for j in state['queue'] if j['intent']=='independent' for p in j['paths']}
+        extra=[mapped[k] for k in state['critical'] if k not in previous]
+        first=[j for j in state['queue'] if j['role']=='practice']
+        traces=[j for j in state['queue'] if j['role']=='trace']
+        state['queue']=first+tasks+traces+[
+            dict(role='trace',intent='independent',paths=g) for g in chunks(extra,state['batchSize'])]
+        state['initial']=len(state['queue'])
+
+
 def preview(state):
     counts=Counter(t['intent'] for t in state['queue'])
     limit=state['limit']
     available=None if limit is None else limit-state['reused']
-    return dict(available=available,
+    return dict(available=available,scenarios=state.get('flows',{}).get('scenarios',0),
                 initialOverflow=0 if limit is None else max(0,state['initial']-available),
                 initialWaves=(state['initial']+state['width']-1)//state['width'],
                 mode=state['mode'],revision=state['plan']['audit']['revision'],
@@ -111,18 +141,31 @@ def preview(state):
 
 
 def identities(row):
-    return [(path or (row['scope'],row['target']),row['id']) for path in row['paths'] or [None]]
+    return [(audit.subject_key(row['scope'],row['target'],path),row['id']) for path in row['paths'] or [None]]
 
 
 def evaluated(state, data, rules):
     rows,profiles,notes,decisions = data
     rows=deepcopy(rows)
     outcomes=defaultdict(set)
+    claims=defaultdict(list)
     for row in rows:
         if row['status'] in ('PASS','FAIL','N/A'):
             for key in identities(row):
                 outcomes[key].add(row['status'])
-    disagreements = {k for k,v in outcomes.items() if len(v)>1}
+                claims[key].append(row)
+    # An entry can dispatch unrelated business operations. Distinct confirmed
+    # operations on distinct targets may yield different results at the same site.
+    # Preserve contradictions with generic traces and applicability exclusions.
+    def incompatible(key,statuses):
+        if len(statuses)<2:
+            return False
+        if 'N/A' in statuses or any(not r.get('flow') for r in claims[key]):
+            return True
+        return any(a['status']!=b['status'] and
+                   (a['flow']==b['flow'] or a['target']==b['target'])
+                   for a in claims[key] for b in claims[key])
+    disagreements = {k for k,v in outcomes.items() if incompatible(k,v)}
     # An explicit exclusion can conflict with a known obligation even when the
     # first reviewer never issued a verdict on that rule. Retain both sources.
     excluded={k for k,v in outcomes.items() if 'N/A' in v}
@@ -132,12 +175,12 @@ def evaluated(state, data, rules):
                     for _ in s.get('paths',[]) or [None]]
         mapped=audit.mapped_paths(state['plan'])
         for n,((scope,target,paths),levels) in enumerate(profiles):
-            obj=paths[0] if paths else (scope,target)
+            obj=audit.subject_key(scope,target,paths[0] if paths else None)
             for key,level in levels.items():
                 if (obj,key) not in excluded or level['level'] not in ('must','should'):
                     continue
                 source=(references[n] if n<len(references) else
-                        mapped[obj].get('context',{}).get('source','Карта операций'))
+                        mapped[paths[0]].get('context',{}).get('source','Карта операций'))
                 disputes[obj,key].append(dict(level=level['level'],source=source))
         disagreements.update(disputes)
     for row in rows:
@@ -160,6 +203,9 @@ def evaluated(state, data, rules):
             for name in audit.DETAILS.split():
                 row.pop(name,None)
     report=audit.summarize(state,rules,(rows,profiles,notes,decisions))
+    touched={p for r in rows if r['scope']=='operation' and r['status']!='N/A' for p in r['paths']}
+    report['started']=len(touched)
+    report['untouched']=[p for p in audit.mapped_paths(state['plan']) if p not in touched]
     attempted={k for r in rows if r['status']!='N/A' for k in identities(r)}
     report['unattempted']=[g for g in report['gaps'] if identities(g)[0] not in attempted]
     report['conflicts']=len(disagreements)
@@ -174,7 +220,10 @@ def follow_up(state,report):
     by_area=defaultdict(list)
     # Hand off source locations and facts, never a prior verdict or proposed fix.
     context={}
-    for item in state['history']:
+    history=state['history']
+    if state['phase']=='scenario-gaps':
+        history=reversed(history)
+    for item in history:
         for subject in item['reply'].get('subjects',[]):
             for path in subject.get('paths',[]) or [None]:
                 key=(path,subject['scope'],subject['target'])
@@ -208,6 +257,12 @@ def follow_up(state,report):
             if batch and len(focus)+len(by_path[key])>96:
                 yield focused('trace',batch,focus,context)
                 batch, focus = [], []
+            # A trace may answer a given (path, rule) only once per job.
+            # Keep separate assignments when two scopes require the same rule.
+            while len({r['id'] for r in by_path[key]}) < len(by_path[key]):
+                unique={r['id']:r for r in by_path[key]}
+                yield focused('trace',[paths[key]],list(unique.values()),context)
+                by_path[key]=[r for r in by_path[key] if r is not unique[r['id']]]
             batch.append(paths[key])
             focus.extend(by_path[key])
         yield focused('trace',batch,focus,context)
@@ -243,7 +298,8 @@ def blind_counts(state):
     for item in state['history']:
         if item['job'].get('intent') in ('trace','independent'):
             reviews.update({key for s in item['reply'].get('subjects',[]) for key in s['paths']
-                            if any(c['status'] in ('PASS','FAIL') for c in s['checks'])})
+                            if s['scope']=='operation' and
+                            any(c['status'] in ('PASS','FAIL') for c in s['checks'])})
     return reviews
 
 
@@ -265,7 +321,7 @@ def retry_unavailable(state):
     require(failed,'No unavailable assignments')
     for item in failed:
         job=item['job']
-        task={key:job[key] for key in ('role','intent','areas','paths','focus','contexts','claims') if key in job}
+        task={key:job[key] for key in ('role','intent','areas','paths','focus','contexts','claims','flow','scenarios') if key in job}
         state['queue'].append(dict(task,retryOf=job['number']))
     state['phase']='recovery'
 
@@ -329,6 +385,17 @@ def advance(state,data,rules):
         elif phase in ('search','interim') and state['mode'] in ('deep','full','exhaustive') and not state.get('deferred'):
             state['phase']='follow-up'
             state['queue']=list(follow_up(state,evaluated(state,data,rules)))
+        elif phase=='scenarios' and not state.get('deferred'):
+            # A late map may reveal new obligations, even in a completed audit.
+            # Exhaustive also recovers prior missed pairs without restarting practice reviews.
+            state['phase']='scenario-gaps'
+            report=evaluated(state,data,rules)
+            selected=(set(audit.mapped_paths(state['plan'])) if state['mode']=='exhaustive'
+                      else {p for flow in state['flows']['flows'] for p in flow['paths']})
+            report['unattempted']=[g for g in report['unattempted'] if selected.intersection(g['paths'])]
+            report['untouched']=[p for p in report['untouched'] if p in selected]
+            report['areas'],report['rules']=[],[]
+            state['queue']=sorted(follow_up(state,report),key=lambda t:t['intent']=='independent')
         elif phase!='verify':
             state['phase']='verify'
             state['queue']=verification(state,data[0])
@@ -347,6 +414,8 @@ def path_coverage(state, report):
     decided=defaultdict(set)
     pending=Counter()
     for row in report['checks']:
+        if row['scope']!='operation':
+            continue
         for path in row['paths']:
             if row['status']!='N/A':
                 checked[path].add(row['id'])
@@ -378,7 +447,17 @@ def export(state,data,rules):
             reasons.append(dict(reason=key,count=n))
     if state['status'] in ('limited','waiting') or state['mode']=='quick':
         reasons.append(dict(reason=state['status'] if state['mode']!='quick' else 'self-check'))
+    if 'flows' in state:
+        details=operations.coverage(state,report)
+        report['scenarioCoverage']=details
+        skipped_cases=details['counts'].get('SKIPPED',0)
+        if details['untraced']:
+            reasons.append(dict(reason='untracedFlowPaths',count=len(details['untraced'])))
+        if skipped_cases:
+            reasons.append(dict(reason='skippedScenarios',count=skipped_cases))
     uncertain=any(r['status'] in ('UNKNOWN','PARTIAL') for r in report['checks'])
+    if 'flows' in state:
+        uncertain=uncertain or details['open'] or details['unassigned']
     completion=('PAUSED' if state['paused'] else 'INCOMPLETE' if reasons else
                 'COMPLETE_WITH_GAPS' if uncertain or report['gaps'] or not report['paths']
                 else 'COMPLETE')
@@ -414,12 +493,14 @@ def export(state,data,rules):
 
 
 def program(payload,replies=(),*,pause=False,resume=False,extend=None,report=False,
-            estimate=False,retry=False,**options):
+            estimate=False,retry=False,flows=None,**options):
     require(isinstance(payload,dict),'Expected a map or program session')
     require(not (pause and resume),'Use either pause or resume')
     if 'format' not in payload:
         require(not (replies or report or resume or retry or extend is not None),'Start a session first')
         state=start(payload,**options)
+        if flows is not None:
+            attach_flows(state,flows,False)
         if estimate:
             return preview(state)
     else:
@@ -428,6 +509,9 @@ def program(payload,replies=(),*,pause=False,resume=False,extend=None,report=Fal
         seal=state.pop('seal',None)
         require(state['format']==FORMAT and seal==fingerprint(state),'Invalid program session')
         require(state['digest']==pl.digest(),'Changed catalog')
+        if flows is not None:
+            require(not (replies or report or retry or resume),'Attach to a completed checkpoint alone')
+            attach_flows(state,flows,True)
     if report:
         require(not (pause or resume or replies or retry or extend is not None),'Export the saved state only')
     if extend is not None:
@@ -459,7 +543,7 @@ def configure(actions):
     parser.add_argument('--mode',choices=LIMITS)
     parser.add_argument('--batch-size',type=int,dest='size')
     parser.add_argument('--critical',action='append')
-    for name in ('project','evidence','reuse'):
+    for name in ('project','evidence','reuse','flows'):
         parser.add_argument('--'+name,type=Path)
     for name in ('pause','resume','preview'):
         parser.add_argument('--'+name,action='store_true')
@@ -469,6 +553,15 @@ def configure(actions):
     parser.add_argument('--repo',required=True)
     parser.add_argument('--revision',required=True)
     parser.add_argument('--base')
+    parser=actions.add_parser('flows')
+    parser.add_argument('--operations',type=Path)
+    parser.add_argument('--html',action='store_true')
+    parser=actions.add_parser('requests')
+    parser.add_argument('--answers',type=Path)
+    group=parser.add_mutually_exclusive_group()
+    group.add_argument('--html',action='store_true')
+    group.add_argument('--markdown',action='store_true')
+    group.add_argument('--brief',action='store_true')
     parser=actions.add_parser('backlog')
     parser.add_argument('--project',type=Path,required=True)
     parser.add_argument('--previous',type=Path)
@@ -483,6 +576,19 @@ def command(args):
     if args.action=='evidence':
         return evidence.collect(args.repo,args.revision,args.base)
     payload=pl.strict_json(sys.stdin.read())
+    if args.action=='flows':
+        result=operations.compile_map(payload,read(args.operations) if args.operations else [])
+        return operations.html(result) if args.html else result
+    if args.action=='requests':
+        import evidence_requests
+        answers=read(args.answers) if args.answers else None
+        require(not args.answers or isinstance(answers,dict),'Expected a materials object')
+        result=evidence_requests.build(payload,answers)
+        if args.brief:
+            return evidence_requests.brief(result)
+        if args.html:
+            return evidence_requests.html(result)
+        return evidence_requests.markdown(result) if args.markdown else result
     if args.action=='backlog':
         project=read(args.project)
         require(isinstance(payload,dict) and isinstance(project,dict)
@@ -493,7 +599,7 @@ def command(args):
         return backlog.markdown(result) if args.markdown else backlog.html(result) if args.html else result
     options={k:getattr(args,k) for k in ('mode','limit','width','size','critical')
              if getattr(args,k) is not None}
-    for name in ('project','evidence','reuse'):
+    for name in ('project','evidence','reuse','flows'):
         path=getattr(args,name)
         if path:
             obj=read(path)

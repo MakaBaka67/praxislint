@@ -100,6 +100,7 @@ def coverage(data):
         entries = claim(unit['entries'])
         require(entries == unit['entries'], 'Non-canonical entry IDs')
         paths = strings(unit['paths'])
+        require(paths == unit['paths'], 'Non-canonical path IDs')
         require({p for p in paths if re.fullmatch(r'E[0-9]+',p)} == set(entries),
                 'Keep every entry as a separate path')
         info = {k:unit[k] for k in ('entries','source','effect','risk','reason') if k in unit}

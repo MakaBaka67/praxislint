@@ -191,6 +191,34 @@ def build(report, project, previous=None):
     require(report.get('projectId') in (None, project_id), 'Wrong project')
     old = previous_items(previous, project_id)
     current, questions = candidates(report, project)
+    scenario=report.get('scenarioCoverage',{})
+    require(isinstance(scenario,dict),'Invalid scenario coverage')
+    operations={}
+    for flow in array(scenario.get('flows',[])):
+        require(isinstance(flow,dict),'Expected a business operation')
+        operations[text(flow.get('id'))]=flow
+    for result in array(scenario.get('results',[])):
+        require(isinstance(result,dict),'Expected a scenario result')
+        missing=strings(result.get('unlinked',[]))
+        if 'nextCheck' not in result and not missing:
+            continue
+        flow_id=text(result.get('flow'))
+        require(flow_id in operations,'Invalid open scenario')
+        flow=operations[flow_id]
+        paths=strings(flow.get('paths'))
+        if missing:
+            require(set(missing)<=set(paths) and result.get('open') is True
+                    and result.get('refs') and 'nextCheck' not in result,
+                    'Invalid missing scenario links')
+            paths=missing
+            action='Сверить в коде недостающие входы и связать проверки со сценарием. '+text(result.get('question'))
+        else:
+            require(result.get('status')=='UNKNOWN' and not result.get('refs'),'Invalid open scenario')
+            action=text(result['nextCheck'])
+        label='scenario/'+text(result.get('case'))
+        questions.append(dict(id=label,key=flow_id+'/'+label,flow=flow_id,scope='operation',
+                              category='question',target=text(flow.get('name')),status='UNKNOWN',
+                              paths=paths,source=text(result.get('source')),nextCheck=action))
     decisions = unique(project.get('decisions', []))
     groups = unique(project.get('merges', []), 'into')
     aliases = {name: target for target, group in groups.items() for name in group['from']}
