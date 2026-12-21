@@ -7,7 +7,8 @@ from praxislint import load, strict_json
 
 
 ROOT = Path(__file__).resolve().parent
-SUITES = {'basic': ROOT, 'advanced': ROOT / 'advanced', 'portable': ROOT / 'portable'}
+SUITES = {'basic': ROOT, 'advanced': ROOT / 'advanced', 'portable': ROOT / 'portable',
+          'systems': ROOT / 'systems'}
 VERDICTS = ('defect', 'ok', 'unknown')
 QUALITY = ('good', 'weak', 'excessive')
 ANSWER = {'id', 'verdict', 'reason', 'effect', 'recommendation', 'rules'}
@@ -43,12 +44,12 @@ def inputs(suite='basic'):
     if suite not in SUITES:
         raise ValueError(f'Unknown suite: {suite}')
     rows = read(SUITES[suite] / 'cases.json')
-    field = 'files' if suite == 'advanced' else 'source'
+    field = 'files' if suite in ('advanced','systems') else 'source'
     index(rows, 'cases', {'id', 'contract', field})
     for row in rows:
         if not filled(row['contract']):
             raise ValueError('Empty contract')
-        if suite == 'advanced':
+        if suite in ('advanced','systems'):
             files = row['files']
             if (not isinstance(files, dict) or len(files) < 2
                     or not all(filled(k) and filled(v) for k, v in files.items())):
@@ -70,7 +71,7 @@ def review(answers, grades=None, *, suite='basic'):
                     filled(row[k]) for k in ('reason', 'effect', 'recommendation')):
                 raise ValueError(f'{name}: invalid verdict or text for {case}')
             rules = row['rules']
-            if (not isinstance(rules, list) or (name == 'key' and not rules)
+            if (not isinstance(rules, list) or (name == 'key' and not rules and suite != 'systems')
                     or not all(filled(r) and r in catalog for r in rules)
                     or len(set(rules)) != len(rules)):
                 raise ValueError(f'{name}: invalid or duplicate rules for {case}')

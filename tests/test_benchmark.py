@@ -18,6 +18,18 @@ class BlindBenchmark(unittest.TestCase):
             row.update(reason=True, effect=True, extra_finding=False,
                        recommendation='good', note='Контроль расчёта')
 
+    def test_systems_can_use_multi_file_cases_without_exposing_grades(self):
+        cases=benchmark.inputs('systems')
+        self.assertTrue(all(len(c['files'])>=2 and set(c)=={'id','contract','files'} for c in cases))
+        answers=benchmark.read(benchmark.ROOT/'systems'/'key.json')
+        form=benchmark.review(answers,suite='systems')
+        for row in form['grades']:
+            row.update(reason=True,effect=True,extra_finding=False,recommendation='good',note='round trip')
+        result=benchmark.review(answers,form,suite='systems')
+        self.assertEqual(len(result['complete']),7)
+        self.assertEqual(result['suite'],'systems')
+        self.assertEqual(set(result['justified']),{'ok','unknown','defect'})
+
     def test_inputs_are_independent_of_key(self):
         with patch.object(benchmark, 'read', wraps=benchmark.read) as reader:
             cases = benchmark.inputs()
