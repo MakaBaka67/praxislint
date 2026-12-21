@@ -253,6 +253,24 @@ def needs_check(row):
     return row.get('priority') in HIGH or row['category'] in ('recommendation','opportunity') or row.get('challenge',False)
 
 
+def revision_request(row):
+    """Retain the independent objections while withholding the rejected action."""
+    quality = row.get('quality', {})
+    if row.get('decision') != 'disputed' or quality.get('supported') is not True:
+        return
+    prompts = dict(
+        rule='Установить применимое требование и его источник для этой операции.'
+             if row['scope'] == 'operation' else 'Сверить применимость правила к этому объекту.',
+        minimal='Обосновать наименьшее достаточное изменение.',
+        testable='Задать проверяемый результат и соседний штатный случай.',
+        priority='Обосновать срочность масштабом последствий.')
+    needs = [name for name in prompts if quality.get(name) is False]
+    if needs:
+        row['revisionNeeds'] = needs
+        row['nextCheck'] = ' '.join([row['nextCheck'], *(prompts[name] for name in needs),
+                                    'Повторно проверить задачу независимо.'])
+
+
 def project(rows, decisions):
     """Withhold unconfirmed proposals, including exact lower-priority duplicates."""
     pending = {}
@@ -277,11 +295,14 @@ def project(rows, decisions):
             continue
         blocker = pending.get(identity(row))
         if blocker:
+            if row.get('decision') in ('disputed','unknown','pending'):
+                blocker=row
             reason=blocker['verification']
             if row['key']!=blocker['key']:
                 row['heldBy']=blocker['key']
                 reason=f"Сверить связанную причину {blocker['key']} · {reason}"
             row.update(status='UNKNOWN',category='question',nextCheck=reason)
+            revision_request(row)
             for k in DETAILS.split():
                 row.pop(k,None)
 

@@ -6,7 +6,7 @@ import re
 
 from assessment import array, fields, require, strings, text
 from audit_view import HEAD, SCOPES
-from backlog import FORMAT as BACKLOG, literal
+from backlog import FORMAT as BACKLOG, QUALITY, literal
 from discovery import fingerprint
 
 FORMAT = 'praxislint-requests-1'
@@ -23,6 +23,8 @@ SURFACES = {'http', 'worker', 'entry', 'command', 'delivery', 'screen', 'script'
 # Each family asks for one shared artifact or matrix with separate results per path.
 # Rule IDs are fallbacks for terse nextCheck prose, never the grouping key.
 NEEDS = {
+    'revision': ('review', '', 'По каждому подтверждённому наблюдению проверьте отмеченные критерии. '
+                               'Передайте новую формулировку на независимую сверку.'),
     'dispute': ('review', '', 'Сопоставьте обе позиции и их источники на тех же путях. Отметьте, где вывод остаётся спорным.'),
     'verify': ('review', '', 'Независимо сверьте вывод с первичным свидетельством и укажите основание по каждому вопросу.'),
     'policy': ('decision', 'ARC-005 ARC-007 DAT-006 DAT-010 OBS-004 OBS-005 PRV-003 PRV-004 DEL-009',
@@ -163,6 +165,20 @@ HINTS = (
 
 
 def need(row):
+    if 'revisionNeeds' in row:
+        require(row.get('status') == 'UNKNOWN' and row.get('challenge') is True,
+                'Expected a challenged unresolved observation')
+        for name in ('key', 'verification', 'counterexample'):
+            text(row.get(name))
+        quality = row.get('quality')
+        fields(quality, QUALITY)
+        needs = strings(row['revisionNeeds'])
+        require(row.get('decision') == 'disputed' and not row.get('heldBy')
+                and quality['supported'] is True and all(type(v) is bool for v in quality.values())
+                and needs and needs == row['revisionNeeds']
+                and set(needs) == {k for k, v in quality.items() if not v},
+                'Expected failed quality criteria for a supported observation')
+        return 'revision'
     if row.get('decision') == 'disputed':
         return 'dispute'
     if row.get('decision') in ('pending', 'unknown') or row.get('heldBy'):
@@ -192,7 +208,7 @@ def context(row, name):
         operation = text(entry.get('operation', row['target']))
         surface = operation.split()[0]
         surfaces.add(surface if surface in SURFACES else operation)
-    if name in ('other', 'verify', 'dispute'):
+    if name in ('other', 'verify', 'dispute', 'revision'):
         return [row['target'], *sorted(row['paths'])]
     if row['scope'] != 'operation':
         return [row['target']]
