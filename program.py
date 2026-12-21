@@ -327,6 +327,10 @@ def follow_up(state,report):
                   if subject['scope']=='operation' and any(c['status'] in ('PASS','FAIL')
                   for c in subject['checks']) for p in subject.get('paths',[])}
         undecided.update(paths.keys()-reviewed)
+        if 'depthPlan' in state:
+            # Blind retries already request the full chain. Explicit rule gaps below
+            # still receive a targeted assignment without disclosing them to blind jobs.
+            undecided.difference_update(missing_reviews(state))
     for p in survey.ordered([paths[k] for k in paths if k in undecided],state['critical']):
         by_path[p['key']]
     for gap in report['unattempted']:
@@ -393,6 +397,7 @@ def focused(role,group,focus,context):
 
 def blind_counts(state):
     reviews=Counter()
+    required=depth.requirements(state) if 'depthPlan' in state else {}
     for item in state['history']:
         if item['job'].get('intent') in ('trace','independent'):
             job,reply=item['job'],item['reply']
@@ -400,7 +405,7 @@ def blind_counts(state):
                   if s['scope']=='operation' and
                   any(c['status'] in ('PASS','FAIL') for c in s['checks'])}
             if 'depth' in job:
-                keys.intersection_update(depth.complete_in_job(job,reply))
+                keys.intersection_update(depth.complete_in_job(required,reply))
             reviews.update(keys)
     return reviews
 
@@ -473,9 +478,10 @@ def context(state,task):
         if 'depthPlan' in state and task['intent']!='scenario':
             targets=state['depthPlan']['targets']
             job['depth']={p['key']:dict(targets[p['key']]) for p in task['paths']}
-            if task['intent']=='follow-up':
-                progress=depth.coverage(state,job['depth'])
-                for key,request in job['depth'].items():
+            progress=depth.coverage(state,job['depth'])
+            for key,request in job['depth'].items():
+                request['required']=progress[key]['required']
+                if task['intent']=='follow-up':
                     request['focus']=progress[key]['missing']+progress[key]['conflicts']
         groups=state.get('inventoryCheck',{}).get('shared',[])
         relevant=survey.annotations(groups,[p['key'] for p in task['paths']])

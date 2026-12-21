@@ -208,3 +208,61 @@ class Depth(unittest.TestCase):
         self.assertNotIn(probe,report['depthCoverage']['openProbes'])
         self.assertIn(dict(reason='unmappedProbes',count=1),report['blockers'])
         self.assertIn('Уточните карту',audit_view.render(report))
+
+    def test_retry_cannot_erase_off_map_operation(self):
+        s=self.start()
+        s=program(s,list(map(answer,s['jobs'])))
+        failed=next(j for j in s['jobs'] if 'probes' in j)
+        p=failed['probes'][0]
+        observation=dict(key=p['key'],status='checked',at=p['source'],note='off-map')
+        while s['jobs']:
+            replies=[]
+            for j in s['jobs']:
+                if j==failed:
+                    row=dict(token=j['token'],unavailable='interrupted')
+                elif p in j.get('probes',[]):
+                    row=dict(answer(j),probes=[dict(observation,unmapped=True)])
+                else:
+                    row=answer(j)
+                replies.append(row)
+            s=program(s,replies)
+        s=program(s,retry=True)
+        s=program(s,[dict(answer(s['jobs'][0]),probes=[dict(observation,note='seen')])])
+        report=program(s,report=True)
+        self.assertEqual(report['depthCoverage']['unmapped'],[p])
+        self.assertIn('off-map',audit_view.render(report))
+        self.assertIn(dict(reason='unmappedProbes',count=1),report['blockers'])
+
+    def test_discovered_stage_extends_both_blind_reviews(self):
+        s=self.start(critical=['E1'])
+        s=program(s,list(map(answer,s['jobs'])))
+        replies=[]
+        for j in s['jobs']:
+            row=answer(j)
+            if 'depth' in j:
+                proof=chain('E1')
+                proof['stages']['background']=dict(at='daemon.py:1',note='job')
+                if j['intent']=='trace':
+                    proof['stages']['lifetime']=dict(at='daemon.py:2',note='shutdown')
+                row['traces']=[proof]
+            replies.append(row)
+        s=program(s,replies)
+        while s['phase']=='interim':
+            s=program(s,list(map(answer,s['jobs'])))
+        self.assertEqual(program(s,report=True)['criticalRemaining'],['E1'])
+        pending=[j for j in s['jobs'] if j['intent']=='independent']
+        self.assertEqual(len(pending),1)
+        self.assertIn('lifetime',pending[0]['depth']['E1']['required'])
+        self.assertNotIn('shutdown',str(pending[0]))
+
+    def test_no_redundant_gap_job_after_blind_retries(self):
+        from program import follow_up
+        state=self.start(critical=['E1'])
+        state['phase']='follow-up'
+        report=dict(untouched=['E1'],unattempted=[],rules=[],areas=[])
+        jobs=list(follow_up(state,report))
+        self.assertEqual([j['intent'] for j in jobs if any(
+            p['key']=='E1' for p in j.get('paths',[]))],['independent','independent'])
+        report['unattempted']=[dict(id='DEV-001',paths=['E1'],scope='operation',target='sample')]
+        jobs=list(follow_up(state,report))
+        self.assertTrue(any(j.get('focus') for j in jobs if j['intent']=='follow-up'))

@@ -240,7 +240,16 @@ def validate(job,reply,bounds=None):
             seen.add(identity)
 
 
-def complete_in_job(job,reply):
+def requirements(state):
+    required={key:set(row['required']) for key,row in state['depthPlan']['targets'].items()}
+    for item in state['history']:
+        for trace in item['reply'].get('traces',[]):
+            for key in trace['paths']:
+                required[key].update(trace['stages'])
+    return required
+
+
+def complete_in_job(required,reply):
     """Critical reviews must independently cover the chain in each blind assignment."""
     result=set()
     for trace in reply.get('traces',[]):
@@ -248,7 +257,7 @@ def complete_in_job(job,reply):
         if any('gap' in row for row in stages.values()):
             continue
         for key in trace['paths']:
-            if set(job['depth'][key]['required'])<=stages.keys():
+            if required[key]<=stages.keys():
                 result.add(key)
     return result
 
@@ -267,10 +276,13 @@ def coverage(state,keys=None):
     plan=state['depthPlan']
     observations=defaultdict(lambda:defaultdict(list))
     probes={}
+    unmapped={}
     for record in state['history']:
         reply=record['reply']
         for row in reply.get('probes',[]):
             probes[row['key']]=row
+            if row.get('unmapped'):
+                unmapped[row['key']]=row
         for trace in reply.get('traces',[]):
             for key in trace['paths']:
                 if keys is not None and key not in keys:
@@ -307,7 +319,7 @@ def coverage(state,keys=None):
     opened=[key for key,row in paths.items() if row['missing'] or row['conflicts']]
     return dict(paths=paths,stages=counts,open=opened,complete=len(paths)-len(opened),summary=preview(plan),
                 probes=plan['probes'],openProbes=unresolved,probeResults=probes,
-                unmapped=[p for p in plan['probes'] if probes.get(p['key'],{}).get('unmapped')])
+                unmappedEvidence=unmapped,unmapped=[p for p in plan['probes'] if p['key'] in unmapped])
 
 
 def section(result):
@@ -342,6 +354,10 @@ def section(result):
     parts.append('<details class="block"><summary>Фоновые процессы, длительные операции и восстановление</summary>')
     for probe in result['probes']:
         answer=result['probeResults'].get(probe['key'],{})
+        prior=result['unmappedEvidence'].get(probe['key'])
+        if prior and prior!=answer:
+            parts.append(f'<p>Вне карты · {escape(prior["key"])} · {escape(prior["at"])} '
+                         f'{escape(prior["note"])}</p>')
         parts.append(f'<p>{escape(probe["key"])} · {STAGES[probe["stage"]]} · <code>{escape(probe["source"])}</code> · '
                      f'{escape(answer.get("status","Нет ответа"))} {escape(answer.get("at",""))} '
                      f'{escape(answer.get("note",""))}</p>')
