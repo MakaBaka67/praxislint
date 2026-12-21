@@ -82,6 +82,8 @@ echo "$out/demo.html"
 
 Use [chains](docs/flows.md) to group confirmed operations by shared stages and outcomes. With a measured reading budget, replay receipts to assign unused reads to unfinished operations. Reading progress is separate from audit coverage. Use [program --revisit-scenarios](docs/program.md) to resume standalone questions in a finished Exhaustive queue while keeping prior evidence.
 
+At a handoff or when retrying a side effect, compare the actual effect, the signal the consumer sees and the next action it can safely take. Look for a single signal that can hide outcomes requiring different actions. Check safeguards on both sides before reporting a defect. See the [worked example](docs/flows.md).
+
 ## Навыки для команды
 
 После сборки распакуйте `praxislint-skills.zip` во временную папку. Сверьте содержимое. Для Codex поместите нужные каталоги целиком в `.agents/skills/` целевого проекта через обычное ревью. В исходной папке skills отсутствуют генерируемые справочники. Каждый навык в ZIP автономен.

@@ -35,7 +35,7 @@ def snapshot(repo,revision,include=()):
     return dict(revision=revision,stats=dict(stats),expectedContracts=sorted(expected),files=files)
 
 
-def lines(files,mode,args):
+def records(files,mode,args):
     if mode in ('tree','find'):
         require((mode=='tree' and len(args)<=1) or (mode=='find' and len(args) in (1,2)),
                 'Use tree [pattern] or find pattern [path pattern]')
@@ -44,48 +44,57 @@ def lines(files,mode,args):
         for name,body in sorted(files.items()):
             if mode=='tree':
                 if pattern.search(name):
-                    yield f'{name} ({len(body)})'
+                    yield f'{name} ({len(body)})', None
             elif paths is None or paths.search(name):
                 for n,line in enumerate(body,1):
                     if pattern.search(line):
-                        yield f'{name}:{n} {line}'
+                        yield f'{name}:{n} {line}', (name,n)
         return
     require(mode=='show' and args,'Expected show path[:start-end,...]')
     for item in args:
         name,_,span=item.partition(':')
         if name not in files:
-            yield 'unavailable '+name
+            yield 'unavailable '+name, None
             continue
         body=files[name]
-        yield name
+        yield name, None
         for part in (span or '1-').split(','):
             require(re.fullmatch('[1-9][0-9]*(?:-[0-9]*)?',part),'Invalid line range')
             a,sep,b=part.partition('-')
             start=int(a)
             end=int(b or (len(body) if sep else a))
             for n in range(start,min(end,len(body))+1):
-                yield f'{n} {body[n-1]}'
+                yield f'{n} {body[n-1]}', (name,n)
 
 
-def serve(files,mode,args,remaining):
+def lines(files,mode,args):
+    for line,_ in records(files,mode,args):
+        yield line
+
+
+def serve(files,mode,args,remaining,*,delivered=None):
     cap=min(MAX_REPLY,remaining)
     require(cap>0,'Byte budget exhausted')
     buf=bytearray()
-    for line in lines(files,mode,args):
+    for line,location in records(files,mode,args):
         buf.extend((line+'\n').encode())
         if len(buf)>cap:
             break
+        if location is not None and delivered is not None:
+            delivered.append(location)
     if not buf:
         buf.extend(b'\n')
     return buf[:cap].decode(errors='ignore'),len(buf)>cap
 
 
-def start(directory,repo,revision,include=()):
+def start(directory,repo,revision,include=(),*,track=False):
     data=snapshot(repo,revision,include)
     folder=Path(directory)
     folder.mkdir()
     (folder/'snapshot.json').write_text(json.dumps(data,ensure_ascii=False),encoding='utf8')
     (folder/'usage.json').write_text(json.dumps(dict(reads=0,bytes=0,reviewers=1,revision=revision,snapshot=discovery.fingerprint(data['files']))),encoding='utf8')
+    if track:
+        (folder/'delivery').mkdir()
     return dict(revision=revision,stats=data['stats'],limits=LIMITS,
                 missingContracts=sorted(set(data['expectedContracts'])-data['files'].keys()))
 
@@ -112,14 +121,20 @@ def request(directory,mode,args):
         data=read(folder/'snapshot.json')
         require(usage['revision']==data['revision'],'Changed revision')
         require(usage['snapshot']==discovery.fingerprint(data['files']),'Changed input')
-        body,truncated=serve(data['files'],mode,args,limits['bytes']-usage['bytes'])
+        track=(folder/'delivery').is_dir()
+        delivered=[] if track else None
+        body,truncated=serve(data['files'],mode,args,limits['bytes']-usage['bytes'],delivered=delivered)
         usage['reads']+=1
         usage['bytes']+=len(body.encode())
         tmp=lock/'usage.json'
         tmp.write_text(json.dumps(usage),encoding='utf8')
+        if track:
+            from benchmark.delivery import record
+            record(folder,usage,data['files'],mode,delivered)
         tmp.replace(ledger)
         return body,truncated,usage
     finally:
+        (lock/'receipt.json').unlink(missing_ok=True)
         (lock/'usage.json').unlink(missing_ok=True)
         lock.rmdir()
 
@@ -131,13 +146,14 @@ def main():
     init=commands.add_parser('start')
     init.add_argument('repo')
     init.add_argument('revision')
+    init.add_argument('--track',action='store_true',help='Record complete source line coordinates for later analysis')
     init.add_argument('--include-json',action='append',default=[])
     for mode in ('tree','show','find'):
         commands.add_parser(mode).add_argument('args',nargs='*')
     args=parser.parse_args()
     try:
         if args.mode=='start':
-            print(json.dumps(start(args.directory,args.repo,args.revision,args.include_json)))
+            print(json.dumps(start(args.directory,args.repo,args.revision,args.include_json,track=args.track)))
         else:
             body,cut,usage=request(args.directory,args.mode,args.args)
             limits=bounds(Path(args.directory))

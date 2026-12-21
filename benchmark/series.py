@@ -253,7 +253,7 @@ def score(study,runs,mapping,q,first,check,other):
                 rechecked=len(secondary),disputed=sum(bool(r['disagreements']) for r in rows))
 
 
-def start(folder,manifest,mapping,snapshot,repeats):
+def start(folder,manifest,mapping,snapshot,repeats,*,track=False):
     study=plan(manifest,mapping,snapshot,repeats)
     folder.mkdir()
     save(folder/'study.json',study)
@@ -263,6 +263,8 @@ def start(folder,manifest,mapping,snapshot,repeats):
             dest.mkdir(parents=True)
             save(dest/'job.json',job)
             save(dest/'snapshot.json',snapshot)
+            if track:
+                (dest/'delivery').mkdir()
             save(dest/'usage.json',dict(revision=manifest['revision'],snapshot=study['snapshot'],
                                         reads=0,bytes=0,reviewers=1))
     return study
@@ -289,7 +291,8 @@ def main():
     d=args.directory
     try:
         if args.action=='start':
-            study=start(d,read(args.manifest),read(args.map),read(args.window/'snapshot.json'),args.repeats)
+            study=start(d,read(args.manifest),read(args.map),read(args.window/'snapshot.json'),args.repeats,
+                        track=(args.window/'delivery').is_dir())
             print('Unresolved references:',study['inventory']['unresolved'])
             return
         study=read(d/'study.json')

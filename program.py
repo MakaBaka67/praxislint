@@ -577,7 +577,8 @@ def context(state,task):
         lens='reverse'
     if lens:
         job.update(lens=lens,direction=survey.LENSES[lens])
-    if task['intent']=='scenario' and state.get('discoverPromises'):
+    if task['intent']=='scenario' and (state.get('discoverPromises') or
+                                        invariants.needs_handoff_check(task['flow'])):
         job['guidance']=invariants.guidance(task['flow'])
     if task['role']=='trace':
         if 'depthPlan' in state and task['intent']!='scenario':

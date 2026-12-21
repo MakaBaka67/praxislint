@@ -111,6 +111,13 @@ def section(data):
     return ''.join(lines)+'</details>'
 
 
+def needs_handoff_check(flow):
+    """The next decision depends on a transfer or repeating an effect."""
+    traits=set(flow['traits'])
+    return 'handoff' in traits or ('retry' in traits and bool(
+        traits & {'effect','durable','destructive','queue','artifact'}))
+
+
 def guidance(flow):
     """Portable review prompts. Keep the frozen scenario list backward compatible."""
     traits=set(flow['traits'])
@@ -122,6 +129,11 @@ def guidance(flow):
     if traits & {'effect','handoff','queue','durable','retry','remote'}:
         hints.append('Проследи границу принятия, подтверждение и повторное чтение на обеих сторонах. '
                      'Различай отказ до эффекта, неизвестный исход и позднее сообщение.')
+    if needs_handoff_check(flow):
+        hints.append('Какой результат создан и сохранён? Что видит потребитель и по какому признаку? '
+                     'Какое действие он вправе выполнить дальше? Проверь, не скрывает ли один сигнал '
+                     'разные исходы, требующие разных действий. Сошлись на обе стороны границы '
+                     'и проверь защиту или соседний штатный случай.')
     if traits & {'stream','deadline','remote','scheduled'}:
         hints.append('Разбери зависание на каждом этапе, включая обработку ошибок и завершение. '
                      'Кто остановит ожидание и сколько работы останется?')

@@ -134,7 +134,7 @@ class Team(unittest.TestCase):
             info=trial.prepare('parcel',folder/'repo')
             repo=folder/'repo'/'project'
             revision=info['revision']
-            window.start(folder/'snapshot',repo,revision)
+            window.start(folder/'snapshot',repo,revision,track=True)
             p=plan(7)
             p['inventory']['revision']=p['audit']['revision']=revision
             p['inventoryDigest']=discovery.fingerprint(p['inventory'])
@@ -153,7 +153,9 @@ class Team(unittest.TestCase):
                     self.assertEqual(len(job['paths']),5)
                 key=next(iter(job['paths']))
                 used.add(key)
-                _,_,meter=window.request(dest_i,'tree',[])
+                from benchmark.delivery import counts
+                _,_,meter=window.request(dest_i,'show',['README.md:1'])
+                self.assertEqual(counts(dest_i),{('README.md',1):1})
                 self.assertEqual(meter['reads'],1)
                 a=example()[1]
                 a['revision']=revision

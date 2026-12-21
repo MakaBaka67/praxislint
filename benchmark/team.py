@@ -93,6 +93,8 @@ def main():
             save(dest/'usage.json',dict(reads=0,bytes=0,reviewers=1,revision=study['revision'],
                                         snapshot=study['snapshot']))
             save(dest/'snapshot.json',snapshot)
+            if study.get('track'):
+                (dest/'delivery').mkdir()
         if args.mode=='start':
             require(args.map and args.window,'Supply --map and --window')
             snapshot=read(args.window/'snapshot.json')
@@ -100,6 +102,8 @@ def main():
             study=prepare(read(args.map),snapshot['files'],dict(trial.LIMITS,items=None,reviewers=count+1),
                           snapshot.get('expectedContracts',[]))
             require(study['revision']==snapshot['revision'],'Different revision')
+            if (args.window/'delivery').is_dir():
+                study['track']=True
             folder.mkdir()
             save(folder/'study.json',dict(study,seal=discovery.fingerprint(study)))
             for i in range(count):

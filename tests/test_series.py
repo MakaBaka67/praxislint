@@ -159,7 +159,7 @@ class Repeated(unittest.TestCase):
             import discovery
             mapping=discovery.discover(repo,meta['revision'])
             save(root/'map.json',mapping)
-            window.start(root/'source',repo,meta['revision'])
+            window.start(root/'source',repo,meta['revision'],track=True)
             m=read(root/'fixture/judge.json')
             m['limits'].update(reviewers=2,items=None)
             save(root/'manifest.json',m)
@@ -168,7 +168,9 @@ class Repeated(unittest.TestCase):
                 return subprocess.check_output([sys.executable,'-m','benchmark.series',folder,*args])
             run('start','--manifest',root/'manifest.json','--window',root/'source','--map',root/'map.json')
             for job in folder.glob('*/*/job.json'):
-                window.request(job.parent,'tree',[])
+                from benchmark.delivery import counts
+                window.request(job.parent,'show',['README.md:1'])
+                self.assertEqual(counts(job.parent),{('README.md',1):1})
                 save(job.parent/'answer.json',dict(visited=[],items=[],unknowns=['unknown']))
             run('mix')
             run('second')
