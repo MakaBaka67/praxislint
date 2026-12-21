@@ -333,5 +333,44 @@
     "jointmodel",
     "liveaccess",
     "fallible"
+  ],
+  "CLI · предварительный просмотр": [
+    "cli",
+    "machineout",
+    "fallible",
+    "preview"
+  ],
+  "CLI · запись с потерей ответа": [
+    "cli",
+    "machineout",
+    "fallible",
+    "remote",
+    "effect",
+    "uncertain",
+    "credential"
+  ],
+  "Миграция при выпуске": [
+    "prod",
+    "deploy",
+    "k8s",
+    "process",
+    "schema",
+    "state",
+    "fallible"
+  ],
+  "Поток · один маршрут": [
+    "service",
+    "stream",
+    "ai",
+    "remote",
+    "billed"
+  ],
+  "Поток · возможна смена модели": [
+    "service",
+    "stream",
+    "ai",
+    "remote",
+    "billed",
+    "reroute"
   ]
 }
