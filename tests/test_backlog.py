@@ -228,3 +228,14 @@ class Portable(unittest.TestCase):
         self.assertEqual(returned['items'][0]['lane'],'review')
         refreshed=project(decisions=[decision(key,status='accepted',reason='updated')])
         self.assertEqual(backlog.build(current,refreshed,returned)['items'][0]['lane'],'accepted')
+
+    def test_merge_can_require_owner_review_of_alternative_fixes(self):
+        data=report(risk(),risk(id='API-004',fix='change contract'))
+        before=backlog.build(data,project())
+        a,b=[i['key'] for i in before['items']]
+        merge={'into':a,'from':[b],'reason':'one failure','review':'Which contract applies?'}
+        out=backlog.build(data,project(merges=[merge],decisions=[decision(a,status='accepted')]),before)
+        item,=out['items']
+        self.assertEqual(item['lane'],'review')
+        self.assertIn(merge['review'],backlog.html(out))
+        self.assertIn(merge['review'],backlog.markdown(out))

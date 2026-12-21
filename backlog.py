@@ -53,7 +53,9 @@ def validate_project(project):
 
     members, aliases = set(), set()
     for name, group in unique(project.get('merges', []), 'into').items():
-        fields(group, 'into from reason')
+        fields(group, 'into from reason', 'review')
+        if 'review' in group:
+            text(group['review'])
         text(group['reason'])
         others = strings(group['from'])
         require(others and others == group['from'], 'Expected merge sources')
@@ -212,6 +214,8 @@ def build(report, project, previous=None):
         priority = min((e['priority'] for e in evidence if 'priority' in e), default=None)
         decision = decisions.get(name)
         reasons = review_reasons(decision, project)
+        if group and group.get('review'):
+            reasons.append(group['review'])
         if target in groups and target not in active:
             reasons.append('Не все ключи для объединения найдены')
         dimensions = ('backlogKey category priority title ' + DETAILS).split()
