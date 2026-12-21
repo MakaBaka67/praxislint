@@ -126,6 +126,10 @@ class P4(unittest.TestCase):
         self.assertEqual(len(r['clarificationCoverage']['open']),1)
         self.assertIn('may fail',audit_view.render(r))
         self.assertIn(dict(reason='unansweredClarifications',count=1),r['blockers'])
+        b=backlog.build(r,dict(id='strip'))
+        self.assertEqual([v['id'] for v in b['questions'] if v['id'].startswith('evidence/')],['evidence/docs'])
+        import evidence_requests
+        self.assertTrue(evidence_requests.build(b)['requests'])
         t=program(s,revisit=True)
         self.assertEqual([q['kind'] for j in t['jobs'] for q in j.get('recheck',[])],['docs'])
 

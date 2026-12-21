@@ -3,7 +3,7 @@ from collections import defaultdict
 from html import escape
 
 import depth
-from assessment import array, fields, require, text
+from assessment import array, fields, require, strings, text
 from discovery import fingerprint
 
 
@@ -106,3 +106,39 @@ def section(data):
         for a in q['history']:
             rows.append('<p>'+escape(a.get('at',''))+' · '+escape(a['note'])+'</p>')
     return ''.join(rows)+'</details>'
+
+
+def for_backlog(data):
+    """Keep explicit unknowns reachable in the next evidence collection round."""
+    require(isinstance(data,dict),'Expected clarification coverage')
+    pending=set(strings(data.get('open',[])))
+    for q in array(data.get('questions',[])):
+        require(isinstance(q,dict),'Expected a clarification')
+        key=text(q.get('key'))
+        status=q.get('status')
+        require(status in ('unknown','unanswered','excluded','verified')
+                and (key in pending)==(status in ('unknown','unanswered')),
+                'Inconsistent clarification status')
+        if key not in pending:
+            continue
+        pending.remove(key)
+        kind=q.get('kind')
+        require(kind in ('docs','test','fact'),'Unexpected clarification type')
+        history=array(q.get('history',[]))
+        path=text(q.get('path'))
+        if kind=='fact':
+            target=text(q.get('target'))
+            prompt='Уточнить факт '+text(q.get('fact'))+' и повторить '+text(q.get('rule'))
+            source=path
+        else:
+            target=text(q.get('promise'))
+            prompt='Сверить руководство с реализацией' if kind=='docs' else 'Найти проверку всей последовательности'
+            source=text(q.get('source'))
+        if history:
+            require(isinstance(history[-1],dict),'Expected an evidence response')
+            prompt+=' · '+text(history[-1].get('note'))
+        paths=strings(q.get('paths',[path]))
+        require(path in paths,'Unexpected clarification path')
+        yield dict(id='evidence/'+kind,key=key,scope='operation',category='question',target=target,
+                   paths=paths,status='UNKNOWN',source=source,nextCheck=prompt)
+    require(not pending,'Missing clarification')

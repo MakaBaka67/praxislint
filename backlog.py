@@ -366,6 +366,9 @@ def build(report, project, previous=None):
     require(report.get('projectId') in (None, project_id), 'Wrong project')
     old = previous_items(previous, project_id)
     current, questions = candidates(report, project)
+    if 'clarificationCoverage' in report:
+        from recheck import for_backlog
+        questions.extend(for_backlog(report['clarificationCoverage']))
     scenario=report.get('scenarioCoverage',{})
     require(isinstance(scenario,dict),'Invalid scenario coverage')
     operations={}

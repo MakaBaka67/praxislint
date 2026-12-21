@@ -497,6 +497,9 @@ def revisit_depth(state,data):
     incomplete=set(progress['open'])
     if state.get('discoverPromises'):
         incomplete.update(invariants.review(state)['open'])
+        attempted={p for row in data[0] if row['scope']=='operation' and row['status']!='N/A'
+                   for p in row['paths']}
+        incomplete.update(paths.keys()-attempted)
     gaps=[paths[k] for k in paths if k in incomplete and k not in blind]
     queue.extend(dict(role='trace',intent='follow-up',paths=g) for g in chunks(gaps,size))
     queue.extend(depth.assignments(progress['openProbes'],size))
