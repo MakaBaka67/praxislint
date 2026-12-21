@@ -2,7 +2,7 @@
 
 **Choose engineering practices by risk. Turn evidence into reviewable tasks.**
 
-Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](catalog.html) locally or run the Python examples below. Two optional agent skills use the same rules. The optional map command reads a local Git commit. Coverage tracks each entry, path and rule. The CLI makes no model calls. Reviewers remain responsible for scope and findings.
+Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](catalog.html) locally or run the Python examples below. Two optional agent skills use the same rules. The optional map command reads a local Git commit. Coverage tracks each entry, path and rule. The wave command allocates disjoint review jobs, validates responses and reserves an independent check for high-priority findings. The CLI makes no model calls. Reviewers remain responsible for scope and findings.
 
 ## Как начать за минуту
 
@@ -43,6 +43,8 @@ python3 bundle.py
 ## Карта операций и глубокий аудит
 
 Попросите навык «Проведи глубокий аудит проекта по PraxisLint и покажи, что осталось проверить». Агент сам строит [карту операций](docs/deep.md), уточняет границы по коду и распределяет проверки по риску. Для небольшого PR достаточно обычного ревью.
+
+Если среда и поручение разрешают делегирование, навык сам выдаёт [задания по волнам](docs/waves.md). Код распределяет операции, проверяет ответы и запоминает остаток. Нативных исполнителей запускает агент-координатор. Состояние можно сохранить локально и продолжить со следующего ответа. Без делегирования тот же порядок доступен одному исполнителю. Для воспроизводимой проверки см. [протокол CLI](docs/usage.md#волны-ревью).
 
 Для просмотра учебной карты без доступа к чужому проекту выполните в доверенной копии.
 

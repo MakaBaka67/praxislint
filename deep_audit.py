@@ -48,6 +48,28 @@ def matrix(scope):
     return cells, by_kind, partial
 
 
+def merge_partitions(tasks, operations):
+    # A difference in applicability splits profiles, not a shared defect.
+    parents = {(op['component'],op['operation']):op['parentOperation']
+               for op in operations if 'parentOperation' in op}
+    merged = {}
+    for task in tasks:
+        component, name = task['component'], task['operation']
+        parent = parents.get((component,name),name)
+        key = (component,parent,task['cause'],task['consequence'],task['subgroup'])
+        if key not in merged:
+            merged[key] = dict(task,operation=parent)
+            continue
+        target = merged[key]
+        target['priority'] = min(target['priority'],task['priority'])
+        target['evidence'].extend(task['evidence'])
+        for field in ('ids','adoptedIDs','proposalIDs','fixes','acceptance'):
+            for value in task[field]:
+                if value not in target[field]:
+                    target[field].append(value)
+    return list(merged.values())
+
+
 def coverage(data):
     fields(data, 'inventory inventoryDigest audit', 'excluded budget')
     request = data['audit']
@@ -74,7 +96,7 @@ def coverage(data):
     meta, operations = [], []
     for unit in array(request['operations']):
         fields(unit,'component operation entries paths',
-               'source effect risk reason facts events complete eventSource observations')
+               'source effect risk reason facts events complete eventSource observations parentOperation')
         entries = claim(unit['entries'])
         require(entries == unit['entries'], 'Non-canonical entry IDs')
         paths = strings(unit['paths'])
@@ -89,6 +111,10 @@ def coverage(data):
         else:
             require(entries and len(info)==1 and 'observations' not in unit,
                     'Confirm the operation before recording evidence')
+        if 'parentOperation' in unit:
+            info['parentOperation'] = text(unit['parentOperation'])
+            require(text(unit['operation']).startswith(info['parentOperation']+' ['),
+                    'Invalid partition name')
         meta.append(dict(info, confirmed=confirmed))
         operations.append({k:v for k,v in unit.items() if k not in info})
     # A project with no signals remains an explicit discovery gap.
@@ -138,13 +164,16 @@ def coverage(data):
                 unassigned=sorted(remaining,key=lambda k:int(k[1:])), excluded=exclusions,
                 operations=results, states=Counter(o['state'] for o in results),
                 coverageByKind=counts, nextBatch=backlog[:budget], deferred=backlog[budget:],
-                tasks=report['tasks'], followUps=report['followUps'])
+                tasks=merge_partitions(report['tasks'],results), followUps=report['followUps'])
 
 
 def render(data):
     """Self-contained, inert view. Never interpolate project data as markup."""
+    return render_coverage(data,coverage(data))
+
+
+def render_coverage(data,result):
     from html import escape as e
-    result = coverage(data)
     labels = {'candidate':'Кандидат','pending':'В очереди','incomplete':'Начата','assessed':'Проверена'}
     lookup = {r['id']:r for r in data['inventory']['entries']}
     title = 'Карта операций'
@@ -157,6 +186,9 @@ def render(data):
              h1,h2{line-height:1.2}small{color:#465d70}summary{cursor:pointer;font-weight:650}
              details,article{margin:10px 0;background:white;border-radius:9px;padding:15px}
              details details{border:1px solid #dfe8ef}b{color:#00665e}
+             .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px}
+             .metrics article{margin:0;border-top:3px solid #05786b}
+             .metrics b{font-size:1.55rem;display:block}a{color:#005d63}
              .FAIL{color:#a32829}.UNKNOWN,.PARTIAL{color:#955200}</style>""",
              '<b>PraxisLint · '+e(result['revision'])+'</b><h1>'+title+'</h1>',
              f"<p>Входов {len(lookup)} · операций {len(result['operations'])} · "
@@ -178,7 +210,7 @@ def render(data):
     for exc in result['excluded']:
         parts.append('<p>Исключено · '+', '.join(map(entry, exc['entries']))+' · '+
                      e(exc['reason'])+' · '+e(exc['source'])+'</p>')
-    parts.append('<h2>Операции и пути</h2>')
+    parts.append('<h2 id="matrix">Операции и пути</h2>')
     for op in result['operations']:
         parts.append('<details><summary>'+e(op['component'])+' / '+e(op['operation'])+' · '+
                      labels[op['state']]+' · '+str(len(op['matrix']))+'</summary>')
@@ -199,11 +231,14 @@ def render(data):
                                                      row.get('nextCheck','')]))+'</p>')
             parts.append('</details>')
         parts.append('</details>')
-    parts.append('<h2>Задачи</h2>')
+    parts.append('<h2 id="tasks">Задачи</h2>')
     for task in result['tasks']:
         parts.append('<article><b>'+e(' · '.join(task[k] for k in ('priority','component','operation')))+
                      '</b><p>Принято · '+e(', '.join(task['adoptedIDs']) or '—')+
                      '　Пилот · '+e(', '.join(task['proposalIDs']) or '—')+'</p><p>'+e(task['cause']+' → '+task['consequence'])+'</p><p>'+
-                     e(' '.join(task['fixes']))+'</p>Приёмка · '+e(' '.join(task['acceptance']))+'</article>')
+                     e(' '.join(task['fixes']))+'</p>Приёмка · '+e(' '.join(task['acceptance']))+
+                     '<p>Пути · '+e(', '.join(dict.fromkeys(row['path'] for row in task['evidence'])))+
+                     '</p><small>'+e(' · '.join(dict.fromkeys(row['source'] for row in task['evidence'])))+
+                     '</small></article>')
     parts.append('<small>Каталог · '+e(result['digest'])+'</small></html>')
     return '\n'.join(parts)

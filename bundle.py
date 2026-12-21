@@ -12,6 +12,8 @@ from praxislint import ROOT, CAT, LEVELS, VERSION, digest, expand_events, load
 INIT = 'praxislint-init'
 REVIEW = 'praxislint-review'
 POLICY = 'agents/openai.yaml'
+RUNTIME = ('discovery.py','assessment.py','praxislint.py','deep_audit.py','waves.py','runner.py')
+EXTRA = ('rules.tsv','sources.tsv','examples.json')
 COMMON = ('profile.md', 'routing.md', 'report.md')
 TABLES = ('ids.tsv', 'facts.tsv', 'events.tsv', 'mapping.tsv')
 
@@ -75,8 +77,12 @@ def _files():
         base = ROOT / 'skills' / skill
         yield skill + '/SKILL.md', (base / 'SKILL.md').read_bytes()
         if skill == REVIEW:
-            yield skill + '/scripts/discovery.py', (ROOT / 'discovery.py').read_bytes()
-            yield skill + '/references/deep.md', (ROOT / 'docs/deep.md').read_bytes()
+            for name in RUNTIME:
+                yield skill + '/scripts/' + name, (ROOT / name).read_bytes()
+            for name in EXTRA:
+                yield skill + '/references/' + name, (CAT / name).read_bytes()
+            for name in ('deep.md','waves.md'):
+                yield skill + '/references/' + name, (ROOT / 'docs' / name).read_bytes()
         if skill == INIT:
             yield skill + '/' + POLICY, (base / POLICY).read_bytes()
         yield skill + '/LICENSE', (ROOT / 'LICENSE').read_bytes()
@@ -112,7 +118,8 @@ def validate(items):
     expected = {skill + '/' + n for skill in (INIT, REVIEW)
                 for n in required | {'SKILL.md', 'LICENSE'}}
     expected.add(INIT + '/' + POLICY)
-    expected.update({REVIEW + '/scripts/discovery.py', REVIEW + '/references/deep.md'})
+    expected.update(REVIEW + '/scripts/' + name for name in RUNTIME)
+    expected.update(REVIEW + '/references/' + name for name in (*EXTRA,'deep.md','waves.md'))
     if expected != items.keys():
         raise ValueError(f'Состав архива: {sorted(expected ^ items.keys())}')
     for skill in (INIT, REVIEW):

@@ -197,6 +197,8 @@ def main():
     actions = parser.add_subparsers(dest='action', required=True)
     for name in ('check','build','plan','report'):
         actions.add_parser(name)
+    from waves import configure
+    configure(actions.add_parser('wave'))
     actions.add_parser('coverage').add_argument('--html',action='store_true')
     from discovery import discover, parser_args
     parser_args(actions.add_parser('map'))
@@ -216,7 +218,16 @@ def main():
             print('OK:', len(load()[2]), 'rules', digest())
         else:
             payload = strict_json(sys.stdin.read())
-            if args.action == 'coverage':
+            if args.action == 'wave':
+                from waves import wave, render_session
+                if args.html:
+                    if args.limit is not None or args.width is not None or args.reply:
+                        raise ValueError('Use --html on a saved session')
+                    print(render_session(payload))
+                    return
+                answers = [strict_json(path.read_text(encoding='utf8')) for path in args.reply]
+                result = wave(payload, answers, args.limit, args.width, args.export)
+            elif args.action == 'coverage':
                 from deep_audit import coverage, render as render_coverage
                 if args.html:
                     print(render_coverage(payload))
