@@ -1,6 +1,7 @@
 """Standalone Russian audit report. Only local anchors and static styles are active."""
 from collections import Counter, defaultdict
 from html import escape
+import json
 
 CATEGORIES = {'defect': 'Дефекты', 'risk': 'Риски', 'recommendation': 'Рекомендации',
               'opportunity': 'Возможности улучшения'}
@@ -75,7 +76,6 @@ def evidence(rows):
         if row.get('profileSource'):
             parts.append(f'<small>Основание профиля · {e(row["profileSource"])}</small>')
         if row.get('profile'):
-            import json
             parts.append('<details><summary>Факты, события и пути</summary><code>'+
                          e(json.dumps(row['profile'],ensure_ascii=False))+'</code></details>')
         if row['decision']:
@@ -126,6 +126,8 @@ def coverage(report):
                      f'<span class="line"><span>Охвачено правил · {done} / {total} '
                      f'<progress aria-label="Охват правил" max="{total}" value="{done}"></progress></span>'
                      f'<span>FAIL · {e(area["fail"])}</span><span>{missing(area)}</span></span></summary>')
+        if 'decided' in area:
+            parts.append(f'<p>Хотя бы один PASS или FAIL · {e(area["decided"])} из {total} ID</p>')
         if area['reason']:
             parts.append(f'<p>{e(area["reason"])}</p>')
         for rule in rules[area['area']]:
@@ -171,6 +173,14 @@ def render(report):
     parts = [HEAD, f'<header><b>PraxisLint · TL;DR</b><h1>Углублённый аудит</h1>'
              f'<p>Ревизия · {e(report["revision"])}</p><div class="metrics">{cards}</div>',
              f'<p>Без PASS или FAIL · <b>MUST {gaps["must"]}</b> · <b>SHOULD {gaps["should"]}</b></p>']
+    if report.get('byKind'):
+        final=sum(x['decided'] for x in report['byKind'].values())
+        reviewed=sum(x.get('overview',False) for x in report['areas'])
+        parts.append(f'<p>Есть PASS или FAIL хотя бы на одном объекте · <b>{final} из {total} ID</b>. '
+                     f'Обзоры направлений · {reviewed} из {len(report["areas"])}.</p>')
+        parts.append('<details><summary>По видам практик · с результатом / рассмотрено / всего</summary>'+
+                     ''.join(f'<p>{e(KINDS[k])} · {e(v["decided"])} / {e(v["reviewed"])} / {e(v["total"])}</p>'
+                             for k,v in report['byKind'].items())+'</details>')
     if ranked:
         first = ranked[0]
         parts.append(f'<p><a href="#first">Первый приоритет · {e(first["priority"])} · {e(first["id"])}</a><br>'
@@ -199,7 +209,12 @@ def render(report):
     questions, strengths = other['question'], other['strength']
     parts.append(f'<h2 id="questions">Открытые вопросы · {len(questions)}</h2>')
     if questions:
-        parts.append(f'<div class="block">Уточните основания до постановки задач.{evidence(questions)}</div>')
+        parts.append('<p>Уточните основания до постановки задач.</p>')
+        by_area=defaultdict(list)
+        for row in questions:
+            by_area[row['id'].split('-')[0]].append(row)
+        for area,rows in sorted(by_area.items()):
+            parts.append(f'<details class="block"><summary>{e(area)} · {len(rows)}</summary>{evidence(rows)}</details>')
     parts.append(f'<h2 id="strengths">Сильные стороны · {len(strengths)}</h2>')
     if strengths:
         parts.append(f'<div class="block">{evidence(strengths)}</div>')

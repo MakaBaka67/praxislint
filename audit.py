@@ -235,6 +235,7 @@ def summarize(state, rules, data):
     for gap in gaps.values():
         missing[gap['id']][gap['level']]+=1
     areas, catalog = {}, []
+    by_kind = {kind:dict(total=0,reviewed=0,decided=0) for kind in pl.KINDS}
     for key,rule in rules.items():
         code = prefix(key)
         row = dict(id=key,area=rule['area'],kind=rule['kind'],requirement=rule['requirement'],
@@ -243,9 +244,12 @@ def summarize(state, rules, data):
                    missingMust=missing[key]['must'],missingShould=missing[key]['should'])
         catalog.append(row)
         area = areas.setdefault(code,dict(code=code,area=rule['area'],reviewed=0,total=0,fail=0,
+                decided=0,overview=code in notes,
                 missingMust=0,missingShould=0,reason=notes.get(code,'Обзор направления не получен')))
-        area['total']+=1
-        area['reviewed']+=bool(counts[key])
+        for group in (area,by_kind[rule['kind']]):
+            group['total']+=1
+            group['reviewed']+=bool(counts[key])
+            group['decided']+=bool(counts[key]['PASS'] or counts[key]['FAIL'])
         area['fail']+=counts[key]['FAIL']
         for field in ('missingMust','missingShould'):
             area[field]+=row[field]
@@ -256,7 +260,7 @@ def summarize(state, rules, data):
                 started=len(touched),untouched=[k for k in paths if k not in touched],
                 unavailable=[item['reply']['unavailable'] for item in state['history']
                              if 'unavailable' in item['reply']],
-                checks=rows,areas=list(areas.values()),rules=catalog,
+                checks=rows,areas=list(areas.values()),rules=catalog,byKind=by_kind,
                 gaps=sorted(gaps.values(),key=lambda g:g['level']))
 
 

@@ -202,3 +202,14 @@ class Portfolio(unittest.TestCase):
         self.assertEqual(context['events'],['architecture.changed'])
         self.assertTrue(context['complete'])
         self.assertIn('diff:3',render(audit(t,export=True)))
+
+    def test_overview_and_counted_checks_are_different(self):
+        s=audit(plan(),limit=1)
+        sub=sample(status='UNKNOWN',nextCheck='inspect data')
+        other=sample(status='N/A')
+        other.update(target='offline',facts=dict(boundary=False))
+        end=audit(s,[practice(s['jobs'][0],sub,other)])
+        out=audit(end,export=True)
+        self.assertEqual(out['byKind']['product'],dict(reviewed=1,decided=0,total=150))
+        self.assertTrue(all(a['overview'] for a in out['areas']))
+        self.assertIn('0 из 181 ID',render(out))
