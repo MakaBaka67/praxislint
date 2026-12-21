@@ -1,0 +1,946 @@
+{
+  "mode": "diff",
+  "revision": "demo-new",
+  "base": "demo-old",
+  "window": "demo-old..demo-new · независимые учебные сценарии",
+  "kinds": ["product", "change", "agent", "maturity"],
+  "adopted": ["ARC-001", "ARC-003", "DOC-001", "DOC-003", "DEV-011", "TST-006", "SEC-003", "PRV-002", "API-002", "DAT-003", "REL-002", "PERF-004", "OBS-001", "OBS-003", "DEL-005", "SUP-011", "OPS-001", "UX-002", "AI-004", "AGT-004", "AGT-006", "AGT-008", "OBS-010"],
+  "operations": [
+    {
+      "component": "export",
+      "operation": "Выгрузка в архив с уведомлением",
+      "paths": ["context.md"],
+      "events": ["architecture.changed", "code.changed", "data.changed"],
+      "complete": true,
+      "eventSource": "diff/export · новый получатель уведомлений",
+      "facts": [
+        {"key": "boundary", "value": true, "source": "Договор интеграции с внешним архивом и шлюзом уведомлений"},
+        {"key": "critical", "value": true, "source": "Регламент запрещает отгрузку без подтверждения архива"}
+      ],
+      "observations": [{
+        "id": "ARC-001",
+        "path": "context.md",
+        "status": "FAIL",
+        "source": "context.md содержит только архив, в трассе есть ещё отправка номера партии в шлюз",
+        "cause": "Карта выгрузки пропускает фоновое уведомление",
+        "consequence": "При смене формата номера партии владелец пропустит второго потребителя",
+        "fix": "Добавить в карту получателя и передаваемое поле",
+        "acceptance": "Для одной партии все получатели из трассы и переданные им поля совпадают с картой выгрузки",
+        "priority": "P2"
+      }]
+    },
+    {
+      "component": "export",
+      "operation": "Выгрузка только в архив",
+      "paths": ["context.md"],
+      "events": ["architecture.changed", "code.changed", "data.changed"],
+      "complete": true,
+      "eventSource": "diff/export · добавлен канал в архив",
+      "facts": [
+        {"key": "boundary", "value": true, "source": "Внешний архив принимает пакет"},
+        {"key": "critical", "value": false, "source": "Владелец допускает повторную выгрузку на следующий день"}
+      ],
+      "observations": [{
+        "id": "ARC-001",
+        "path": "context.md",
+        "status": "PASS",
+        "source": "Трасса и единственная строка карты совпадают «экспортёр → архив → пакет». Отдельная диаграмма не нужна"
+      }]
+    },
+    {
+      "component": "rates",
+      "operation": "Удаление последней внешней связи",
+      "paths": ["docs/flows.md"],
+      "events": ["architecture.changed", "code.changed", "data.changed"],
+      "complete": true,
+      "eventSource": "diff/rates · вместо внешних курсов читается локальная таблица",
+      "facts": [
+        {"key": "critical", "value": true, "source": "Без курса останавливается расчёт"},
+        {"key": "boundary", "value": false, "source": "Теперь расчёт и таблица находятся в одном процессе"}
+      ],
+      "observations": [{
+        "id": "ARC-003",
+        "path": "docs/flows.md",
+        "status": "FAIL",
+        "source": "В сравнении версий удалён последний вызов поставщика, в схеме осталась стрелка к нему",
+        "cause": "В схеме расчёта сохранилась удалённая зависимость",
+        "consequence": "При сбое оператор проверит отключённый источник курсов",
+        "fix": "Убрать связь с поставщиком и указать локальную таблицу",
+        "acceptance": "В карте нет внешнего запроса, путь чтения курса совпадает с трассой локального расчёта",
+        "priority": "P2"
+      }]
+    },
+    {
+      "component": "rates",
+      "operation": "Переименование локальной переменной",
+      "paths": ["docs/flows.md"],
+      "events": ["code.changed"],
+      "complete": true,
+      "eventSource": "diff/rates · в формуле заменено только имя переменной",
+      "facts": [
+        {"key": "critical", "value": true, "source": "Без курса останавливается расчёт"}
+      ],
+      "observations": [{
+        "id": "ARC-003",
+        "path": "docs/flows.md",
+        "status": "N/A",
+        "source": "Сравнение вызовов, входов и выходов формулы подтверждает сохранение всех связей"
+      }]
+    },
+    {
+      "component": "converter",
+      "operation": "Запуск из пакета",
+      "paths": ["cli/help"],
+      "events": ["user.changed", "docs.changed", "code.changed"],
+      "complete": true,
+      "eventSource": "diff/converter · обязательный выбор формата",
+      "facts": [
+        {"key": "shared", "value": true, "source": "Пакет распространяется среди авторов отчётов"}
+      ],
+      "observations": [{
+        "id": "DOC-001",
+        "path": "cli/help",
+        "status": "FAIL",
+        "source": "Пример из --help завершается кодом 2 с требованием указать формат",
+        "cause": "В стартовой команде пропущен обязательный параметр формата",
+        "consequence": "При первом запуске пользователь не получит файл отчёта",
+        "fix": "Добавить в пример формат и показать ожидаемый файл",
+        "acceptance": "В чистом окружении после описанной установки команда из справки создаёт читаемый отчёт в указанном формате",
+        "priority": "P2"
+      }]
+    },
+    {
+      "component": "converter",
+      "operation": "Запуск автономной версии",
+      "paths": ["cli/help"],
+      "events": ["docs.changed"],
+      "complete": true,
+      "eventSource": "diff/converter · добавлен встроенный пример",
+      "facts": [
+        {"key": "shared", "value": true, "source": "Автономная сборка доступна авторам отчётов"}
+      ],
+      "observations": [{
+        "id": "DOC-001",
+        "path": "cli/help",
+        "status": "PASS",
+        "source": "В --help перечислены входной файл, команда и результат. На чистой машине пример создал заявленный CSV без отдельного руководства"
+      }]
+    },
+    {
+      "component": "search",
+      "operation": "Смена размера страницы по умолчанию",
+      "paths": ["api/guide"],
+      "events": ["api.changed", "user.changed", "code.changed"],
+      "complete": true,
+      "eventSource": "diff/search · изменено число результатов без параметра limit",
+      "facts": [
+        {"key": "api", "value": true, "source": "Есть независимый клиент поиска"}
+      ],
+      "observations": [{
+        "id": "DOC-003",
+        "path": "api/guide",
+        "status": "FAIL",
+        "source": "Запрос без limit к коллекции из 80 элементов возвращает 20, справка обещает 50",
+        "cause": "В справке осталось прежнее значение limit",
+        "consequence": "Клиент сочтёт первую страницу неполной и пропустит продолжение",
+        "fix": "Исправить значение и пример перехода к следующей странице",
+        "acceptance": "Запрос из справки без limit возвращает обещанные 20 элементов и рабочую ссылку на следующую страницу",
+        "priority": "P2"
+      }]
+    },
+    {
+      "component": "search",
+      "operation": "Новый порядок сортировки",
+      "paths": ["api/guide"],
+      "events": ["api.changed", "user.changed", "code.changed", "docs.changed"],
+      "complete": true,
+      "eventSource": "diff/search · обратный порядок по дате отражён в контракте",
+      "facts": [
+        {"key": "api", "value": true, "source": "Публичный контракт для независимого клиента"}
+      ],
+      "observations": [{
+        "id": "DOC-003",
+        "path": "api/guide",
+        "status": "PASS",
+        "source": "В контракте API обновлены сортировка по умолчанию и пример. Ответ на данных с разными датами совпал с примером, дублировать его в README не требуется"
+      }]
+    },
+    {
+      "component": "import",
+      "operation": "Предпросмотр загрузки",
+      "paths": ["cli/preview"],
+      "events": ["code.changed", "data.changed"],
+      "complete": true,
+      "eventSource": "diff/import · объединены ветви проверки и записи",
+      "facts": [
+        {"key": "preview", "value": true, "source": "Справка гарантирует отсутствие записи при просмотре"}
+      ],
+      "observations": [{
+        "id": "DEV-011",
+        "path": "cli/preview",
+        "status": "FAIL",
+        "source": "На корректном файле после просмотра в таблице появилась строка",
+        "cause": "Возврат из режима просмотра расположен после записи",
+        "consequence": "Проверка файла изменит рабочие данные до подтверждения",
+        "fix": "Вернуть результат проверки перед вызовом записи",
+        "acceptance": "Корректный файл в режиме просмотра даёт план без записей, запуск применения сохраняет строку один раз",
+        "priority": "P1"
+      }]
+    },
+    {
+      "component": "import",
+      "operation": "Подтверждённая загрузка",
+      "paths": ["cli/preview"],
+      "events": ["code.changed", "data.changed"],
+      "complete": true,
+      "eventSource": "diff/import · обновлена запись разобранного файла",
+      "facts": [
+        {"key": "preview", "value": false, "source": "Команда применения по контракту записывает данные"}
+      ],
+      "observations": [{
+        "id": "DEV-011",
+        "path": "cli/preview",
+        "status": "N/A",
+        "source": "Проверена только запись после подтверждения. Обещание просмотра относится к отдельной команде"
+      }]
+    },
+    {
+      "component": "calendar",
+      "operation": "Проверка перехода месяца",
+      "paths": ["tests/month"],
+      "events": ["code.changed"],
+      "complete": true,
+      "eventSource": "diff/calendar · добавлен тест с подменой часов",
+      "facts": [
+        {"key": "testsuite", "value": true, "source": "Набор тестов календаря запускается целиком или выборочно"}
+      ],
+      "observations": [{
+        "id": "TST-006",
+        "path": "tests/month",
+        "status": "FAIL",
+        "source": "Тест февраля проходит отдельно и падает после теста января, в обратном порядке оба проходят",
+        "cause": "Тест января оставляет общие часы замороженными",
+        "consequence": "Результат проверки февраля зависит от порядка запуска",
+        "fix": "Восстанавливать часы после каждого теста, включая аварийное завершение",
+        "acceptance": "Оба теста проходят отдельно и в обоих порядках, после каждого часы возвращаются к исходному режиму",
+        "priority": "P2"
+      }]
+    },
+    {
+      "component": "calendar",
+      "operation": "Проверка високосного года",
+      "paths": ["tests/month"],
+      "events": ["code.changed"],
+      "complete": true,
+      "eventSource": "diff/calendar · в тестах появились локальные часы",
+      "facts": [
+        {"key": "testsuite", "value": true, "source": "Два теста календаря исполняются в одном процессе"}
+      ],
+      "observations": [{
+        "id": "TST-006",
+        "path": "tests/month",
+        "status": "PASS",
+        "source": "Каждый тест получает свои часы. Результаты отдельных запусков и обоих порядков совпали, изолировать тесты отдельными процессами не нужно"
+      }]
+    },
+    {
+      "component": "catalogue",
+      "operation": "Архивация карточки",
+      "paths": ["archive"],
+      "events": ["access.changed", "code.changed", "data.changed"],
+      "complete": true,
+      "eventSource": "diff/catalogue · добавлена роль читателя",
+      "facts": [
+        {"key": "auth", "value": true, "source": "Политика разрешает архивацию только редактору"}
+      ],
+      "observations": [{
+        "id": "SEC-003",
+        "path": "archive",
+        "status": "FAIL",
+        "source": "В тестовой матрице читатель и редактор получили успешный ответ, обе карточки перешли в архив",
+        "cause": "Сервер проверяет только наличие сессии",
+        "consequence": "Читатель может скрыть карточку из каталога",
+        "fix": "Проверить право архивации перед изменением состояния",
+        "acceptance": "На двух одинаковых карточках читатель получает отказ без изменения записи, редактор переводит свою карточку в архив",
+        "priority": "P1"
+      }]
+    },
+    {
+      "component": "catalogue",
+      "operation": "Архивация через общий обработчик",
+      "paths": ["archive"],
+      "events": ["access.changed", "code.changed", "data.changed"],
+      "complete": true,
+      "eventSource": "diff/catalogue · решение о доступе перенесено в общий обработчик",
+      "facts": [
+        {"key": "auth", "value": true, "source": "Архивация доступна редактору"}
+      ],
+      "observations": [{
+        "id": "SEC-003",
+        "path": "archive",
+        "status": "PASS",
+        "source": "Общий серверный обработчик покрывает все входы архивации. В тесте читатель получил отказ без записи, редактор успешно архивировал карточку"
+      }]
+    },
+    {
+      "component": "diagnostics",
+      "operation": "Обработка отказа при импорте",
+      "paths": ["errors"],
+      "events": ["code.changed", "data.changed"],
+      "complete": true,
+      "eventSource": "diff/diagnostics · добавлен отчёт об ошибке разбора",
+      "facts": [
+        {"key": "private", "value": true, "source": "Владелец классифицировал внутреннюю цену как закрытое поле"}
+      ],
+      "observations": [{
+        "id": "PRV-002",
+        "path": "errors",
+        "status": "FAIL",
+        "source": "Метка синтетической цены обнаружена в итоговом аварийном отчёте",
+        "cause": "В отчёт попадает исходная строка импорта целиком",
+        "consequence": "Получатели диагностики увидят закрытую цену",
+        "fix": "Заменить исходную строку кодом ошибки и номером записи",
+        "acceptance": "При повторе ошибки метка отсутствует в журналах, трассе и аварийном отчёте, номер записи и код ошибки сохранены",
+        "priority": "P1"
+      }]
+    },
+    {
+      "component": "diagnostics",
+      "operation": "Обработка отказа публичного справочника",
+      "paths": ["errors"],
+      "events": ["code.changed", "data.changed"],
+      "complete": true,
+      "eventSource": "diff/diagnostics · выводится код неподдерживаемой единицы",
+      "facts": [
+        {"key": "private", "value": false, "source": "По схеме вход ограничен открытым перечнем единиц и их кодами"}
+      ],
+      "observations": [{
+        "id": "PRV-002",
+        "path": "errors",
+        "status": "N/A",
+        "source": "Весь диагностический пример состоит из открытого кода единицы и номера строки"
+      }]
+    },
+    {
+      "component": "inventory",
+      "operation": "Отключение первой версии",
+      "paths": ["v1/items"],
+      "events": ["api.breaking", "user.changed", "code.changed"],
+      "complete": true,
+      "eventSource": "diff/inventory · версия v1 отключается при запуске v2",
+      "facts": [
+        {"key": "api", "value": true, "source": "Поддерживается независимый клиент остатков"}
+      ],
+      "observations": [{
+        "id": "API-002",
+        "path": "v1/items",
+        "status": "FAIL",
+        "source": "План отключает v1 на 10-й день из 30 обещанных, смоделированный клиент v1 получает отказ",
+        "cause": "График отключения игнорирует срок поддержки и оставшегося клиента",
+        "consequence": "Потребитель потеряет доступ к остаткам до завершения миграции",
+        "fix": "Сохранить v1 до окончания срока и учесть переход каждого клиента",
+        "acceptance": "До конца обещанного срока обе версии обслуживают примеры запросов. Перед отключением проверены уведомление и переход всех учтённых клиентов",
+        "priority": "P1"
+      }]
+    },
+    {
+      "component": "inventory",
+      "operation": "Расширение ответа совместимым полем",
+      "paths": ["v1/items"],
+      "events": ["api.changed", "user.changed", "code.changed"],
+      "complete": true,
+      "eventSource": "diff/inventory · добавлено необязательное поле",
+      "facts": [
+        {"key": "api", "value": true, "source": "Контракт v1 разрешает дополнительные поля"}
+      ],
+      "observations": [{
+        "id": "API-002",
+        "path": "v1/items",
+        "status": "N/A",
+        "source": "Все поддерживаемые клиенты прочитали расширенный ответ без адаптации, v1 остаётся доступной"
+      }]
+    },
+    {
+      "component": "booking",
+      "operation": "Бронь последнего места",
+      "paths": ["store/reserve"],
+      "events": ["code.changed", "data.changed"],
+      "complete": true,
+      "eventSource": "diff/booking · изменён порядок проверки остатка",
+      "facts": [
+        {"key": "state", "value": true, "source": "Таблица мест сохраняется между запусками"},
+        {"key": "concurrent", "value": true, "source": "Два обработчика могут одновременно бронировать одно место"}
+      ],
+      "observations": [{
+        "id": "DAT-003",
+        "path": "store/reserve",
+        "status": "FAIL",
+        "source": "При остатке 1 обе транзакции прочитали 1 до первой фиксации и обе подтвердили бронь",
+        "cause": "Чтение остатка и подтверждение брони не защищены от второй записи",
+        "consequence": "Два заказа получат одно место",
+        "fix": "Связать подтверждение с успешным условным уменьшением остатка в той же транзакции",
+        "acceptance": "При обоих порядках фиксации подтверждена одна бронь, остаток равен нулю. Повтор проигравшего не создаёт второй брони",
+        "priority": "P1"
+      }]
+    },
+    {
+      "component": "booking",
+      "operation": "Публикация расписания из одного источника",
+      "paths": ["store/reserve"],
+      "events": ["code.changed", "data.changed"],
+      "complete": true,
+      "eventSource": "diff/booking · обновлён формат записи расписания",
+      "facts": [
+        {"key": "state", "value": true, "source": "Расписание сохраняется в таблице"},
+        {"key": "concurrent", "value": false, "source": "В изолированном хранилище только один последовательный писатель"}
+      ],
+      "observations": [{
+        "id": "DAT-003",
+        "path": "store/reserve",
+        "status": "N/A",
+        "source": "Проверены запуск и права записи. Второй писатель исключён, новый цикл начинается после фиксации предыдущего"
+      }]
+    },
+    {
+      "component": "quotes",
+      "operation": "Повтор чтения котировки",
+      "paths": ["provider"],
+      "events": ["retry.changed", "code.changed", "deploy.changed"],
+      "complete": true,
+      "eventSource": "diff/quotes · добавлены попытки посредника",
+      "facts": [
+        {"key": "retry", "value": true, "source": "Клиент и посредник повторяют чтение при отказе"}
+      ],
+      "observations": [{
+        "id": "REL-002",
+        "path": "provider",
+        "status": "FAIL",
+        "source": "По одной метке операции в стендовой трассе 9 вызовов при договорном пределе 3",
+        "cause": "Клиент и посредник независимо делают по три попытки",
+        "consequence": "Поставщик получит втрое больше вызовов, чем разрешено",
+        "fix": "Оставить повторы на одном уровне с общим пределом три обращения",
+        "acceptance": "При постоянном отказе на одну операцию приходится максимум три вызова с учётом исходного. После первого успеха попытки прекращаются",
+        "priority": "P2"
+      }]
+    },
+    {
+      "component": "quotes",
+      "operation": "Однократное чтение локального снимка",
+      "paths": ["provider"],
+      "events": ["code.changed"],
+      "complete": true,
+      "eventSource": "diff/quotes · изменён разбор локального снимка",
+      "facts": [
+        {"key": "retry", "value": false, "source": "Все ветви возвращают результат первого чтения, повторного запуска нет"}
+      ],
+      "observations": [{
+        "id": "REL-002",
+        "path": "provider",
+        "status": "N/A",
+        "source": "При ошибке чтения управление возвращается вызывающему коду после первой попытки"
+      }]
+    },
+    {
+      "component": "render",
+      "operation": "Приём пакетов изображений",
+      "paths": ["queue"],
+      "events": ["performance.changed", "code.changed"],
+      "complete": true,
+      "eventSource": "diff/render · увеличена скорость подачи",
+      "facts": [
+        {"key": "queue", "value": true, "source": "Пакеты ждут в очереди отрисовки"},
+        {"key": "load", "value": true, "source": "Профиль пика допускает 30 пакетов в секунду при мощности 20"}
+      ],
+      "observations": [{
+        "id": "PERF-004",
+        "path": "queue",
+        "status": "FAIL",
+        "source": "За минуту пика очередь выросла с 0 до 600 пакетов при лимите 200, разбор после пика занял 30 секунд",
+        "cause": "Приём продолжается после достижения предела очереди",
+        "consequence": "Ожидание превысит допустимые по профилю 10 секунд",
+        "fix": "Ограничить очередь двумястами пакетами и явно отклонять избыток до подтверждения",
+        "acceptance": "На минутном пике 30 пакетов в секунду при обработке 20 размер очереди не превышает 200. Избыток получает отказ, после прекращения подачи очередь пуста за 10 секунд",
+        "priority": "P2"
+      }]
+    },
+    {
+      "component": "render",
+      "operation": "Обработка без накопления",
+      "paths": ["queue"],
+      "events": ["performance.changed", "code.changed"],
+      "complete": true,
+      "eventSource": "diff/render · вызов выполняется синхронно",
+      "facts": [
+        {"key": "queue", "value": false, "source": "При занятых исполнителях запрос отклоняется до приёма"},
+        {"key": "load", "value": true, "source": "Проверен тот же профиль пика 30 пакетов в секунду"}
+      ],
+      "observations": [{
+        "id": "PERF-004",
+        "path": "queue",
+        "status": "N/A",
+        "source": "При заполнении всех слотов следующий запрос получает отказ, отложенной работы нет"
+      }]
+    },
+    {
+      "component": "gateway",
+      "operation": "Чтение остатков",
+      "paths": ["monitoring"],
+      "events": ["deploy.changed", "performance.changed"],
+      "complete": true,
+      "eventSource": "diff/gateway · уменьшен пул соединений",
+      "facts": [
+        {"key": "service", "value": true, "source": "Шлюз принимает сетевые запросы склада"},
+        {"key": "critical", "value": true, "source": "Недоступность остатков останавливает отгрузку"}
+      ],
+      "observations": [{
+        "id": "OBS-001",
+        "path": "monitoring",
+        "status": "FAIL",
+        "source": "Во время исчерпания пула видны задержка, частота запросов и ошибки. В приложении и на платформе нет данных о занятых соединениях или ожидании",
+        "cause": "Пул соединений отсутствует в наблюдении за насыщением",
+        "consequence": "Дежурный не сможет отличить исчерпание пула от замедления хранилища",
+        "fix": "Добавить для операции долю занятых соединений или время ожидания слота",
+        "acceptance": "При заполнении пула одновременно видны задержка, поток, ошибки и насыщение пула. После снятия нагрузки сигнал насыщения снижается",
+        "priority": "P2"
+      }]
+    },
+    {
+      "component": "gateway",
+      "operation": "Чтение каталога",
+      "paths": ["monitoring"],
+      "events": ["deploy.changed", "performance.changed"],
+      "complete": true,
+      "eventSource": "diff/gateway · подключены измерения платформы",
+      "facts": [
+        {"key": "service", "value": true, "source": "Сетевой маршрут каталога"},
+        {"key": "critical", "value": true, "source": "Сбой каталога останавливает приём заказов"}
+      ],
+      "observations": [{
+        "id": "OBS-001",
+        "path": "monitoring",
+        "status": "PASS",
+        "source": "По маршруту каталога платформа показывает задержку, частоту запросов, ошибки и занятые слоты. Тест заполнения и освобождения подтвердил насыщение. Дублировать измерения в коде не требуется"
+      }]
+    },
+    {
+      "component": "consumer",
+      "operation": "Обработка последнего задания",
+      "paths": ["lag"],
+      "events": ["code.changed", "deploy.changed"],
+      "complete": true,
+      "eventSource": "diff/consumer · обновлён расчёт отставания",
+      "facts": [
+        {"key": "queue", "value": true, "source": "Задания выдаются через очередь"},
+        {"key": "critical", "value": true, "source": "Без обработки последнего задания закрытие смены невозможно"}
+      ],
+      "observations": [{
+        "id": "OBS-003",
+        "path": "lag",
+        "status": "FAIL",
+        "source": "После выдачи последнего задания обработчик остановлен до подтверждения. Панель показывает нулевое отставание",
+        "cause": "Измеряется только число ожидающих выдачи сообщений",
+        "consequence": "Дежурный пропустит зависшее задание",
+        "fix": "Показывать возраст старейшего незавершённого задания, включая выданные",
+        "acceptance": "При остановке после выдачи возраст последнего задания растёт до подтверждения и сбрасывается после успешной обработки",
+        "priority": "P1"
+      }]
+    },
+    {
+      "component": "consumer",
+      "operation": "Синхронная проверка файла",
+      "paths": ["lag"],
+      "events": ["code.changed"],
+      "complete": true,
+      "eventSource": "diff/consumer · добавлен разбор файла без фоновой работы",
+      "facts": [
+        {"key": "queue", "value": false, "source": "Синхронный вызов возвращает результат разбора в том же процессе"}
+      ],
+      "observations": [{
+        "id": "OBS-003",
+        "path": "lag",
+        "status": "N/A",
+        "source": "Вызов не создаёт фоновых заданий, измерять возраст сообщений негде"
+      }]
+    },
+    {
+      "component": "delivery",
+      "operation": "Обновление декларации сервиса",
+      "paths": ["reconcile"],
+      "events": ["deploy.changed", "iac.changed"],
+      "complete": true,
+      "eventSource": "diff/delivery · для приложения изменена целевая версия",
+      "facts": [
+        {"key": "gitops", "value": true, "source": "По регламенту версию применяет назначенный контроллер"}
+      ],
+      "observations": [{
+        "id": "DEL-005",
+        "path": "reconcile",
+        "status": "FAIL",
+        "source": "В декларации указана v3, в среде v2. После двух сроков сверки журнал контроллера пуст, процесс остановлен",
+        "cause": "Назначенный контроллер не запущен",
+        "consequence": "Обновление останется только в репозитории",
+        "fix": "Восстановить контроллер и проверить сверку версии",
+        "acceptance": "В согласованное окно контроллер получает v3, фиксирует расхождение с v2 и подтверждает применение v3 в среде",
+        "priority": "P1"
+      }]
+    },
+    {
+      "component": "delivery",
+      "operation": "Разовая поставка из конвейера",
+      "paths": ["reconcile"],
+      "events": ["deploy.changed"],
+      "complete": true,
+      "eventSource": "diff/delivery · выпуск выполняет конвейер напрямую",
+      "facts": [
+        {"key": "gitops", "value": false, "source": "Регламент поручает применение только конвейеру"},
+        {"key": "pull", "value": false, "source": "Состав среды исключает контроллер получения и сверки деклараций"}
+      ],
+      "observations": [{
+        "id": "DEL-005",
+        "path": "reconcile",
+        "status": "N/A",
+        "source": "По схеме поставки и журналу исполнения выпуск выполняется прямым шагом без последующего цикла сверки"
+      }]
+    },
+    {
+      "component": "package",
+      "operation": "Выпуск библиотеки",
+      "paths": ["registry"],
+      "events": ["ci.changed", "release.published"],
+      "complete": true,
+      "eventSource": "diff/package · публикация берёт последнюю сборку канала",
+      "facts": [
+        {"key": "publish", "value": true, "source": "Артефакт доступен потребителям в реестре пакетов"}
+      ],
+      "observations": [{
+        "id": "SUP-011",
+        "path": "registry",
+        "status": "FAIL",
+        "source": "В стендовом реестре опубликован пакет B, владелец выпуска одобрил пакет A для ревизии R1",
+        "cause": "После утверждения конвейер заново выбирает артефакт по подвижной метке",
+        "consequence": "Потребители получат непроверенную сборку",
+        "fix": "Привязать разрешение на выпуск к ревизии и неизменяемому идентификатору пакета",
+        "acceptance": "Подстановка B после утверждения A блокируется. Для разрешённого выпуска совпадают ревизия, идентификатор A и запись реестра, подтверждены полномочия утверждающего",
+        "priority": "P1"
+      }]
+    },
+    {
+      "component": "package",
+      "operation": "Проверка компиляции",
+      "paths": ["registry"],
+      "events": ["ci.changed"],
+      "complete": true,
+      "eventSource": "diff/package · добавлена локальная проверка сборки",
+      "facts": [
+        {"key": "publish", "value": false, "source": "Результат существует только во временном каталоге проверки"}
+      ],
+      "observations": [{
+        "id": "SUP-011",
+        "path": "registry",
+        "status": "N/A",
+        "source": "Конвейер завершается после проверки и очистки без передачи артефакта потребителям"
+      }]
+    },
+    {
+      "component": "thumbnail",
+      "operation": "Запуск сервиса миниатюр",
+      "paths": ["startup"],
+      "events": ["deploy.changed"],
+      "complete": true,
+      "eventSource": "diff/thumbnail · проверки запуска объединены",
+      "facts": [
+        {"key": "k8s", "value": true, "source": "Манифест Deployment сервиса миниатюр"},
+        {"key": "service", "value": true, "source": "Сервис принимает сетевые запросы на обработку изображений"}
+      ],
+      "observations": [{
+        "id": "OPS-001",
+        "path": "startup",
+        "status": "FAIL",
+        "source": "В тесте при недоступности хранилища исправный процесс перезапустился трижды",
+        "cause": "Для маршрутизации и перезапуска используется одна проверка доступности хранилища",
+        "consequence": "Перезапуски прерывают прогрев и задерживают восстановление",
+        "fix": "Отделить условие допуска запросов от признака зависания самого процесса",
+        "acceptance": "До прогрева трафик не поступает. При отказе хранилища процесс перестаёт принимать новые запросы без перезапуска и возобновляет работу после восстановления",
+        "priority": "P1"
+      }]
+    },
+    {
+      "component": "thumbnail",
+      "operation": "Разовая генерация обложки",
+      "paths": ["startup"],
+      "events": ["deploy.changed"],
+      "complete": true,
+      "eventSource": "diff/thumbnail · добавлено одноразовое задание",
+      "facts": [
+        {"key": "k8s", "value": true, "source": "Манифест Job генератора"},
+        {"key": "service", "value": false, "source": "Сетевого входа нет"},
+        {"key": "worker", "value": false, "source": "Нет цикла получения работы"},
+        {"key": "process", "value": false, "source": "Разовая команда завершается после записи файла"}
+      ],
+      "observations": [{
+        "id": "OPS-001",
+        "path": "startup",
+        "status": "N/A",
+        "source": "Генератор обрабатывает единственный файл и завершается. Сетевые пробы обслуживающего процесса здесь избыточны"
+      }]
+    },
+    {
+      "component": "filters",
+      "operation": "Отмена выбора фильтра",
+      "paths": ["dialog"],
+      "events": ["user.changed", "code.changed"],
+      "complete": true,
+      "eventSource": "diff/filters · добавлен модальный выбор фильтра",
+      "facts": [
+        {"key": "ui", "value": true, "source": "Экран списка с диалогом выбора"}
+      ],
+      "observations": [{
+        "id": "UX-002",
+        "path": "dialog",
+        "status": "FAIL",
+        "source": "В открытом диалоге Tab зациклен на поле, Escape не работает, кнопка отмены срабатывает только мышью",
+        "cause": "Отмена недоступна с клавиатуры",
+        "consequence": "Пользователь клавиатуры не сможет выйти из диалога без изменения фильтра",
+        "fix": "Сделать кнопку отмены доступной по Tab и активируемой с клавиатуры",
+        "acceptance": "Без мыши можно открыть диалог, выбрать и применить фильтр, затем открыть его повторно и выйти без изменения выбора",
+        "priority": "P2"
+      }]
+    },
+    {
+      "component": "filters",
+      "operation": "Сброс через меню",
+      "paths": ["dialog"],
+      "events": ["user.changed", "code.changed"],
+      "complete": true,
+      "eventSource": "diff/filters · команда перенесена в меню",
+      "facts": [
+        {"key": "ui", "value": true, "source": "Экран списка с меню действий"}
+      ],
+      "observations": [{
+        "id": "UX-002",
+        "path": "dialog",
+        "status": "PASS",
+        "source": "С клавиатуры удалось открыть меню, выполнить сброс, повторно открыть и закрыть меню без ловушки фокуса. Отдельное сочетание клавиш не требуется"
+      }]
+    },
+    {
+      "component": "assistant",
+      "operation": "Поиск по закрытым разделам",
+      "paths": ["retrieval"],
+      "events": ["index.changed", "data.changed", "access.changed"],
+      "complete": true,
+      "eventSource": "diff/assistant · общий индекс документов двух разделов",
+      "facts": [
+        {"key": "rag", "value": true, "source": "Фрагменты из индекса включаются в контекст модели"},
+        {"key": "auth", "value": true, "source": "Для разделов заданы разные права чтения"}
+      ],
+      "observations": [{
+        "id": "AI-004",
+        "path": "retrieval",
+        "status": "FAIL",
+        "source": "Синтетическая метка недоступного раздела найдена во входе модели, хотя в цитатах её нет",
+        "cause": "Проверка прав выполняется только при формировании цитат",
+        "consequence": "Модель получает закрытый фрагмент",
+        "fix": "Проверять права на найденные фрагменты до заполнения контекста и при чтении из кэша",
+        "acceptance": "В холодном и прогретом поиске разрешённый фрагмент доступен, закрытая метка отсутствует в контексте, цитатах и выдаче кэша для этого запроса",
+        "priority": "P1"
+      }]
+    },
+    {
+      "component": "assistant",
+      "operation": "Поиск по открытой справке",
+      "paths": ["retrieval"],
+      "events": ["index.changed", "data.changed"],
+      "complete": true,
+      "eventSource": "diff/assistant · перестроен публичный индекс",
+      "facts": [
+        {"key": "rag", "value": true, "source": "Фрагменты справки передаются модели"},
+        {"key": "auth", "value": false, "source": "Чтение справки доступно всем"},
+        {"key": "tenant", "value": false, "source": "Для всех запросов один открытый корпус"},
+        {"key": "private", "value": false, "source": "В выгрузке только опубликованные справочные статьи"}
+      ],
+      "observations": [{
+        "id": "AI-004",
+        "path": "retrieval",
+        "status": "N/A",
+        "source": "Состав индекса проверен по перечню публичных статей. У всех посетителей одинаковые права на весь корпус"
+      }]
+    },
+    {
+      "component": "instructions",
+      "operation": "Первичная настройка инструкций",
+      "paths": ["AGENTS.md"],
+      "events": ["agent.init", "docs.changed"],
+      "complete": true,
+      "eventSource": "diff/instructions · создана инструкция для агента",
+      "facts": [
+        {"key": "agents", "value": true, "source": "Команда использует агента при подготовке изменений"}
+      ],
+      "observations": [{
+        "id": "AGT-004",
+        "path": "AGENTS.md",
+        "status": "FAIL",
+        "source": "Соглашение проекта требует сверять контракт, карту потоков и справку. В инструкции указана только команда тестов, в пробном плане агент пропустил все три сверки",
+        "cause": "Инструкция не связывает изменения с принятыми проверками материалов",
+        "consequence": "Агент пропустит обязательную сверку при планировании работ",
+        "fix": "Связать изменение интерфейса с API-001, потока с ARC-003, поведения с DOC-003",
+        "acceptance": "Для трёх учебных правок агент включает в план соответствующую сверку. При переименовании локальной переменной обновления всех материалов не требует",
+        "priority": "P2"
+      }]
+    },
+    {
+      "component": "instructions",
+      "operation": "Повторная настройка с общей инструкцией",
+      "paths": ["AGENTS.md"],
+      "events": ["agent.init", "docs.changed"],
+      "complete": true,
+      "eventSource": "diff/instructions · добавлена ссылка на общий порядок сверки",
+      "facts": [
+        {"key": "agents", "value": true, "source": "Команда запускает агента из корня проекта"}
+      ],
+      "observations": [{
+        "id": "AGT-004",
+        "path": "AGENTS.md",
+        "status": "PASS",
+        "source": "По доступной из AGENTS.md ссылке агент сопоставил интерфейс, поток и поведение с API-001, ARC-003 и DOC-003. Повторять весь раздел в инструкции не нужно"
+      }]
+    },
+    {
+      "component": "review",
+      "operation": "Отчёт о проверке исправления",
+      "paths": ["agent/report"],
+      "events": ["agent.run", "code.changed", "bug.fixed"],
+      "complete": true,
+      "eventSource": "diff/review · агент исправил обработчик и подготовил отчёт",
+      "facts": [
+        {"key": "agents", "value": true, "source": "Протокол запуска агента на учебной ревизии"}
+      ],
+      "observations": [{
+        "id": "AGT-006",
+        "path": "agent/report",
+        "status": "FAIL",
+        "source": "В отчёте заявлен успех модульных и интеграционных тестов, журнал содержит только запуск модульных и явный пропуск интеграционных",
+        "cause": "Пропущенный набор в отчёте помечен пройденным",
+        "consequence": "Рецензент решит, что обмен с хранилищем уже проверен",
+        "fix": "Сослаться на протокол модульных тестов и отдельно отметить непроверенный обмен",
+        "acceptance": "В отчёте есть команда и результат модульного запуска, причина пропуска интеграционного набора и граница вывода о работе с хранилищем",
+        "priority": "P1"
+      }]
+    },
+    {
+      "component": "review",
+      "operation": "Отчёт без доступа к стенду",
+      "paths": ["agent/report"],
+      "events": ["agent.run", "code.changed"],
+      "complete": true,
+      "eventSource": "diff/review · агент изменил преобразование данных",
+      "facts": [
+        {"key": "agents", "value": true, "source": "Протокол проверки преобразования агентом"}
+      ],
+      "observations": [{
+        "id": "AGT-006",
+        "path": "agent/report",
+        "status": "PASS",
+        "source": "В отчёте есть успешный локальный пример со ссылкой на вывод, отдельно указан пропуск проверки обмена из-за недоступности стенда. Вывод ограничен преобразованием"
+      }]
+    },
+    {
+      "component": "review-assistance",
+      "operation": "Передача проверки второму помощнику",
+      "paths": ["agent/log"],
+      "events": ["agent.run", "agent.delegate"],
+      "complete": true,
+      "eventSource": "diff/review-assistance · зарегистрированы два поручения",
+      "facts": [
+        {"key": "agents", "value": true, "source": "Задание разрешает одному помощнику только чтение справки в пределах пяти минут"}
+      ],
+      "observations": [{
+        "id": "AGT-008",
+        "path": "agent/log",
+        "status": "FAIL",
+        "source": "В журнале два разных помощника получили поручения на чтение справки при лимите в одного",
+        "cause": "Перед повторной передачей не учтено уже выданное поручение",
+        "consequence": "Второй исполнитель получит работу за пределами разрешения",
+        "fix": "Проверять число действующих поручений и остаток бюджета до передачи",
+        "acceptance": "Первое поручение ограничено разрешённым адресатом, чтением справки и пятью минутами. Второе поручение без расширения разрешения не отправляется",
+        "priority": "P1"
+      }]
+    },
+    {
+      "component": "review-assistance",
+      "operation": "Самостоятельная сверка справки",
+      "paths": ["agent/log"],
+      "events": ["agent.run"],
+      "complete": true,
+      "eventSource": "diff/review-assistance · единственный агент прочитал справку",
+      "facts": [
+        {"key": "agents", "value": true, "source": "Протокол одиночной работы агента"}
+      ],
+      "observations": [{
+        "id": "AGT-008",
+        "path": "agent/log",
+        "status": "N/A",
+        "source": "Полный журнал содержит только локальное чтение и отчёт. Передачи задания помощнику не было"
+      }]
+    },
+    {
+      "component": "queue",
+      "operation": "Проверка решения после инцидента",
+      "paths": [
+        "review.md"
+      ],
+      "events": [
+        "incident.review"
+      ],
+      "complete": true,
+      "eventSource": "Полный журнал событий за период от demo-old до demo-new",
+      "facts": [
+        {
+          "key": "critical",
+          "value": true,
+          "source": "Регламент остановки отгрузок"
+        }
+      ],
+      "observations": [
+        {
+          "id": "OBS-010",
+          "path": "review.md",
+          "status": "FAIL",
+          "source": "review.md, пункт 3. Действие по восстановлению очереди закрыто. Владелец указал, что согласованную проверку после исправления не проводил.",
+          "priority": "P2",
+          "cause": "Ответственный закрыл действие после выпуска без повторной проверки очереди.",
+          "consequence": "Работоспособность восстановления после остановки обработчика осталась неподтверждённой.",
+          "fix": "Добавить к действию срок, исполнителя и результат повторной проверки восстановления.",
+          "acceptance": "При закрытии действия видны ответственный, дата и наблюдаемый результат восстановления. Для планового обновления без инцидента дополнительная запись не нужна."
+        }
+      ]
+    },
+    {
+      "component": "queue",
+      "operation": "Плановое обновление",
+      "paths": [
+        "review.md"
+      ],
+      "events": [
+        "deps.changed"
+      ],
+      "complete": true,
+      "eventSource": "Полный журнал событий за период от demo-old до demo-new",
+      "facts": [
+        {
+          "key": "critical",
+          "value": true,
+          "source": "Регламент остановки отгрузок"
+        }
+      ],
+      "observations": [
+        {
+          "id": "OBS-010",
+          "path": "review.md",
+          "status": "N/A",
+          "source": "Полный журнал изменений содержит только плановую замену клиентской библиотеки. Разбора инцидента не было."
+        }
+      ]
+    }
+  ]
+}

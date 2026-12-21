@@ -247,7 +247,9 @@ function renderRule(body,r,status,note){
   d.append(node('em',labels[lv],lv),' '+condition(r[lv]));
   when.append(d)
  }
- test.append(r.check);
+ const scopes={repository:'репозиторий',system:'система',component:'компонент',operation:'операция',deployment:'поставка',change:'изменение',process:'процесс'};
+ goal.append(node('small',r.scopes.map(s=>scopes[s]).join(' · ')));
+ test.append(r.check,node('small',r.focus));
  for(const k of r.sources.split(',')){
   const [title,url]=sources[k], ref=node('small');
   if(url.startsWith('https://')){

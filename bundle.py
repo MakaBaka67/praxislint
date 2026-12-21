@@ -12,10 +12,10 @@ from praxislint import ROOT, CAT, LEVELS, VERSION, digest, expand_events, load
 INIT = 'praxislint-init'
 REVIEW = 'praxislint-review'
 POLICY = 'agents/openai.yaml'
-RUNTIME = ('discovery.py','assessment.py','praxislint.py','deep_audit.py','waves.py','runner.py')
+RUNTIME = ('discovery.py','assessment.py','praxislint.py','deep_audit.py','waves.py','runner.py','audit.py','audit_view.py')
 EXTRA = ('rules.tsv','sources.tsv','examples.json')
 COMMON = ('profile.md', 'routing.md', 'report.md')
-TABLES = ('ids.tsv', 'facts.tsv', 'events.tsv', 'mapping.tsv')
+TABLES = ('ids.tsv', 'facts.tsv', 'events.tsv', 'mapping.tsv','scopes.tsv')
 
 
 def skill_digest(skill, items):
@@ -63,6 +63,7 @@ def references(sources, rules, heading):
             levels = [f"{k.upper()} `{row[k]}`" for k in LEVELS if row[k] != '-']
             text.append(' · '.join([row['kind'], f"События `{row['events']}`", *levels]))
             text.extend([row['requirement'], row['check']])
+            text.append('Масштаб · '+', '.join(row['scopes'])+' · '+row['focus'])
             links = []
             for key in row['sources'].split(','):
                 title, url = sources[key]
@@ -81,7 +82,7 @@ def _files():
                 yield skill + '/scripts/' + name, (ROOT / name).read_bytes()
             for name in EXTRA:
                 yield skill + '/references/' + name, (CAT / name).read_bytes()
-            for name in ('deep.md','waves.md'):
+            for name in ('deep.md','waves.md','audit.md'):
                 yield skill + '/references/' + name, (ROOT / 'docs' / name).read_bytes()
         if skill == INIT:
             yield skill + '/' + POLICY, (base / POLICY).read_bytes()
@@ -119,7 +120,7 @@ def validate(items):
                 for n in required | {'SKILL.md', 'LICENSE'}}
     expected.add(INIT + '/' + POLICY)
     expected.update(REVIEW + '/scripts/' + name for name in RUNTIME)
-    expected.update(REVIEW + '/references/' + name for name in (*EXTRA,'deep.md','waves.md'))
+    expected.update(REVIEW + '/references/' + name for name in (*EXTRA,'deep.md','waves.md','audit.md'))
     if expected != items.keys():
         raise ValueError(f'Состав архива: {sorted(expected ^ items.keys())}')
     for skill in (INIT, REVIEW):

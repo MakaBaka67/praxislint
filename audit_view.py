@@ -1,0 +1,231 @@
+"""Standalone Russian audit report. Only local anchors and static styles are active."""
+from collections import Counter, defaultdict
+from html import escape
+
+CATEGORIES = {'defect': 'Дефекты', 'risk': 'Риски', 'recommendation': 'Рекомендации',
+              'opportunity': 'Возможности улучшения'}
+DECISIONS = {'confirmed': 'Подтверждено', 'disputed': 'Оспорено',
+             'pending': 'Ожидает перепроверки', 'unknown': 'Недостаточно данных'}
+SCOPES = {'repository': 'Репозиторий', 'system': 'Система', 'component': 'Компонент',
+          'operation': 'Операция', 'deployment': 'Развёртывание',
+          'change': 'Изменение', 'process': 'Процесс'}
+KINDS = {'product': 'Продукт', 'change': 'Изменение', 'agent': 'Агент', 'maturity': 'Зрелость'}
+HEAD = """<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PraxisLint · Углублённый аудит</title>
+<style>
+*{box-sizing:border-box}
+body{max-width:1120px;margin:auto;padding:clamp(12px,3vw,36px);font:16px/1.52 system-ui,sans-serif;
+background:#f3f6f8;color:#17364a;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+h1,h2,h3,h4{line-height:1.2;margin:.5em 0;text-wrap:balance}
+h1{font-size:clamp(1.7rem,5vw,2.7rem)}h2{margin-top:1.6em}h3{margin-top:1.2em}
+h4{font-size:1.13rem}p,ul,ol{margin:.5em 0}ol,ul{padding-left:1.3em}
+header,article,details.area,.block{padding:clamp(14px,2vw,24px);background:white;
+border:1px solid #d8e2e9;border-radius:12px;margin:.6em 0}
+header{background:#123549;color:white;border:0}header b,header a,header a:hover{color:#99ebd8}
+.metrics,nav,.line{display:flex;flex-wrap:wrap;align-items:center;gap:.4em 1.1em}
+.metrics{border-block:1px solid #486675;padding:1em 0;margin:1em 0;align-items:start}
+.metrics div{flex:1 1 9rem}.metrics b{display:block;font-size:1.6rem;line-height:1.3}
+nav{padding:.6em 0}a,summary,code{color:#075f59}a{font-weight:600;text-underline-offset:3px}
+summary{cursor:pointer;font-weight:650}a:hover,summary:hover{color:#0048ac}
+:focus-visible{outline:3px solid #1675cf;outline-offset:3px}
+small,footer,.meta{font-size:.9rem;color:#496173}footer{margin:2em 0}
+.notice{background:#fff0cf;color:#624306;border-left:4px solid #b77c18;padding:.65em 1em}
+.tag{display:inline-block;border-radius:5px;background:#eaf0f5;color:#334b62;
+padding:.1em .5em;font-size:.85rem;font-weight:700}
+.bad{background:#ffe4dd;color:#962c1b}.good{background:#dff6ee;color:#096456}
+.line{justify-content:space-between}.area>summary{font-size:1.05rem}
+progress{accent-color:#11816d;max-width:100%;height:.78em}
+.row{border-top:1px solid #dce6ec;margin-top:.8em;padding-top:.8em}
+.rule{display:grid;grid-template-columns:9rem minmax(0,1fr);gap:.25em 1em}
+article details,.block details{margin-top:.9em}.action{border-left:4px solid #39968b}
+@media(max-width:580px){.rule{grid-template-columns:1fr}.metrics div{flex-basis:42%}}
+@media print{body,header,header b{background:white;color:black}nav{display:none}
+article,.row{break-inside:avoid}h2,h3,summary{break-after:avoid}}
+</style></head><body id="top">"""
+
+
+def e(value):
+    return escape(str(value))
+
+
+def tag(value):
+    tone = {'PASS': 'good', 'FAIL': 'bad', 'P0': 'bad', 'P1': 'bad'}.get(value, '')
+    return f'<span class="tag {tone}">{e(value)}</span>'
+
+
+def scope(key):
+    return e(SCOPES.get(key, key))
+
+
+def evidence(rows):
+    parts = []
+    for row in rows:
+        level = row['level'].upper()
+        if row.get('ceiling', row['level']) != row['level']:
+            level += ' → ' + row['ceiling'].upper()
+        refs = [e(row['key']), e(row['id']), e(level), scope(row['scope']),
+                e(row['target']), *map(e, row.get('paths', []))]
+        if row.get('priority'):
+            refs.append(e(row['priority']))
+        parts.append(f'<div class="row">{tag(row["status"])} <small>{" · ".join(refs)}</small>'
+                     f'<p>{e(row["source"])}</p>')
+        if row.get('profileSource'):
+            parts.append(f'<small>Основание профиля · {e(row["profileSource"])}</small>')
+        if row.get('profile'):
+            import json
+            parts.append('<details><summary>Факты, события и пути</summary><code>'+
+                         e(json.dumps(row['profile'],ensure_ascii=False))+'</code></details>')
+        if row['decision']:
+            parts.append(f'<p><b>{DECISIONS[row["decision"]]}</b> {e(row.get("verification", ""))}</p>')
+        if row.get('nextCheck') and row['nextCheck'] != row.get('verification'):
+            parts.append(f'<p><b>Проверить далее</b> · {e(row["nextCheck"])}</p>')
+        parts.append('</div>')
+    return ''.join(parts)
+
+
+def task_card(rows, leading):
+    first = rows[0]
+    ids = ' · '.join(dict.fromkeys(e(row['id']) for row in rows))
+    anchor = ' id="first"' if leading else ''
+    parts = [f'<article class="action"{anchor}>{tag(first["priority"])} <code>{ids}</code> '
+             f'· {scope(first["scope"])} · {e(first["target"])}'
+             f'<h4>{e(first["cause"])}</h4><p>{e(first["consequence"])}</p>']
+    for key, title in [('fix', 'Что изменить'), ('acceptance', 'Приёмка')]:
+        values = dict.fromkeys(e(row[key]) for row in rows)
+        items = ''.join(f'<li>{value}</li>' for value in values)
+        parts.append(f'<b>{title}</b><ul>{items}</ul>')
+    parts.append(f'<details><summary>Свидетельства · {len(rows)}</summary>{evidence(rows)}</details></article>')
+    return ''.join(parts)
+
+
+def missing(row):
+    return f'Без PASS или FAIL · MUST {e(row["missingMust"])} · SHOULD {e(row["missingShould"])}'
+
+
+def coverage(report):
+    rules = defaultdict(list)
+    gaps = defaultdict(list)
+    for rule in report['rules']:
+        rules[rule['area']].append(rule)
+    for gap in report['gaps']:
+        refs = [e(gap['level'].upper()), scope(gap['scope']), e(gap['target']), *map(e, gap.get('paths', []))]
+        gaps[gap['id']].append(' · '.join(refs))
+    parts = ['<h2 id="coverage">Покрытие направлений</h2>',
+             '<p>В охват входят все правила с явной проверкой, включая обоснованные исключения (N/A). '
+             'Счётчик FAIL показывает число проверок с отклонением. Для одного правила результаты могут различаться.</p>',
+             '<p>Пробелы MUST и SHOULD учитываются только для известных профилей и путей. Сюда входят частичные '
+             'проверки, вопросы без ответа и пропущенные проверки. Уровни показаны от доказанного до возможного.</p>',
+             '<p class="meta">Раскройте направление, чтобы увидеть правила и пробелы. '
+             'MUST и SHOULD обозначают силу практики. Принятие её командой нужно уточнять отдельно.</p>']
+    for area in report['areas']:
+        done, total = e(area['reviewed']), e(area['total'])
+        parts.append(f'<details class="area"><summary><code>{e(area["code"])}</code> · {e(area["area"])}'
+                     f'<span class="line"><span>Охвачено правил · {done} / {total} '
+                     f'<progress aria-label="Охват правил" max="{total}" value="{done}"></progress></span>'
+                     f'<span>FAIL · {e(area["fail"])}</span><span>{missing(area)}</span></span></summary>')
+        if area['reason']:
+            parts.append(f'<p>{e(area["reason"])}</p>')
+        for rule in rules[area['area']]:
+            scales = ', '.join(map(scope, rule['scopes']))
+            counts = ' · '.join(f'{e(k)} {e(n)}' for k, n in rule['counts'].items() if n)
+            parts.append(f'<div class="row rule"><div><code>{e(rule["id"])}</code><br>{tag(rule["status"])}</div>'
+                         f'<div>{e(rule["requirement"])}<div class="meta">{KINDS[rule["kind"]]} · {scales}</div>')
+            if counts:
+                parts.append(f'<small>Проверки · {counts}</small>')
+            if rule['id'] in gaps:
+                items = ''.join(f'<li>{item}</li>' for item in gaps[rule['id']])
+                parts.append(f'<details><summary>{missing(rule)}</summary><ul>{items}</ul></details>')
+            parts.append('</div></div>')
+        parts.append('</details>')
+    return ''.join(parts)
+
+
+def render(report):
+    """Render the verified projection only. Never serialize the original session."""
+    groups, other = defaultdict(list), defaultdict(list)
+    for row in report['checks']:
+        category = row['category']
+        if row['decision'] in ('disputed', 'unknown', 'pending'):
+            other['question'].append(row)
+        elif category in CATEGORIES:
+            groups[category, row['scope'], row['target'], row['cause'].strip(), row['consequence'].strip()].append(row)
+        else:
+            other[category].append(row)
+
+    tasks = defaultdict(list)
+    for key, rows in groups.items():
+        rows.sort(key=lambda r: r['priority'])
+        tasks[key[0]].append(rows)
+    ranked = sorted((rows[0] for rows in groups.values()), key=lambda r: r['priority'])
+    priority = Counter(r['priority'] for r in ranked)
+    done = sum(a['reviewed'] for a in report['areas'])
+    total = sum(a['total'] for a in report['areas'])
+    gaps = Counter(g['level'].lower() for g in report['gaps'])
+    status = 'Ожидаются ответы' if report['status'] == 'waiting' else 'Выдача заданий завершена'
+    metrics = [(f'{done} / {total}', 'Охвачено правил'), (f'{report["started"]} / {report["paths"]}', 'Путей с проверкой'),
+               (len(groups), 'Задач и предложений'), (len(other['question']), 'Открытых вопросов')]
+    cards = ''.join(f'<div><b>{e(value)}</b>{label}</div>' for value, label in metrics)
+    parts = [HEAD, f'<header><b>PraxisLint · TL;DR</b><h1>Углублённый аудит</h1>'
+             f'<p>Ревизия · {e(report["revision"])}</p><div class="metrics">{cards}</div>',
+             f'<p>Без PASS или FAIL · <b>MUST {gaps["must"]}</b> · <b>SHOULD {gaps["should"]}</b></p>']
+    if ranked:
+        first = ranked[0]
+        parts.append(f'<p><a href="#first">Первый приоритет · {e(first["priority"])} · {e(first["id"])}</a><br>'
+                     f'{e(first["cause"])} → {e(first["consequence"])}</p>')
+    else:
+        parts.append('<p>По текущим свидетельствам задач для планирования нет.</p>')
+    parts.extend(['</header><nav aria-label="Разделы"><a href="#tasks">Задачи</a>'
+                  '<a href="#questions">Вопросы</a><a href="#strengths">Сильные стороны</a>'
+                  '<a href="#coverage">Покрытие</a><a href="#next">Следующие шаги</a></nav>',
+                  '<p class="notice"><b>Границы аудита.</b> Результаты относятся к указанной ревизии и выборке. '
+                  'В охват правил входит N/A. Для зачёта пути нужна хотя бы одна проверка помимо N/A. '
+                  'Одна проверка на пути не доказывает полное покрытие. Пропуск проверки не означает дефект.</p>',
+                  '<h2 id="tasks">Задачи и предложения</h2>'])
+    if not ranked:
+        parts.append('<p>Пока нет задач. См. <a href="#next">следующие шаги</a>.</p>')
+    else:
+        parts.append('<p>' + ' · '.join(f'{key} × {priority[key]}' for key in ('P0','P1','P2','P3')) + '</p>')
+    for category, title in CATEGORIES.items():
+        if tasks[category]:
+            parts.append(f'<h3>{title} · {len(tasks[category])}</h3>')
+            if category == 'opportunity':
+                parts.append('<p>Добровольные улучшения для уже выполненных требований.</p>')
+            for rows in sorted(tasks[category], key=lambda group: group[0]['priority']):
+                parts.append(task_card(rows, rows[0] is ranked[0]))
+
+    questions, strengths = other['question'], other['strength']
+    parts.append(f'<h2 id="questions">Открытые вопросы · {len(questions)}</h2>')
+    if questions:
+        parts.append(f'<div class="block">Уточните основания до постановки задач.{evidence(questions)}</div>')
+    parts.append(f'<h2 id="strengths">Сильные стороны · {len(strengths)}</h2>')
+    if strengths:
+        parts.append(f'<div class="block">{evidence(strengths)}</div>')
+    for key, title in [('observation', 'Наблюдения'), ('excluded', 'Исключения')]:
+        if other[key]:
+            parts.append(f'<details class="block"><summary>{title} · {len(other[key])}</summary>'
+                         f'{evidence(other[key])}</details>')
+
+    parts.extend([coverage(report), '<h2 id="next">Следующие шаги</h2><div class="block>',
+                  f'<p>{status} · Задания {e(report["used"])} / {e(report["limit"])} · '
+                  f'В работе {e(report["waiting"])} · Остаток {e(report["remaining"])}</p>'])
+    for label, key in [('Без результата', 'unavailable'), ('Неначатые пути', 'untouched')]:
+        if report[key]:
+            parts.append(f'<p><b>{label}</b> · {", ".join(map(e, report[key]))}</p>')
+    parts.append('<ol><li>Сверьте границы выборки с фактическими точками входа.</li>')
+    if report['waiting']:
+        parts.append('<li>Соберите оставшиеся ответы и обновите отчёт.</li>')
+    if ranked:
+        parts.append('<li>Обсудите <a href="#first">приоритетную задачу</a> с владельцем. '
+                     'После изменения проверьте критерии приёмки.</li>')
+    if questions:
+        parts.append('<li>Соберите недостающие свидетельства по <a href="#questions">вопросам</a>.</li>')
+    if done < total or gaps or report['untouched'] or report['unavailable']:
+        parts.append('<li>Выберите самый рискованный пропуск в <a href="#coverage">покрытии</a>. '
+                     'Проверьте последствия отказа на конкретном пути.</li>')
+    parts.append('</ol></div>'
+                 f'<footer>Хеш каталога · {e(report["digest"])} · <a href="#top">К началу</a></footer>'
+                 '</body></html>')
+    return '\n'.join(parts)

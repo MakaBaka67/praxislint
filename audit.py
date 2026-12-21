@@ -1,0 +1,380 @@
+"""Coordinate a portfolio of practice reviews and independent operation traces."""
+from collections import Counter, defaultdict
+from copy import deepcopy
+from secrets import token_hex
+import re
+
+import praxislint as pl
+from assessment import array, fields, match, observations, PRECEDENCE, resolve, require, strings, text
+from deep_audit import coverage
+from discovery import fingerprint
+from waves import HIGH, index, issue, pack
+
+FORMAT = 'praxislint-audit-1'
+ACTION = ('defect','risk','recommendation','opportunity')
+DETAILS = 'priority cause consequence fix acceptance'
+GROUPS = ('ARC DOC AGT TST UX DEV', 'OPS DEL SUP OBS PERF REL', 'API SEC PRV DAT AI')
+
+
+def prefix(rule_id):
+    return rule_id.split('-')[0]
+
+
+def mapped_paths(plan):
+    paths = index(plan)
+    for path in paths.values():
+        if plan['audit'].get('facts'):
+            path['common'] = plan['audit']['facts']
+    return paths
+
+
+def inherited(path, facts):
+    context = path.get('context',{})
+    inherited_facts = path.get('common',[])+context.get('facts',[])
+    values, conflicts = resolve(inherited_facts,facts)
+    return values, conflicts, pl.expand_events(context.get('events',[])),context.get('complete',False)
+
+
+def schedule(plan, limit):
+    """A practice review owns domains. A trace owns distinct entry paths."""
+    codes = list(dict.fromkeys(prefix(r['id']) for r in pl.load()[2]))
+    require(set(codes)==set(' '.join(GROUPS).split()),'Update practice assignments')
+    capacity = limit - int(limit > 1)
+    if not capacity:
+        return []
+    lanes = [s.split() for s in GROUPS]
+    if capacity >= 6:
+        lanes = [g[:] for g in lanes]
+        lanes.append([lanes[0].pop(),lanes[0].pop(),lanes[1].pop(),lanes[2].pop(0)])
+    elif capacity <= 2:
+        lanes = [codes]
+    elif capacity == 3:
+        lanes = [lanes[0]+lanes[2][:2], lanes[1]+lanes[2][2:]]
+    jobs = [dict(role='practice',areas=areas) for areas in lanes]
+    paths = list(mapped_paths(plan).values())
+    slots = capacity - len(jobs)
+    if slots:
+        jobs.extend(dict(role='trace',paths=group) for group in pack(paths,{},slots))
+    return jobs
+
+
+def assess(job, reply, rules, facts):
+    fields(reply,'token subjects','notes')
+    if job['role']=='practice':
+        notes = reply.get('notes')
+        require(isinstance(notes,dict) and set(notes)==set(job['areas']),
+                'Record a conclusion or specific gap for every assigned area')
+        for note in notes.values():
+            text(note)
+    else:
+        require('notes' not in reply,'Unexpected domain notes')
+    allowed = {p['key'] for p in job.get('paths',[])}
+    rows, profiles = [], []
+    seen, assignments = set(), set()
+    assigned = {p['key']:p for p in job.get('paths',[])}
+    for subject in array(reply['subjects']):
+        fields(subject,'target scope source facts checks','events complete eventSource paths')
+        scope, target = subject['scope'],text(subject['target'])
+        require(scope in pl.SCOPES,'Unknown scope')
+        source = text(subject['source'])
+        paths = strings(subject.get('paths',[]))
+        require(set(paths)<=allowed and bool(paths)==(job['role']=='trace'),
+                'Trace needs assigned paths. Practice uses a named target only')
+        who = (scope,target,tuple(sorted(paths)))
+        require(who not in seen,'Combine evidence for the same subject')
+        seen.add(who)
+        profile = subject['facts']
+        pl.validate_profile(profile,facts)
+        events = pl.expand_events(strings(subject.get('events',[])))
+        complete = subject.get('complete',False)
+        require(type(complete) is bool,'Expected boolean complete')
+        if complete or events or 'eventSource' in subject:
+            text(subject.get('eventSource'))
+        variants = []
+        for path in paths or [None]:
+            base,conflicts,prior,closed = inherited(assigned[path] if path else {},facts)
+            joined = dict(base)
+            for k,v in profile.items():
+                if v is not None:
+                    require(k not in conflicts and base.get(k) in (None,v),
+                            f'{path}: conflicting fact {k}. Reconcile profile first')
+                    joined[k]=v
+            require((not closed or events<=prior) and (not complete or prior<=events),
+                    'Incompatible event windows')
+            levels = {key:match(rule,joined,events|prior,complete or closed,'audit')
+                      for key,rule in rules.items() if scope in rule['scopes']}
+            variants.append(levels)
+            profiles.append(((scope,target,(path,) if path else ()),levels))
+        checked = set()
+        for row in array(subject['checks']):
+            fields(row,'id status source','category nextCheck '+DETAILS)
+            key, status = text(row['id']),row['status']
+            require(key==row['id'] and key in levels,f'{key}: incompatible scope {scope}')
+            require(job['role']=='trace' or prefix(key) in job['areas'],f'{key}: outside assignment')
+            require(key not in checked,f'{key}: duplicate on {target}')
+            for path in paths:
+                require((path,key) not in assignments,f'{key}: repeated path {path}')
+                assignments.add((path,key))
+            require(all(v[key]==levels[key] for v in variants),
+                    f'{key}: split paths with different applicability')
+            checked.add(key)
+            require(status in ('PASS','FAIL','PARTIAL','UNKNOWN','N/A'),'Unexpected status')
+            level = levels[key]['level']
+            require(status!='N/A' or level=='na',f'{key}: exclusion requires facts or a complete window')
+            category = row.get('category',{'PASS':'observation','N/A':'excluded',
+                                           'PARTIAL':'question','UNKNOWN':'question'}.get(status))
+            allowed_kinds = {'PASS':('strength','observation','opportunity'),
+                             'FAIL':('defect','risk','recommendation'),
+                             'PARTIAL':('question',),'UNKNOWN':('question',),'N/A':('excluded',)}
+            require(category in allowed_kinds[status],f'{key}: incompatible category')
+            if status in ('UNKNOWN','PARTIAL'):
+                text(row.get('nextCheck'))
+            if category in ACTION:
+                for field in DETAILS.split():
+                    text(row.get(field))
+                if category=='opportunity':
+                    require(row['priority']=='P3','Optional ideas use P3')
+                if category=='recommendation':
+                    require(row['priority'] in ('P2','P3'),'Recommendations use P2 or P3')
+            else:
+                require(not set(DETAILS.split()).intersection(row),'Unexpected action')
+            check = dict(row,path=target)
+            check.pop('category',None)
+            observations({'observations':[check]},levels,[target],'audit')
+            relevant = set(re.findall('[a-z0-9]+',' '.join(rules[key][l] for l in pl.LEVELS)))
+            context = dict(facts={k:v for k,v in profile.items() if k in relevant},
+                           events=sorted(events),complete=complete,
+                           eventSource=subject.get('eventSource',''),entries=[])
+            for k in paths:
+                ref = assigned[k]
+                seed = ref.get('context',{})
+                context['entries'].append(dict(key=k,path=ref['path'],label=ref.get('label',''),
+                    source=ref.get('source',''),operation=ref['operation'],
+                    facts=[f for f in ref.get('common',[])+seed.get('facts',[]) if f['key'] in relevant],
+                    events=seed.get('events',[]),eventSource=seed.get('eventSource',''),
+                    complete=seed.get('complete',False)))
+            rows.append(dict(row,profile=context,category=category,scope=scope,target=target,paths=paths,
+                             level=level,ceiling=levels[key]['ceiling'],profileSource=source,
+                             key=f"F{job['number']}.{len(rows)+1}",decision=''))
+    return rows, profiles
+
+
+def review_data(state, rules, facts):
+    rows, profiles, notes, decisions = [], [], {}, {}
+    for item in state['history']:
+        job,reply = item['job'], item['reply']
+        if 'unavailable' in reply:
+            continue
+        if job['role']=='verify':
+            decisions.update({v['key']:v for v in reply['verdicts']})
+        else:
+            findings, contexts = assess(job,reply,rules,facts)
+            rows.extend(findings)
+            profiles.extend(contexts)
+            notes.update(reply.get('notes',{}))
+    seeds = mapped_paths(state['plan']) if 'plan' in state else {}
+    for k,path in seeds.items():
+        if not path.get('context') and not path.get('common'):
+            continue
+        base,_,events,closed = inherited(path,facts)
+        levels = {key:match(rule,base,events,closed,'audit') for key,rule in rules.items()
+                  if 'operation' in rule['scopes']}
+        profiles.append((('operation',path['operation'],(k,)),levels))
+    return rows, profiles, notes, decisions
+
+
+def needs_check(row):
+    return row.get('priority') in HIGH or row['category'] in ('recommendation','opportunity')
+
+
+def project(rows, decisions):
+    """Withhold unconfirmed proposals, including exact lower-priority duplicates."""
+    pending = {}
+    def identity(row):
+        return (row['scope'],row['target'],tuple(sorted(row['paths'])),text(row['cause']),text(row['consequence']))
+    for row in rows:
+        if needs_check(row):
+            verdict = decisions.get(row['key'],{})
+            row['decision'] = verdict.get('decision','pending')
+            row['verification'] = verdict.get('source','Требуется независимая сверка')
+            if row['decision']!='confirmed':
+                pending[identity(row)] = row
+    for row in rows:
+        if row['category'] not in ACTION:
+            continue
+        blocker = pending.get(identity(row))
+        if blocker:
+            row.update(status='UNKNOWN',category='question',decision=blocker['decision'],
+                       verification=blocker['verification'],nextCheck=blocker['verification'])
+            for k in DETAILS.split():
+                row.pop(k,None)
+
+
+def summarize(state, rules, data):
+    rows, profiles, notes, decisions = data
+    project(rows,decisions)
+    observed, touched = set(),set()
+    counts, missing = defaultdict(Counter),defaultdict(Counter)
+    for r in rows:
+        counts[r['id']][r['status']]+=1
+        if r['status']!='N/A':
+            touched.update(r['paths'])
+        if r['status'] in ('PASS','FAIL'):
+            for path in r['paths'] or [None]:
+                observed.add((path or (r['scope'],r['target']),r['id']))
+    gaps = {}
+    for who,levels in profiles:
+        scope,target,paths = who
+        for key,info in levels.items():
+            identity = (paths[0] if paths else (scope,target),key)
+            level = info['level']
+            if level not in ('must','should') or identity in observed:
+                continue
+            if identity not in gaps or level=='must':
+                gaps[identity] = dict(scope=scope,target=target,paths=list(paths),id=key,level=level)
+    for gap in gaps.values():
+        missing[gap['id']][gap['level']]+=1
+    areas, catalog = {}, []
+    for key,rule in rules.items():
+        code = prefix(key)
+        row = dict(id=key,area=rule['area'],kind=rule['kind'],requirement=rule['requirement'],
+                   scopes=rule['scopes'],counts=dict(counts[key]),
+                   status=min(counts[key],key=PRECEDENCE.index,default='SKIPPED'),
+                   missingMust=missing[key]['must'],missingShould=missing[key]['should'])
+        catalog.append(row)
+        area = areas.setdefault(code,dict(code=code,area=rule['area'],reviewed=0,total=0,fail=0,
+                missingMust=0,missingShould=0,reason=notes.get(code,'Обзор направления не получен')))
+        area['total']+=1
+        area['reviewed']+=bool(counts[key])
+        area['fail']+=counts[key]['FAIL']
+        for field in ('missingMust','missingShould'):
+            area[field]+=row[field]
+    paths = index(state['plan'])
+    return dict(revision=state['plan']['audit']['revision'],digest=state['digest'],
+                status=state['status'],limit=state['limit'],remaining=state['remaining'],
+                waiting=len(state['jobs']),used=len(state['history']),paths=len(paths),
+                started=len(touched),untouched=[k for k in paths if k not in touched],
+                unavailable=[item['reply']['unavailable'] for item in state['history']
+                             if 'unavailable' in item['reply']],
+                checks=rows,areas=list(areas.values()),rules=catalog,
+                gaps=sorted(gaps.values(),key=lambda g:g['level']))
+
+
+def start(plan,limit,width):
+    require('inventory' in plan and 'audit' in plan,'Expected a fresh operation map')
+    limit = plan.get('budget',5) if limit is None else limit
+    width = 2 if width is None else width
+    require(type(limit) is int and 0<=limit<=8 and type(width) is int and 1<=width<=8,
+            'Expected limit 0..8 and width 1..8')
+    if 'budget' in plan:
+        require(type(plan['budget']) is int and limit<=plan['budget'],'Limit exceeds map budget')
+    if plan['audit'].get('operations'):
+        require(not coverage(plan)['unassigned'],'Assign or exclude all entries')
+    else:
+        # An empty automatic inventory still permits a repository review.
+        # Reuse the full partition validator, including exclusions. This temporary
+        # contract exists only for validation and never creates an assignment.
+        require(plan['audit'].get('operations')==[],'Expected operations')
+        probe=deepcopy(plan)
+        probe['audit']['operations']=[dict(component='review',operation='inventory',
+                entries=[],paths=['inventory'],source='inventory',effect='scope',
+                risk='unknown',reason='validation')]
+        require(not coverage(probe)['unassigned'],'Unassigned entries')
+    require(not any(op.get('observations') for op in plan['audit']['operations']),
+            'Use a fresh map without prior observations')
+    return dict(format=FORMAT,plan=plan,digest=pl.digest(),session=token_hex(16),
+                limit=limit,width=width,queue=schedule(plan,limit),round=0,jobs=[],history=[])
+
+
+def advance(state,rows):
+    if not state['jobs']:
+        if state['queue']:
+            state['round']+=1
+            for _ in range(min(state['width'],len(state['queue']))):
+                issue(state,**state['queue'].pop(0))
+        elif (len(state['history'])<state['limit'] and
+              not any(i['job']['role']=='verify' for i in state['history'])):
+            claims = [r for r in rows if needs_check(r)]
+            if claims:
+                state['round']+=1
+                issue(state,'verify',claims=claims)
+    state['remaining']=state['limit']-len(state['jobs'])-len(state['history'])
+    state['status']='waiting' if state['jobs'] else 'stopped'
+    state['seal']=fingerprint(state)
+    return state
+
+
+def accept(state,reply):
+    require(isinstance(reply,dict),'Expected response object')
+    job=next((j for j in state['jobs'] if j['token']==reply.get('token')),None)
+    require(job is not None,'Unknown or already consumed token')
+    if 'unavailable' in reply:
+        fields(reply,'token unavailable')
+        text(reply['unavailable'])
+    elif job['role']=='verify':
+        fields(reply,'token verdicts')
+        expected = {c['key'] for c in job['claims']}
+        for v in array(reply['verdicts']):
+            fields(v,'key decision source')
+            require(text(v['key'])==v['key'] and v['key'] in expected,'Invalid verification key')
+            expected.remove(v['key'])
+            require(v['decision'] in ('confirmed','disputed','unknown'),'Invalid decision')
+            text(v['source'])
+        require(not expected,'Missing decisions')
+    state['history'].append(dict(job=job,reply=reply))
+    state['history'].sort(key=lambda i:i['job']['number'])
+    state['jobs'].remove(job)
+
+
+def audit(payload,replies=(),limit=None,width=None,export=False):
+    require(isinstance(payload,dict),'Expected map or audit session')
+    facts,_,catalog,_ = pl.load()
+    rules = {r['id']:r for r in catalog}
+    state=deepcopy(payload)
+    if 'format' in state:
+        require(limit is None and width is None,'Cannot change session budget')
+        seal=state.pop('seal',None)
+        require(state['format']==FORMAT and seal==fingerprint(state),'Invalid audit session')
+        require(state['digest']==pl.digest(),'Changed catalog')
+    else:
+        require(not replies and not export,'Start a session first')
+        state=start(state,limit,width)
+    require(not (export and replies),'Save replies before exporting')
+    for reply in replies:
+        accept(state,reply)
+    data=review_data(state,rules,facts)
+    if export:
+        return summarize(state,rules,data)
+    return advance(state,data[0])
+
+
+def validate_reply(job,reply):
+    """Offline preflight without disclosing other jobs or the full session."""
+    fields(job,'role number round revision digest token','areas paths claims')
+    require(job['digest']==pl.digest(),'Changed catalog')
+    require(job['role'] in ('trace','practice','verify'),'Unexpected role')
+    if job['role']=='practice':
+        require(isinstance(job.get('areas'),list),'Expected practice domains')
+        strings(job['areas'])
+    else:
+        field = 'paths' if job['role']=='trace' else 'claims'
+        require(all(isinstance(r,dict) and isinstance(r.get('key'),str)
+                    for r in array(job.get(field))),'Expected assignment keys')
+    state=dict(jobs=[job],history=[])
+    accept(state,reply)
+    facts,_,catalog,_ = pl.load()
+    rows,_,_,_=review_data(state,{r['id']:r for r in catalog},facts)
+    return dict(valid=True,checks=len(rows),verdicts=len(reply.get('verdicts',[])))
+
+
+def command(payload,args):
+    if args.validate:
+        require(not (args.reply or args.export or args.html or args.width is not None
+                     or args.limit is not None),'Use --validate alone')
+        return validate_reply(pl.strict_json(args.validate.read_text(encoding='utf8')),payload)
+    responses=[pl.strict_json(p.read_text(encoding='utf8')) for p in args.reply]
+    result=audit(payload,responses,args.limit,args.width,args.export or args.html)
+    if args.html:
+        from audit_view import render
+        return render(result)
+    return result

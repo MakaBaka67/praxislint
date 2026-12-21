@@ -6,6 +6,6 @@ if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import praxislint
     praxislint.CAT = praxislint.ROOT.parent / 'references'
-    if sys.argv[1:2] not in (['wave'], ['coverage'], ['map']):
-        raise SystemExit('Use map, wave or coverage')
+    if sys.argv[1:2] not in (['audit'], ['wave'], ['coverage'], ['map']):
+        raise SystemExit('Use map, audit, wave or coverage')
     praxislint.main()

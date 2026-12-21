@@ -47,9 +47,23 @@ def replacements():
 
 def digest():
     h = hashlib.sha256(VERSION.encode())
-    for name in ['ids.tsv', 'events.tsv', 'facts.tsv', 'mapping.tsv', 'rules.tsv', 'sources.tsv', 'examples.json']:
+    for name in ['ids.tsv', 'events.tsv', 'facts.tsv', 'mapping.tsv', 'rules.tsv', 'sources.tsv', 'examples.json', 'scopes.tsv']:
         h.update(name.encode() + b'\x00' + (CAT / name).read_text(encoding='utf8').encode() + b'\x00')
     return h.hexdigest()
+
+
+SCOPES = ('repository','system','component','operation','deployment','change','process')
+
+
+def scope_index(ids):
+    rows = mapping('scopes.tsv')
+    if rows.pop('id',None) != ['scopes','focus'] or list(rows) != ids:
+        raise ValueError('Expected ordered scope annotations for every rule')
+    for key,(names,_) in rows.items():
+        parts = names.split(',')
+        if len(parts)!=len(set(parts)) or set(parts)-set(SCOPES):
+            raise ValueError(f'Invalid scopes: {key}')
+    return rows
 
 
 def load():
@@ -107,6 +121,10 @@ def load():
                                  for v in known.values())
             or {k for k,v in known.items() if v[0] == '0.1'} != set(legacy)):
         raise ValueError('Update catalog/ids.tsv and document changes to published IDs')
+    annotations = scope_index([row['id'] for row in rules])
+    for row in rules:
+        names,row['focus'] = annotations[row['id']]
+        row['scopes'] = names.split(',')
     return facts, sources, rules, examples
 
 
@@ -170,7 +188,8 @@ def select(profile, area=None, kind=None, events=None):
         if events is not None and r['events'] != '-' and not events.intersection(r['events'].split(',')):
             continue
         result.append(dict(id=r['id'], kind=r['kind'], events=r['events'], **evaluate(r,profile),
-                           requirement=r['requirement'], check=r['check']))
+                           requirement=r['requirement'], check=r['check'],
+                           scopes=r['scopes'], focus=r['focus']))
     return result
 
 
@@ -199,6 +218,9 @@ def main():
         actions.add_parser(name)
     from waves import configure
     configure(actions.add_parser('wave'))
+    practice = actions.add_parser('audit')
+    configure(practice)
+    practice.add_argument('--validate',type=Path,metavar='JOB')
     actions.add_parser('coverage').add_argument('--html',action='store_true')
     from discovery import discover, parser_args
     parser_args(actions.add_parser('map'))
@@ -218,7 +240,13 @@ def main():
             print('OK:', len(load()[2]), 'rules', digest())
         else:
             payload = strict_json(sys.stdin.read())
-            if args.action == 'wave':
+            if args.action == 'audit':
+                from audit import command
+                result = command(payload,args)
+                if args.html:
+                    print(result)
+                    return
+            elif args.action == 'wave':
                 from waves import wave, render_session
                 if args.html:
                     if args.limit is not None or args.width is not None or args.reply:
