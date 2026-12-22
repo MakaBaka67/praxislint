@@ -6,6 +6,6 @@ if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import praxislint
     praxislint.CAT = praxislint.ROOT.parent / 'references'
-    if sys.argv[1:2] not in (['revise'], ['chains'], ['flows'], ['requests'], ['program'], ['evidence'], ['backlog'], ['audit'], ['wave'], ['coverage'], ['map']):
-        raise SystemExit('Use map, chains, flows, requests, evidence, program, revise, backlog, audit, wave or coverage')
+    if sys.argv[1:2] not in (['locate'], ['revise'], ['chains'], ['flows'], ['requests'], ['program'], ['evidence'], ['backlog'], ['audit'], ['wave'], ['coverage'], ['map']):
+        raise SystemExit('Use map, locate, chains, flows, requests, evidence, program, revise, backlog, audit, wave or coverage')
     praxislint.main()

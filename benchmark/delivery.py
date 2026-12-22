@@ -35,7 +35,7 @@ def validate(row,n,usage,files,names,end,hits):
             'Changed reading receipt')
     require(type(row['number']) is int and row['number']==n
             and row['revision']==usage['revision'] and row['snapshot']==usage['snapshot']
-            and row['mode'] in ('tree','find','show') and type(row['end']) is int
+            and row['mode'] in ('tree','find','show','spread') and type(row['end']) is int
             and end<=row['end']<=usage['bytes'] and isinstance(row['spans'],list),'Wrong receipt')
     remaining=row['end']-end
     previous=None
@@ -49,7 +49,7 @@ def validate(row,n,usage,files,names,end,hits):
             remaining-=len((name+'\n').encode())
         previous=index
         for i in range(first,last+1):
-            prefix=f'{name}:' if row['mode']=='find' else ''
+            prefix=f'{name}:' if row['mode'] in ('find','spread') else ''
             remaining-=len(f'{prefix}{i} {files[name][i-1]}\n'.encode())
             require(remaining>=0,'Span exceeds response')
             hits[name,i]+=1

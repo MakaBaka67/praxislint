@@ -36,6 +36,12 @@ def snapshot(repo,revision,include=()):
 
 
 def records(files,mode,args):
+    if mode=='spread':
+        from locate import matches
+        require(len(args)==1,'Use spread literal')
+        for name,n in matches(files,args[0]):
+            yield f'{name}:{n} {files[name][n-1]}', (name,n)
+        return
     if mode in ('tree','find'):
         require((mode=='tree' and len(args)<=1) or (mode=='find' and len(args) in (1,2)),
                 'Use tree [pattern] or find pattern [path pattern]')
@@ -148,7 +154,7 @@ def main():
     init.add_argument('revision')
     init.add_argument('--track',action='store_true',help='Record complete source line coordinates for later analysis')
     init.add_argument('--include-json',action='append',default=[])
-    for mode in ('tree','show','find'):
+    for mode in ('tree','show','find','spread'):
         commands.add_parser(mode).add_argument('args',nargs='*')
     args=parser.parse_args()
     try:

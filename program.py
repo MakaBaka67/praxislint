@@ -920,6 +920,9 @@ def configure(actions):
     parser.add_argument('--revisit-depth',action='store_true')
     parser.add_argument('--revisit-scenarios',action='store_true')
     parser.add_argument('--retry-unavailable',action='store_true')
+    parser=actions.add_parser('locate',help='List candidate occurrences at a local Git commit')
+    parser.add_argument('--repo',required=True)
+    parser.add_argument('--revision',required=True)
     parser=actions.add_parser('evidence')
     parser.add_argument('--repo',required=True)
     parser.add_argument('--revision',required=True)
@@ -957,6 +960,9 @@ def command(args):
     if args.action=='evidence':
         return evidence.collect(args.repo,args.revision,args.base)
     payload=pl.strict_json(sys.stdin.read())
+    if args.action=='locate':
+        import locate
+        return locate.locate(args.repo,args.revision,payload)
     if args.action=='revise':
         import revise
         return revise.command(args,payload,read)
