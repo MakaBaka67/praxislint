@@ -57,7 +57,13 @@ def validate(flow,paths):
             'Use a stable lowercase operation id')
     require(flow['risk'] in ('high','medium','low'),'Supply a justified risk')
     keys=strings(flow['paths'])
-    require(keys and keys==flow['paths'] and set(keys)<=set(paths),'Unknown or empty operation paths')
+    require(keys and keys==flow['paths'],'Unknown or empty operation paths')
+    if not set(keys)<=set(paths):
+        missing = [k for k in keys if k not in paths and re.fullmatch(r'E[1-9][0-9]{0,8}',k)]
+        hint = ' · Missing entries ' + ', '.join(missing[:8]) if missing else ''
+        if len(missing)>8:
+            hint += ', ...'
+        raise ValueError('Unknown or empty operation paths'+hint+' · Check the map revision and options')
     traits=strings(flow['traits'])
     require(traits==flow['traits'] and set(traits)<=set(TRAITS),'Unsupported operation trait')
     require(len(array(flow['stages']))>=2,'Identify the entry and the final observable stage')

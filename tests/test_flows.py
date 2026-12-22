@@ -44,6 +44,22 @@ def progress(s):
 
 
 class Flows(unittest.TestCase):
+    def test_missing_entries_guide_map_selection(self):
+        # Only display bounded, canonical entry IDs from untrusted input.
+        for paths,expected in [(['E2','E1','E8','project-note'], 'E2, E8'),
+                               (['E1','project-note'], None), ([],None)]:
+            with self.assertRaises(ValueError) as ctx:
+                flows.compile_map(plan(1),[operation(paths=paths)])
+            msg=str(ctx.exception)
+            self.assertIn('Unknown or empty operation paths',msg)
+            self.assertNotIn('project-note',msg)
+            if expected:
+                self.assertIn(expected,msg)
+                self.assertNotIn('E1',msg)
+        with self.assertRaises(ValueError) as ctx:
+            flows.compile_map(plan(1),[operation(paths=['E'+str(i) for i in range(2,50)])])
+        self.assertNotIn('E49',str(ctx.exception))
+
     def test_discovery_is_only_a_hint_and_a_path_can_be_shared(self):
         p=plan(3)
         self.assertFalse(flows.compile_map(p,[])['flows'])
