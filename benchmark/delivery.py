@@ -35,7 +35,7 @@ def validate(row,n,usage,files,names,end,hits):
             'Changed reading receipt')
     require(type(row['number']) is int and row['number']==n
             and row['revision']==usage['revision'] and row['snapshot']==usage['snapshot']
-            and row['mode'] in ('tree','find','show','spread') and type(row['end']) is int
+            and row['mode'] in ('tree','find','show','spread','next') and type(row['end']) is int
             and end<=row['end']<=usage['bytes'] and isinstance(row['spans'],list),'Wrong receipt')
     remaining=row['end']-end
     previous=None
@@ -49,19 +49,18 @@ def validate(row,n,usage,files,names,end,hits):
             remaining-=len((name+'\n').encode())
         previous=index
         for i in range(first,last+1):
-            prefix=f'{name}:' if row['mode'] in ('find','spread') else ''
+            prefix=f'{name}:' if row['mode'] in ('find','spread','next') else ''
             remaining-=len(f'{prefix}{i} {files[name][i-1]}\n'.encode())
             require(remaining>=0,'Span exceeds response')
             hits[name,i]+=1
     return row['end']
 
 
-def counts(directory):
+def counts(directory, *, replay=None, committed=None):
     """Read only committed receipts. Missing tracking is not zero coverage."""
     folder=Path(directory)
     require((folder/'delivery').is_dir(),'Line tracking not enabled')
-    usage=read(folder/'usage.json')
-    data=read(folder/'snapshot.json')
+    usage,data=committed if committed is not None else (read(folder/'usage.json'),read(folder/'snapshot.json'))
     files=data['files']
     names=sorted(files)
     require(usage['revision']==data['revision'] and usage['snapshot']==fingerprint(files),'Changed snapshot')
@@ -71,6 +70,11 @@ def counts(directory):
             'Invalid reading totals')
     for n in range(1,usage['reads']+1):
         row=read(folder/'delivery'/f'{n}.json')
-        end=validate(row,n,usage,files,names,end,hits)
+        observed=Counter() if replay else hits
+        after=validate(row,n,usage,files,names,end,observed)
+        if replay:
+            replay(row,hits,end,list(observed.elements()))
+            hits.update(observed)
+        end=after
     require(end==usage['bytes'],'Inconsistent reading totals')
     return hits

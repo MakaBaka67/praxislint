@@ -20,10 +20,14 @@ def eligible(name):
     return evidence.safe_path(name) and (p.suffix.lower() in TEXT or p.name in ('Dockerfile','Makefile'))
 
 
-def snapshot(repo,revision,include=()):
+def snapshot(repo,revision,include=(),*,html=()):
     extra=set(include)
     require(all(isinstance(p,str) and evidence.safe_path(p) and p.endswith('.json')
                 for p in extra),'Use exact permitted JSON paths')
+    documents=set(html)
+    require(all(isinstance(p,str) and evidence.safe_path(p) and p.endswith('.html')
+                for p in documents),'Use exact permitted HTML paths')
+    extra.update(documents)
     stats=Counter()
     expected=set()
     def include_file(name):
@@ -31,7 +35,7 @@ def snapshot(repo,revision,include=()):
             expected.add(name)
         return eligible(name) or name in extra
     files={name:body.splitlines() for name,body in discovery.blobs(repo,revision,stats,select=include_file)}
-    require(extra<=files.keys(),'Requested JSON missing, excluded or over limit')
+    require(extra<=files.keys(),'Requested file missing, excluded or over limit')
     return dict(revision=revision,stats=dict(stats),expectedContracts=sorted(expected),files=files)
 
 
@@ -93,8 +97,8 @@ def serve(files,mode,args,remaining,*,delivered=None):
     return buf[:cap].decode(errors='ignore'),len(buf)>cap
 
 
-def start(directory,repo,revision,include=(),*,track=False):
-    data=snapshot(repo,revision,include)
+def start(directory,repo,revision,include=(),*,track=False,html=()):
+    data=snapshot(repo,revision,include,html=html)
     folder=Path(directory)
     folder.mkdir()
     (folder/'snapshot.json').write_text(json.dumps(data,ensure_ascii=False),encoding='utf8')
@@ -129,7 +133,18 @@ def request(directory,mode,args):
         require(usage['snapshot']==discovery.fingerprint(data['files']),'Changed input')
         track=(folder/'delivery').is_dir()
         delivered=[] if track else None
-        body,truncated=serve(data['files'],mode,args,limits['bytes']-usage['bytes'],delivered=delivered)
+        available=limits['bytes']-usage['bytes']
+        scheduled=''
+        if 'routing' in usage or 'routingDigest' in usage or (folder/'routing.json').exists():
+            from benchmark.transitions import checkpoint
+            available,scheduled,locations,_,_=checkpoint(folder,usage,data,limits)
+        if scheduled:
+            require(mode=='next' and not args, 'NEXT: run the next command before further requests')
+            body,truncated,delivered=scheduled,False,locations
+        else:
+            require(mode!='next','No transition pending. Continue with a regular request')
+            body,truncated=serve(data['files'],mode,args,available,delivered=delivered)
+        require('routing' not in usage or body or not truncated, 'No complete character fits. Request an ASCII prefix or stop')
         usage['reads']+=1
         usage['bytes']+=len(body.encode())
         tmp=lock/'usage.json'
@@ -154,16 +169,23 @@ def main():
     init.add_argument('revision')
     init.add_argument('--track',action='store_true',help='Record complete source line coordinates for later analysis')
     init.add_argument('--include-json',action='append',default=[])
-    for mode in ('tree','show','find','spread'):
+    init.add_argument('--include-html',action='append',default=[])
+    for mode in ('tree','show','find','spread','next'):
         commands.add_parser(mode).add_argument('args',nargs='*')
     args=parser.parse_args()
     try:
         if args.mode=='start':
-            print(json.dumps(start(args.directory,args.repo,args.revision,args.include_json,track=args.track)))
+            print(json.dumps(start(args.directory,args.repo,args.revision,args.include_json,track=args.track,html=args.include_html)))
         else:
             body,cut,usage=request(args.directory,args.mode,args.args)
             limits=bounds(Path(args.directory))
             print(body,end='')
+            if 'routing' in usage:
+                if body and not body.endswith('\n'):
+                    print()
+                from benchmark.transitions import report
+                if report(args.directory)['next']=='next':
+                    print('NEXT')
             print('TRUNCATED' if cut else 'OK','left:',limits['bytes']-usage['bytes'],
                   'calls:',limits['reads']-usage['reads'])
     except (ValueError,OSError,re.error) as exc:
