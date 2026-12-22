@@ -49,7 +49,7 @@ def eligible(path):
             (p.parts[:2] == ('.github','workflows') and p.suffix in {'.yml','.yaml'}))
 
 
-def blobs(repo, revision, stats, select=eligible):
+def blobs(repo, revision, stats, select=eligible, *, include_pages=False):
     if not re.fullmatch('[0-9a-f]{40}|[0-9a-f]{64}', revision):
         raise ValueError('Expected full commit ID')
     if not repo or git(repo, 'rev-parse', '--show-prefix') != b'\n':
@@ -62,15 +62,20 @@ def blobs(repo, revision, stats, select=eligible):
     tree = git(repo, 'ls-tree', '-rlz', revision)
     pending = []
     size = 0
-    for item in tree.split(b'\0'):
+    items = tree.split(b'\0')
+    if include_pages:
+        # Extra pages cannot evict or renumber earlier candidates under a cap.
+        items.sort(key=lambda item:item.lower().endswith((b'.html',b'.htm')))
+    for item in items:
         if not item:
             continue
         header, raw = item.split(b'\t', 1)
         mode, _, oid, length = header.split()
         path = raw.decode('utf8', 'replace')
+        page = include_pages and path.lower().endswith(('.html','.htm')) and eligible(path+'.js')
         if mode not in (b'100644',b'100755'):
             stats['nonRegular'] += 1
-        elif not path.isprintable() or '\ufffd' in path or not select(path):
+        elif not path.isprintable() or '\ufffd' in path or not (select(path) or page):
             stats['filtered'] += 1
         elif int(length) > MAX_BYTES or size+int(length) > MAX_TOTAL or len(pending) >= MAX_FILES:
             stats['overLimit'] += 1
@@ -133,16 +138,54 @@ def signals(path, body):
         yield 'script',p.stem,p.stem,''
 
 
-def discover(repo, revision):
+def discover(repo, revision, *, registrations=False):
     stats, entries, groups = Counter(), [], defaultdict(list)
-    for path, body in blobs(repo, revision, stats):
-        for surface, group, label, suffix in signals(path, body):
-            if len(entries) >= MAX_ENTRIES:
-                stats['truncated'] += 1
-                break
-            key = 'E'+str(len(entries)+1)
-            entries.append(dict(id=key, surface=surface, label=label, source=path+suffix))
-            groups[path, surface+' '+group].append(key)
+    extra = {}
+    if registrations:
+        from registrations import sites
+        stats['registrationsV1'] = 1
+
+    def add(path, surface, group, label, source):
+        key = 'E'+str(len(entries)+1)
+        entries.append(dict(id=key, surface=surface, label=label, source=source))
+        groups[path, surface+' '+group].append(key)
+
+    for path, body in blobs(repo, revision, stats, include_pages=registrations):
+        expected = set()
+        if not path.lower().endswith(('.html','.htm')):
+            for surface, group, label, suffix in signals(path, body):
+                if len(entries) >= MAX_ENTRIES:
+                    stats['truncated'] += 1
+                    break
+                add(path,surface,group,label,path+suffix)
+                if registrations and surface=='command' and path.endswith('.py'):
+                    expected.add((label,suffix))
+        if registrations:
+            for surface,label,line in sites(path,body,stats):
+                source = f'{path}:{line}'
+                if surface=='command':
+                    expected.discard((label,':'+str(line)))
+                key = (surface,label,source)
+                if key in extra:
+                    stats['registrationRepeated'] += 1
+                    continue
+                if len(extra)>=MAX_ENTRIES:
+                    stats['truncated'] += 1
+                    break
+                extra[key] = path
+            if expected:
+                stats['registrationConflict'] += len(expected)
+    seen = {(e['surface'],e['label'],e['source']) for e in entries}
+    for (surface,label,source),path in extra.items():
+        if (surface,label,source) in seen:
+            continue
+        if len(entries)>=MAX_ENTRIES:
+            stats['truncated'] += 1
+            break
+        add(path,surface,label,label,source)
+        stats['additional'] += 1
+        if surface=='unresolved':
+            stats['unresolved'] += 1
     inventory = dict(revision=revision, entries=entries, stats=dict(stats))
     operations = [dict(component=p, operation=name, entries=ids, paths=list(ids))
                   for (p,name),ids in groups.items()]
@@ -152,6 +195,8 @@ def discover(repo, revision):
 
 
 def parser_args(parser):
+    parser.add_argument('--registrations',action='store_true',
+                        help='Experimental static hints, including HTML downloads. Verify every entry.')
     parser.add_argument('repo')
     parser.add_argument('revision', help='Full local commit ID')
 
@@ -160,7 +205,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser_args(parser)
     args = parser.parse_args()
+    if args.registrations:
+        # The isolated skill command loads its sibling from the trusted bundle.
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
-        json.dump(discover(args.repo,args.revision), sys.stdout, ensure_ascii=False, indent=2)
+        json.dump(discover(args.repo,args.revision,registrations=args.registrations), sys.stdout, ensure_ascii=False, indent=2)
     except (ValueError, OSError) as err:
         parser.error(str(err))

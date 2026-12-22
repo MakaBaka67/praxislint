@@ -778,6 +778,8 @@ def export(state,data,rules):
         report.update(inventoryCheck=inputs,contractCoverage=materials)
         limited=limited or bool(inputs['missing'] or inputs['unresolved'] or materials['open']
                                 or any(inputs['stats'].get(k) for k in ('overLimit','binary','nonRegular')))
+    limited=limited or any(inventory.get(key) for key in (
+        'registrationLimit','registrationSyntax','registrationRepeated','registrationConflict'))
     limited=limited or state.get('depthPlan',{}).get('limited',False)
     if completion=='COMPLETE' and (limited or unconfirmed):
         completion='COMPLETE_WITH_GAPS'

@@ -23,3 +23,33 @@
 Матрица имеет три измерения — операция, путь и ID. Незаполненные клетки получают SKIPPED, обоснованно исключённые N/A. Различай недоступное свидетельство UNKNOWN, частичную проверку PARTIAL и подтверждённый результат PASS или FAIL. FAIL закрывает проверку конкретного свойства, но оставляет задачу. Ни один из этих статусов не заменяет остальные пути. В полном проходе учти все виды правил, включая неизвестную применимость. Если бюджет исчерпан, перечисли остаток и продолжение. Не объявляй аудит полным при пробелах.
 
 При наличии доверенного CLI передай уточнённую карту в команду coverage. Не изменяй inventory и inventoryDigest. В audit.operations сохрани entries и одноимённые пути E1, E2 и т. д., добавь пути отказов, facts и observations как для report. Для операции без автоматического входа укажи пустой entries и source. Для подтверждённой группы укажи source, effect, risk (high, medium, low или unknown) и reason. Непривязанные входы останутся открытыми. В отсутствие CLI зафиксируй эти сведения прямо в ответе.
+
+## Дополнительные регистрации · эксперимент
+
+Когда разрешено читать весь снимок, включая HTML, можно создать отдельный черновик карты. Выполни из доверенной копии исходников первую команду или из каталога навыка вторую. Подставь корневой каталог и полный ID коммита. Сохрани вывод в отдельный приватный файл вне проекта.
+
+```sh
+python3 praxislint.py map REPO SHA --registrations
+python3 -I scripts/runner.py map REPO SHA --registrations
+```
+
+Обычные E-ID остаются в начале на том же снимке. Дополнительные кандидаты получают следующие номера. У карты своя контрольная сумма. Начни новую сессию, не подменяй карту в старой. Формы ввода для flows, coverage и program прежние.
+
+- Для Python рассматривай вызовы add_parser, простые локальные обёртки и декораторы command. Уточни имена и псевдонимы по обработчику. Например, проверь, сохранила ли обёртка значение аргумента.
+- Для Go проверь тип получателя Handle, HandleFunc, Method и MethodFunc. Знак * у пути обозначает отсутствие ограничения метода в распознанном шаблоне. Сверь префикс и точку подключения. Для JS и TS сверь таблицу Map с реальной диспетчеризацией по методу и пути. Одноимённый объект может хранить данные.
+- Для браузера проверь addEventListener, назначение обработчика и ссылки download в .htm и .html. Найди конкретные действия пользователя за общим событием. Проверь загрузку модуля отдельно. Код, страницы и ссылки не запускай и не открывай.
+- Для surface=unresolved удалось найти место возможной регистрации. Имя или цель требуют уточнения. Не приписывай ему конкретное действие. Подтверди источник и связь с обработчиком, обоснуй исключение либо оставь явный пробел. В Exhaustive для дополнительных входов приведи at и note. Сокращение mapped=true доступно только при независимом совпадении с базовым поиском.
+
+В stats ключ registrationsV1 отмечает вариант. additional считает добавленные подсказки, unresolved — среди них неопределённые. Единица учёта — сочетание вида, метки и адреса строки. На одной строке могут скрываться несколько действий. registrationRepeated считает повторные подсказки, registrationConflict — исходные Python-команды без такого же подтверждения при разборе синтаксиса. Сохрани исходные ID даже при расхождении. Уточни все варианты названия и отклони ложные с основанием.
+
+Общие ограничения чтения не увеличиваются. Страницы читаются в последнюю очередь. Для дополнительного разбора действует предел 64 КиБ на текст файла и ограничения сложности. registrationLimit отмечает такие пропуски, registrationSyntax — ошибки и часть неподдерживаемых конструкций. Эти два счётчика, повторы и расхождения отражаются в limitedEvidence программы. Сверь пропущенные места по исходникам. Отсутствие предупреждения не гарантирует охват динамических, вложенных, генерируемых или изменённых во время выполнения регистраций.
+
+## Additional registrations · experiment
+
+Use either command above from a trusted copy, only with permission to inspect the entire commit including HTML. Provide the repository root and full commit ID. Save the draft privately outside the project. Baseline entry IDs stay first for the same snapshot. Extra candidates are appended. Start a new session with the new digest. The draft works with flows, coverage and program.
+
+Check Python subparser declarations, simple local wrappers and command decorators against actual names and aliases. Verify the receiver and mounted prefix for Go Handle, HandleFunc, Method and MethodFunc. A star means the pattern did not specify a method. Check JS and TS Map lookups against actual dispatch. Check DOM listeners, handler assignments and HTML downloads against distinct user actions. Check module startup separately. Do not run project code or follow links.
+
+Treat every row as tentative. Verify each registration and handler with a source, exclude it with a reason or record an open gap. An unresolved surface identifies a possible registration site with an uncertain target. Never infer a concrete operation from it. In Exhaustive provide at and note for additional entries. Only independent matches from the baseline scanner can use mapped=true.
+
+In stats, registrationsV1 marks this option. additional counts appended hints, unresolved counts uncertain ones among them. Hints share an entry for the same surface, label and source line. Inspect repeated sites and differing names. registrationRepeated counts repetitions, registrationConflict counts original Python command hints without an equivalent parsing result. Preserve all original IDs. Pages come last within existing read limits. registrationLimit covers the extra 64 KiB text cap and complexity limits. registrationSyntax flags parse errors and some unsupported constructs. These last four diagnostics set limitedEvidence in program reports. An empty diagnostic list cannot rule out missed nested, generated, dynamic or modified registrations.

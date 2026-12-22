@@ -238,7 +238,7 @@ def main():
             print(result if isinstance(result,str) else json.dumps(
                 result,ensure_ascii=False,indent=2,allow_nan=False))
         elif args.action == 'map':
-            print(json.dumps(discover(args.repo, args.revision), ensure_ascii=False, indent=2))
+            print(json.dumps(discover(args.repo, args.revision, registrations=args.registrations), ensure_ascii=False, indent=2))
         elif args.action == 'build':
             build()
         elif args.action == 'check':
