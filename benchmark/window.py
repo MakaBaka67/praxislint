@@ -170,8 +170,16 @@ def main():
     init.add_argument('--track',action='store_true',help='Record complete source line coordinates for later analysis')
     init.add_argument('--include-json',action='append',default=[])
     init.add_argument('--include-html',action='append',default=[])
-    for mode in ('tree','show','find','spread','next'):
-        commands.add_parser(mode).add_argument('args',nargs='*')
+    usage = {
+        'tree': 'List files and line counts, optionally filtered by a path pattern.',
+        'show': 'Read paths or inclusive ranges, e.g. show api.py:8-10,15 queue.py:20-30. '
+                'Separate numbers are treated as filenames. Every request uses quota.',
+        'find': 'Search by line pattern with an optional second pattern for paths.',
+        'spread': 'Find a literal across files in rounds.',
+        'next': 'Read pending transitions in a configured guided window. No arguments.'
+    }
+    for mode, description in usage.items():
+        commands.add_parser(mode, description=description, help=description).add_argument('args',nargs='*')
     args=parser.parse_args()
     try:
         if args.mode=='start':

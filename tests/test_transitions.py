@@ -226,3 +226,12 @@ class TransitionTests(unittest.TestCase):
             tr.configure(d,self.mapping,self.doc,self.links,'guided')
         tr.configure(d,self.mapping,self.doc,self.links,'free')
         self.assertEqual(tr.report(d)['reads'],0)
+
+    def test_reader_can_discover_range_syntax_without_spending_quota(self):
+        d=self.make()
+        for command,example in [('show','api.py:8-10'),('find','pattern'),
+                                ('tree','pattern'),('spread','literal'),('next','pending')]:
+            help_text=subprocess.check_output([sys.executable,'-m','benchmark.window',d,
+                                              command,'--help'],text=True)
+            self.assertIn(example,help_text)
+        self.assertEqual(tr.report(d)['reads'],0)
