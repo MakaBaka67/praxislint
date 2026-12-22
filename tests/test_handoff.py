@@ -171,3 +171,66 @@ class Handoff(unittest.TestCase):
         self.assertNotIn('<unsafe>',backlog.html(first))
         changed=run('y',first,a,dict(q,basis=dict(q['basis'],promise='other guarantee')))
         self.assertEqual(changed['items'][0]['change'],'changed')
+
+    def test_repeated_confirmation_uses_the_merged_decision_scope(self):
+        a,b=reviewed(),custom()
+        raw=run('x',None,a,b)
+        merge=confirmed(raw['handoffReviews'][0])
+        config=dict(merges=[merge],decisions=[decision(merge['into'],status='accepted')])
+        first=run('x',raw,a,b,**config)
+        again=run('x',first,a,b,**config)
+        self.assertEqual(again['items'][0]['lane'],'accepted')
+        self.assertEqual(again['items'][0]['change'],'unchanged')
+        with self.assertRaises(ValueError):
+            run('x',again,a,b,signals=['capacity'],**config)
+
+    def test_gap_then_partial_return_preserves_all_missing_criteria(self):
+        a,b=reviewed(),custom()
+        raw=run('x',None,a,b)
+        merge=confirmed(raw['handoffReviews'][0])
+        merged=run('x',raw,a,b,merges=[merge])
+        absent=run('y',run('y',merged))
+        for missing,present in ((a,b),(b,a)):
+            orig,=run('x',None,missing)['items']
+            data=run('z',absent,present)
+            self.assertEqual([v['key'] for v in data['comparison']['notObserved']],[orig['key']])
+            m,=data['history']['absent']
+            self.assertEqual(m['criteria'],[[orig['key'],missing['acceptance']]])
+            self.assertEqual(m['content'],orig['content'])
+            self.assertFalse(data['comparison']['fixed'])
+
+    def test_pending_fix_survives_temporary_merge_in_either_direction(self):
+        from test_backlog_p4 import check
+        a,b=reviewed(),custom(acceptance='one event')
+        raw=run('x',None,a,b)
+        merge=confirmed(raw['handoffReviews'][0])
+        for single in (a,b):
+            original=run('v1',None,single)
+            fixed=run('v3',original,rechecks=[check(original['items'][0])])
+            pending=run('v4',fixed,single,open_check(rootCause=a['rootCause']))
+            merged=run('x',pending,a,b,merges=[merge])
+            repeated=run('x',merged,a,b,merges=[merge])
+            restored=run('z',repeated,single)
+            self.assertEqual(restored['items'][0]['change'],'returned')
+            self.assertEqual(restored['comparison']['returned'][0]['fixedAt'],'v3')
+            self.assertFalse(run('w',restored,single)['comparison']['returned'])
+
+    def test_new_token_for_same_review_is_not_a_new_task(self):
+        a,b=reviewed(),custom()
+        first=run('x',None,a,b)
+        config=confirmed(first['handoffReviews'][0])
+        merged=run('x',first,a,b,merges=[config])
+        next_config=confirmed(run('y',merged,a,b)['handoffReviews'][0])
+        self.assertNotEqual(config,next_config)
+        again=run('y',merged,a,b,merges=[next_config])
+        self.assertEqual(again['items'][0]['change'],'unchanged')
+        next_config['confirmation']['counterexample']='separate preview is on a different queue'
+        self.assertEqual(run('y',again,a,b,merges=[next_config])['items'][0]['change'],'changed')
+
+    def test_partial_return_from_legacy_gap_requires_rebuild(self):
+        a,b=reviewed(),custom()
+        merge=confirmed(run('x',None,a,b)['handoffReviews'][0])
+        gap=run('y',run('x',None,a,b,merges=[merge]))
+        del gap['history']['absent'][0]['members']
+        with self.assertRaisesRegex(ValueError,'Rebuild'):
+            run('z',gap,a)

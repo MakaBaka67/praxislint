@@ -307,6 +307,15 @@ def snapshot(item, revision):
     entry = dict(key=item['key'], title=item['title'], content=item['content'], revision=revision,
                  criteria=[list(pair) for pair in criteria],
                  subjects=[list(pair) for pair in sorted(subjects(rows))])
+    if item.get('merge'):
+        grouped=defaultdict(list)
+        for row in rows:
+            grouped[row['backlogKey']].append(row)
+        entry['members']=[]
+        for name,evidence in sorted(grouped.items()):
+            member=dict(key=name,title=evidence[0].get('title') or evidence[0]['cause'],
+                        content=content_id(evidence),evidence=evidence)
+            entry['members'].append(snapshot(member,revision))
     if item.get('decision'):
         entry['decisionHash'] = fingerprint(item['decision'])
     elif item.get('lastDecision'):
@@ -315,12 +324,8 @@ def snapshot(item, revision):
     return entry
 
 
-def compare(previous, old, items, current, questions, project, revision):
-    """Carry unresolved absences and successful rechecks across partial snapshots."""
-    history = (previous or {}).get('history', {})
-    require(isinstance(history, dict), 'Invalid backlog history')
-    absent = unique(history.get('absent', []))
-    events = list(array(history.get('events', [])))
+def retain_missing(previous,old,current,absent):
+    """Preserve per-member obligations when only part of a merge returns."""
     for name, before in old.items():
         if 'pendingReturn' in before:
             pending=before['pendingReturn']
@@ -329,17 +334,74 @@ def compare(previous, old, items, current, questions, project, revision):
             absent[name]=pending
         elif name not in current:
             absent[name] = snapshot(before, previous['revision'])
-        # If the anchor remains but a merged member drops out, retain that
-        # member with its own acceptance obligations and evidence identity.
-        if name in current and before.get('merge'):
-            rows=defaultdict(list)
-            for r in array(before.get('evidence')):
-                rows[key(r.get('backlogKey'))].append(r)
-            for member in sorted(rows.keys()-current.keys()):
-                evidence=rows[member]
-                entry=dict(key=member,title=evidence[0].get('title') or evidence[0]['cause'],
-                           content=content_id(evidence),evidence=evidence)
-                absent[member]=snapshot(entry,previous['revision'])
+        elif before.get('merge'):
+            # The canonical key is present but a member may have dropped out.
+            entry=snapshot(before,previous['revision'])
+            for member in entry['members']:
+                if member['key'] not in current:
+                    absent[member['key']]=member
+    # A gap followed by only part of a merged finding has the same
+    # obligations as a direct split. Do not discard the absent members.
+    for name,last in list(absent.items()):
+        if 'fixed' in last:
+            continue
+        checks=defaultdict(list)
+        for pair in array(last.get('criteria')):
+            require(len(array(pair))==2,'Invalid acceptance criterion')
+            checks[key(pair[0])].append(pair)
+        keys=set(checks)
+        if not (keys & current.keys()) or keys <= current.keys():
+            continue
+        members=unique(last.get('members',[]))
+        require(set(members)==keys and name in keys,
+                'Missing merged history. Rebuild the gap from the last complete backlog')
+        for member,entry in members.items():
+            require(entry.get('revision')==last.get('revision') and
+                    entry.get('criteria')==checks[member]
+                    and 'fixed' not in entry and 'members' not in entry,
+                    'Invalid merged history')
+            if name==member and 'decisionHash' in last:
+                entry=dict(entry,decisionHash=last['decisionHash'])
+            absent[member]=entry
+
+
+def merged_decisions(history,current,old,visible,hidden_absent):
+    # A merge hides aliases from items. Retain their decision fingerprints
+    # through later merges and absences, without inheriting owner approval.
+    hidden={}
+    for binding in array(history.get('mergedDecisions',[])):
+        fields(binding,'key decisionHash')
+        name=key(binding['key'])
+        require(name not in hidden,'Duplicate merged decision')
+        hidden[name]=text(binding['decisionHash'])
+    for name in current.keys()-visible.keys():
+        before=old.get(name,{})
+        if before.get('decision'):
+            hidden[name]=fingerprint(before['decision'])
+        elif before.get('lastDecision'):
+            hidden[name]=text(before['lastDecision'].get('key'))
+    hidden.update(hidden_absent)
+    for name in hidden.keys() & visible.keys():
+        identity=hidden.pop(name)
+        item=visible[name]
+        if not item['decision']:
+            item['lastDecision']=dict(key=identity,content='unmatched')
+    return hidden
+
+
+def compare(previous, old, items, current, questions, project, revision):
+    """Carry unresolved absences and successful rechecks across partial snapshots."""
+    history = (previous or {}).get('history', {})
+    require(isinstance(history, dict), 'Invalid backlog history')
+    absent = unique(history.get('absent', []))
+    events = list(array(history.get('events', [])))
+    retain_missing(previous,old,current,absent)
+    # A prior acceptance can be hidden under a different aggregate. Recheck
+    # recurrence when its original unit of work becomes visible again.
+    pending=unique(history.get('mergedReturns',[]))
+    standalone={item['key'] for item in items if not item['merge']}
+    for name in pending.keys() & standalone:
+        absent[name]=pending.pop(name)
     proofs = unique(project.get('rechecks', []))
     require(proofs.keys() <= absent.keys(), 'Recheck needs a previously observed, absent task')
     uncertain = subjects(questions)
@@ -348,7 +410,7 @@ def compare(previous, old, items, current, questions, project, revision):
     visible = {i['key']: i for i in items}
     hidden_absent={}
     for name, last in sorted(list(absent.items())):
-        fields(last, 'key title content revision criteria subjects', 'fixed decisionHash')
+        fields(last, 'key title content revision criteria subjects', 'fixed decisionHash members')
         for field in ('title', 'content', 'revision'):
             text(last[field])
         criteria = set()
@@ -378,6 +440,9 @@ def compare(previous, old, items, current, questions, project, revision):
         elif name in current:
             del absent[name]
             item = visible.get(name)
+            if ('fixed' in last and name not in standalone and
+                    (not item or item['content']!=last['content'])):
+                pending[name]=last
             if not item:
                 if 'decisionHash' in last:
                     hidden_absent[name]=text(last['decisionHash'])
@@ -397,27 +462,10 @@ def compare(previous, old, items, current, questions, project, revision):
                 events.append(dict(event='returned', **event))
         elif 'fixed' not in last:
             missing.append(dict(key=name, title=last['title']))
-    # A merge hides aliases from items. Retain their decision fingerprints
-    # through later merges and absences, without inheriting owner approval.
-    hidden={}
-    for binding in array(history.get('mergedDecisions',[])):
-        fields(binding,'key decisionHash')
-        name=key(binding['key'])
-        require(name not in hidden,'Duplicate merged decision')
-        hidden[name]=text(binding['decisionHash'])
-    for name in current.keys()-visible.keys():
-        before=old.get(name,{})
-        if before.get('decision'):
-            hidden[name]=fingerprint(before['decision'])
-        elif before.get('lastDecision'):
-            hidden[name]=text(before['lastDecision'].get('key'))
-    hidden.update(hidden_absent)
-    for name in hidden.keys() & visible.keys():
-        identity=hidden.pop(name)
-        item=visible[name]
-        if not item['decision']:
-            item['lastDecision']=dict(key=identity,content='unmatched')
+    hidden=merged_decisions(history,current,old,visible,hidden_absent)
     result=dict(absent=list(absent.values()), events=events)
+    if pending:
+        result['mergedReturns']=[pending[k] for k in sorted(pending)]
     if hidden:
         result['mergedDecisions']=[dict(key=k,decisionHash=hidden[k]) for k in sorted(hidden)]
     return result, missing, fixed, returned
@@ -473,14 +521,14 @@ def build(report, project, previous=None):
     decisions = unique(project.get('decisions', []))
     groups = unique(project.get('merges', []), 'into')
     binding_context=[project_id,text(report.get('revision')),text(report.get('digest'))]
+    due={k for k,d in decisions.items() if review_reasons(d,project)}
     confirmed=[g for g in groups.values() if 'confirmation' in g]
     if confirmed:
-        # Recreate the exact preview once, including pending owner reviews
-        # and partial manual merges. The preview has no confirmations.
-        manual=[g for g in groups.values() if 'confirmation' not in g]
-        preview=build(report,dict(project,merges=manual),previous)
+        # Validate against the original evidence. An owner decision on a
+        # merged item cannot be evaluated against a single unmerged member.
+        original={k:[dict(row,backlogKey=k) for row in rows] for k,rows in current.items()}
+        preview=review_queue.reviews(original,questions,subjects,binding_context,content_id,due)
         review_queue.verify_merges(confirmed,preview)
-        del preview
     aliases = {name: target for target, group in groups.items() for name in group['from']}
     links = {}
     for link in project.get('links', []):
@@ -539,12 +587,15 @@ def build(report, project, previous=None):
         if not before:
             item['change'] = 'new' if previous else 'baseline'
         else:
-            compared = ('content', 'merge', 'decision', 'links', 'lane', 'reviewReasons')
-            item['change'] = 'changed' if any(item[k] != before.get(k) for k in compared) else 'unchanged'
+            compared = ('content', 'decision', 'links', 'lane', 'reviewReasons')
+            change = (review_queue.decision(group) != review_queue.decision(before.get('merge'))
+                      or any(item[k] != before.get(k) for k in compared))
+            item['change'] = 'changed' if change else 'unchanged'
         items.append(item)
     items.sort(key=lambda i: (list(LANES).index(i['lane']), i['priority'] or '—', i['key']))
     root_groups = handoff(items, questions)
-    reviews=review_queue.attach(items,questions,subjects,binding_context,content_id)
+    unavailable=due | {i['key'] for i in items if INCOMPLETE_MERGE in i['reviewReasons']}
+    reviews=review_queue.attach(items,questions,subjects,binding_context,content_id,unavailable)
     for item in items:
         before = old.get(item['key'])
         if item['change'] == 'unchanged' and 'handoffBlockers' in before:

@@ -25,14 +25,14 @@ def question_id(row):
                         if isinstance(guarantee,dict) else None])
 
 
-def reviews(items,questions,subjects,context,content_id):
+def reviews(items,questions,subjects,context,content_id,due):
     """Index each subject once, even when many observations share it."""
     pending=defaultdict(list)
     for index,row in enumerate(questions):
         for subject in subjects([row]):
             pending[subject].append(index)
     members=defaultdict(lambda:defaultdict(list))
-    blocked=set()
+    blocked=set(due)
     for key,rows in items.items():
         for pos,row in enumerate(rows):
             for subject in subjects([row]):
@@ -73,24 +73,35 @@ def reviews(items,questions,subjects,context,content_id):
 
 def verify_merges(confirmed,preview):
     allowed={g['mergeToken']:{m['key'] for m in g['members']}
-             for g in preview['handoffReviews'] if 'mergeToken' in g}
+             for g in preview if 'mergeToken' in g}
     for group in confirmed:
         require(allowed.get(group['confirmation']['token'])=={group['into'],*group['from']},
                 'Stale or incomplete merge confirmation. Rebuild without this merge and review all participants')
 
 
-def attach(items,questions,subjects,context,content_id):
+def attach(items,questions,subjects,context,content_id,due):
     by_key={i['key']:i for i in items}
-    groups=reviews({k:i['evidence'] for k,i in by_key.items()},questions,subjects,context,content_id)
+    groups=reviews({k:i['evidence'] for k,i in by_key.items()},questions,subjects,context,content_id,due)
     for item in items:
         item['reviewRefs']=[]
     for group in groups:
         for m in group['members']:
             item=by_key[m['key']]
             item['reviewRefs'].append(group['ref'])
-            if item['merge'] or item['reviewReasons']:
+            if item['merge'] or item['key'] in due:
                 group.pop('mergeToken',None)
     return groups
+
+
+def decision(group):
+    """A renewed token alone is not a change of work."""
+    if not group:
+        return group
+    require(isinstance(group,dict),'Invalid merge record')
+    if 'confirmation' not in group:
+        return group
+    validate(group)
+    return dict(group,confirmation={k:v for k,v in group['confirmation'].items() if k!='token'})
 
 
 def describe(group,compact=False):
