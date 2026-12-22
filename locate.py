@@ -4,7 +4,7 @@ from itertools import islice
 from pathlib import PurePosixPath
 from collections import Counter, deque
 
-from assessment import fields, require, strings, text
+from assessment import fields, require, text
 import discovery
 import depth
 import evidence
@@ -55,8 +55,10 @@ def locate(repo,revision,request):
     require(type(limit) is int and 1<=limit<=500,'Use a page size of 1 to 500')
     allowed=None
     if 'paths' in request:
-        names=strings(request['paths'])
-        require(names and names==request['paths'] and all(evidence.safe_path(p) for p in names),
+        names=request['paths']
+        require(isinstance(names,list) and names and
+                all(isinstance(p,str) and evidence.safe_path(p) for p in names) and
+                len(names)==len(set(names)),
                 'Expected a nonempty list of exact permitted paths')
         allowed=set(names)
     stats=Counter()

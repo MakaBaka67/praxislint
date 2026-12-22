@@ -141,6 +141,32 @@ class Locations(unittest.TestCase):
         with self.assertRaises(ValueError):
             locate(str(self.root),'HEAD',dict(term=self.term))
 
+    def test_exact_paths_keep_spaces(self):
+        path=' example.py'
+        (self.root/path).write_text(self.term)
+        subprocess.check_call(['git','-C',str(self.root),'add','--',path])
+        subprocess.check_call(['git','-C',str(self.root),'-c','user.name=Example',
+                               '-c','user.email=test@example.org','commit','-qm','spaced path'])
+        self.revision=subprocess.check_output(['git','-C',str(self.root),'rev-parse','HEAD']).decode().strip()
+        self.assertIn(dict(path=path,line=1),self.find()['candidates'])
+        self.assertEqual(self.find(paths=[path])['candidates'],[dict(path=path,line=1)])
+        for bad in (path,[path,path],[42],[{}],None,['']):
+            with self.subTest(bad=bad),self.assertRaises(ValueError):
+                self.find(paths=bad)
+
+    def test_reject_40_character_abbreviation_in_64_character_repository(self):
+        root=self.work/'long'
+        subprocess.check_call(['git','init','--object-format=sha256','-q',str(root)])
+        (root/'test.py').write_text(self.term)
+        subprocess.check_call(['git','-C',str(root),'add','.'])
+        subprocess.check_call(['git','-C',str(root),'-c','user.name=Example',
+                               '-c','user.email=test@example.org','commit','-qm','source'])
+        sha=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD']).decode().strip()
+        self.assertEqual(len(sha),64)
+        self.assertEqual(locate(str(root),sha,dict(term=self.term))['total'],1)
+        with self.assertRaisesRegex(ValueError,'full commit ID'):
+            locate(str(root),sha[:40],dict(term=self.term))
+
     def test_explicit_sources_do_not_displace_trace_inputs(self):
         wanted=['device.C','app.swift','client.dart','state.tf','runtime.zig']
         (self.root/'secrets').mkdir()

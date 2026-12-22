@@ -54,6 +54,9 @@ def blobs(repo, revision, stats, select=eligible):
         raise ValueError('Expected full commit ID')
     if not repo or git(repo, 'rev-parse', '--show-prefix') != b'\n':
         raise ValueError('Use the authorized repository root, not a subdirectory')
+    # A 40-digit prefix can resolve successfully in a SHA-256 repository.
+    if git(repo, 'rev-parse', '--verify', revision).strip() != revision.encode():
+        raise ValueError('Expected full commit ID')
     if git(repo, 'cat-file', '-t', revision).strip() != b'commit':
         raise ValueError('Expected a commit')
     tree = git(repo, 'ls-tree', '-rlz', revision)
