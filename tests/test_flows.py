@@ -59,6 +59,8 @@ class Flows(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             flows.compile_map(plan(1),[operation(paths=['E'+str(i) for i in range(2,50)])])
         self.assertNotIn('E49',str(ctx.exception))
+        with self.assertRaisesRegex(ValueError, 'Missing entries E2'):
+            flows.compile_map(plan(1),[operation(evidence=[])])
 
     def test_discovery_is_only_a_hint_and_a_path_can_be_shared(self):
         p=plan(3)

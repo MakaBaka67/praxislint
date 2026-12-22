@@ -47,10 +47,6 @@ def resource(path):
 
 def validate(flow,paths):
     fields(flow,'id name paths effect source risk reason stages traits','cycles evidence')
-    if 'evidence' in flow:
-        invariants.validate(dict(paths=flow['paths'],at=flow['source'],promise=flow['name'],
-                                 effect=flow['effect'],risk=flow['risk'],reason=flow['reason'],
-                                 evidence=flow['evidence'],traits=flow['traits']),paths,TRAITS)
     for k in ('name','effect','source','reason'):
         text(flow[k])
     require(isinstance(flow['id'],str) and re.fullmatch('[a-z][a-z0-9-]{0,62}',flow['id']),
@@ -64,6 +60,10 @@ def validate(flow,paths):
         if len(missing)>8:
             hint += ', ...'
         raise ValueError('Unknown or empty operation paths'+hint+' · Check the map revision and options')
+    if 'evidence' in flow:
+        invariants.validate(dict(paths=flow['paths'],at=flow['source'],promise=flow['name'],
+                                 effect=flow['effect'],risk=flow['risk'],reason=flow['reason'],
+                                 evidence=flow['evidence'],traits=flow['traits']),paths,TRAITS)
     traits=strings(flow['traits'])
     require(traits==flow['traits'] and set(traits)<=set(TRAITS),'Unsupported operation trait')
     require(len(array(flow['stages']))>=2,'Identify the entry and the final observable stage')
