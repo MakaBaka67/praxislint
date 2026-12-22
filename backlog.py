@@ -331,7 +331,8 @@ def retain_missing(previous,old,current,absent):
             pending=before['pendingReturn']
             require(isinstance(pending,dict) and 'fixed' in pending and pending.get('key')==name
                     and pending.get('content')==before['content'],'Invalid pending recurrence')
-            absent[name]=pending
+            binding=snapshot(before,previous['revision']).get('decisionHash')
+            absent[name]=dict(pending,decisionHash=binding) if binding else pending
         elif name not in current:
             absent[name] = snapshot(before, previous['revision'])
         elif before.get('merge'):
@@ -389,6 +390,22 @@ def merged_decisions(history,current,old,visible,hidden_absent):
     return hidden
 
 
+def criteria_of(last):
+    criteria=set()
+    for pair in array(last['criteria']):
+        require(len(array(pair))==2,'Invalid acceptance criterion')
+        criteria.add((key(pair[0]),text(pair[1])))
+    require(last['key'] in {k for k,_ in criteria},'Missing original acceptance criterion')
+    return criteria
+
+
+def validate_acceptance(last,criteria):
+    prior=last['fixed']
+    require(validate_recheck(prior)==criteria and prior['key']==last['key']
+            and prior['content']==last['content'] and prior['revision']!=last['revision'],
+            'Invalid previous acceptance')
+
+
 def compare(previous, old, items, current, questions, project, revision):
     """Carry unresolved absences and successful rechecks across partial snapshots."""
     history = (previous or {}).get('history', {})
@@ -398,10 +415,13 @@ def compare(previous, old, items, current, questions, project, revision):
     retain_missing(previous,old,current,absent)
     # A prior acceptance can be hidden under a different aggregate. Recheck
     # recurrence when its original unit of work becomes visible again.
-    pending=unique(history.get('mergedReturns',[]))
-    standalone={item['key'] for item in items if not item['merge']}
-    for name in pending.keys() & standalone:
-        absent[name]=pending.pop(name)
+    pending={}
+    for last in array(history.get('mergedReturns',[])):
+        fields(last,'key content title revision subjects criteria fixed','members decisionHash')
+        identity=key(last['key']),text(last['content'])
+        require(identity not in pending,'Duplicate pending acceptance')
+        validate_acceptance(last,criteria_of(last))
+        pending[identity]=last
     proofs = unique(project.get('rechecks', []))
     require(proofs.keys() <= absent.keys(), 'Recheck needs a previously observed, absent task')
     uncertain = subjects(questions)
@@ -413,17 +433,11 @@ def compare(previous, old, items, current, questions, project, revision):
         fields(last, 'key title content revision criteria subjects', 'fixed decisionHash members')
         for field in ('title', 'content', 'revision'):
             text(last[field])
-        criteria = set()
-        for pair in array(last['criteria']):
-            require(len(array(pair)) == 2, 'Invalid acceptance criterion')
-            criteria.add((key(pair[0]), text(pair[1])))
-        members = {k for k, _ in criteria}
-        require(name in members, 'Missing original acceptance criterion')
+        criteria=criteria_of(last)
+        members={k for k,_ in criteria}
         if 'fixed' in last:
-            prior = last['fixed']
-            require(validate_recheck(prior) == criteria and prior['key'] == name
-                    and prior['content'] == last['content'] and prior['revision'] != last['revision'],
-                    'Invalid previous acceptance')
+            validate_acceptance(last,criteria)
+        identity=name,last['content']
         if name in proofs:
             proof = proofs[name]
             require(name not in current and not members.intersection(current) and 'fixed' not in last,
@@ -434,34 +448,38 @@ def compare(previous, old, items, current, questions, project, revision):
             affected = {tuple(map(text, array(s))) for s in array(last['subjects'])}
             require(not (active | uncertain).intersection(affected),
                     'An unresolved check conflicts with acceptance')
+            pending.pop(identity,None)
             absent[name] = dict(last, fixed=proof)
             fixed.append(proof)
             events.append(dict(event='fixed', **proof))
         elif name in current:
             del absent[name]
             item = visible.get(name)
-            if ('fixed' in last and name not in standalone and
-                    (not item or item['content']!=last['content'])):
-                pending[name]=last
+            if 'fixed' in last:
+                # Approval belongs to the owner history, not to an old acceptance.
+                pending[identity]={k:v for k,v in last.items() if k!='decisionHash'}
             if not item:
                 if 'decisionHash' in last:
                     hidden_absent[name]=text(last['decisionHash'])
                 continue
-            if 'decisionHash' in last and not item['decision']:
+            if 'decisionHash' in last and not item['decision'] and not item.get('lastDecision'):
                 item['lastDecision'] = dict(key=text(last['decisionHash']), content='unmatched')
             if name not in old:
                 item['change'] = 'changed' if item['content'] != last['content'] else 'reobserved'
-            if ('fixed' in last and item['content']==last['content'] and not item['readyForHandoff']):
-                item['pendingReturn']=last
-            if ('fixed' in last and revision not in (last['fixed']['revision'], last['revision'])
-                    and last['content'] == item['content'] and item['readyForHandoff']):
-                item['change'] = 'returned'
-                event = dict(key=name, content=item['content'], revision=revision,
-                             fixedAt=last['fixed']['revision'])
-                returned.append(event)
-                events.append(dict(event='returned', **event))
         elif 'fixed' not in last:
             missing.append(dict(key=name, title=last['title']))
+    for name,item in visible.items():
+        last=pending.pop((name,item['content']),None)
+        if last is None:
+            continue
+        if not item['readyForHandoff']:
+            item['pendingReturn']=last
+        elif revision not in (last['fixed']['revision'],last['revision']):
+            item['change']='returned'
+            event=dict(key=name,content=item['content'],revision=revision,
+                       fixedAt=last['fixed']['revision'])
+            returned.append(event)
+            events.append(dict(event='returned',**event))
     hidden=merged_decisions(history,current,old,visible,hidden_absent)
     result=dict(absent=list(absent.values()), events=events)
     if pending:

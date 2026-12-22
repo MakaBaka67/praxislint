@@ -234,3 +234,44 @@ class Handoff(unittest.TestCase):
         del gap['history']['absent'][0]['members']
         with self.assertRaisesRegex(ValueError,'Rebuild'):
             run('z',gap,a)
+
+    def test_pending_return_identifies_the_exact_group_not_just_anchor(self):
+        from test_backlog_p4 import check
+        a,b,c=custom(acceptance='one event'),reviewed(),reviewed(id='API-002')
+        name=run('x',None,a)['items'][0]['key']
+        def combine(rev,before,other):
+            preview=run(rev,before,a,other)
+            merge=confirmed(preview['handoffReviews'][0])
+            if merge['into']!=name:
+                merge['into'],merge['from'][0]=merge['from'][0],merge['into']
+            return run(rev,before,a,other,merges=[merge])
+        first=combine('v1',None,b)
+        proof=check(first['items'][0],'v2')
+        proof['checks'].append(dict(proof['checks'][0],backlogKey=first['items'][0]['merge']['from'][0]))
+        fixed=run('v2',first,rechecks=[proof])
+        other=combine('v3',fixed,c)
+        again=combine('v4',other,b)
+        self.assertEqual(again['comparison']['returned'][0]['fixedAt'],'v2')
+        self.assertNotIn('mergedReturns',again['history'])
+
+    def test_pending_return_never_supersedes_later_acceptance_or_owner_decision(self):
+        from test_backlog_p4 import check
+        a,b=custom(),reviewed()
+        name=run('x',None,a)['items'][0]['key']
+        owner=decision(name,status='accepted')
+        original=run('v1',None,a,decisions=[decision(name)])
+        fixed=run('v2',original,rechecks=[check(original['items'][0],'v2')])
+        merge=confirmed(run('x',None,a,b)['handoffReviews'][0])
+        if merge['into']!=name:
+            merge['into'],merge['from'][0]=merge['from'][0],merge['into']
+        merged=run('x',fixed,a,b,merges=[merge])
+        newer=run('x',merged,a,b,merges=[merge],decisions=[owner])
+        self.assertEqual(newer['items'][0]['lane'],'accepted')
+        for previous in (newer,run('v4',run('v3',newer))):
+            separate=run('v5',previous,a)
+            self.assertEqual(run('v6',separate,a,decisions=[owner])['items'][0]['lane'],'review')
+        for order in (merge,dict(merge,into=merge['from'][0],**{'from':[name]})):
+            pair=run('x',fixed,a,b,merges=[order])
+            partial=run('v4',pair,b)
+            later=run('v5',partial,rechecks=[check(original['items'][0],'v5')])
+            self.assertEqual(run('v6',later,a)['comparison']['returned'][0]['fixedAt'],'v5')
