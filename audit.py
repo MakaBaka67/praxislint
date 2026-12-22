@@ -188,7 +188,7 @@ def assess(job, reply, rules, facts, *, scenario_history=None, commitments=None)
             profiles.append(((scope,target,(path,) if path else ()),levels))
         checked = set()
         for row in array(subject['checks']):
-            fields(row,'id status source','category nextCheck aspect basis '+DETAILS)
+            fields(row,'id status source','category nextCheck aspect basis exclusion '+DETAILS)
             aspect=row.get('aspect')
             if 'aspect' in row:
                 require(scope=='operation' and paths and isinstance(aspect,str) and
@@ -223,7 +223,12 @@ def assess(job, reply, rules, facts, *, scenario_history=None, commitments=None)
             checked.add((key,aspect))
             require(status in ('PASS','FAIL','PARTIAL','UNKNOWN','N/A'),'Unexpected status')
             level = 'project' if local else levels[key]['level']
-            require(status!='N/A' or level=='na',f'{key}: exclusion requires facts or a complete window')
+            if 'exclusion' in row:
+                require(status=='N/A' and scope=='operation' and len(paths)==1
+                        and not aspect and level in pl.LEVELS,
+                        'Exclusion requires one selected operation path without an aspect')
+            require(status!='N/A' or level=='na' or 'exclusion' in row,
+                    f'{key}: exclusion requires facts, a complete window or a path reason')
             category = row.get('category',{'PASS':'observation','N/A':'excluded',
                                            'PARTIAL':'question','UNKNOWN':'question'}.get(status))
             allowed_kinds = {'PASS':('strength','observation','opportunity'),
@@ -285,6 +290,57 @@ def assess(job, reply, rules, facts, *, scenario_history=None, commitments=None)
     return rows, profiles
 
 
+def partition_observations(state, rows, pending):
+    # An observation can acquire an exclusion and a local contract in either
+    # order. Assign stable path keys once, before either can change a verdict.
+    # Retain the original order from the immutable reply, not arrival order.
+    exclusions={(r['scope'],p,r['id']) for r in rows if r['status']=='N/A'
+                for p in r['paths']}
+    linked={k for g in state.get('guarantees',[]) for k in g['checks']}
+    separated={k.split('-other',1)[0] for k in linked.union(state.get('samples',[]))
+               if '-other' in k}
+    locked=set()
+    for row in list(rows):
+        paths=row['paths']
+        if (len(paths)<2 or row['category'] in ACTION or row['status'] not in ('PASS','N/A')):
+            continue
+        key=row['key']
+        saved=state.get('boundPartitions',{}).get(key)
+        if key in linked and not saved:
+            # Legacy exports used the original key for the *unaffected*
+            # paths of a partially disputed promise. Replay that split first.
+            continue
+        if key in state.get('legacyPartitions',{}):
+            if saved!=paths:
+                disputed=deepcopy(row)
+                disputed['key']+='-scope'
+                rows.append(disputed)
+                for part,keep in [(row,True),(disputed,False)]:
+                    part['paths']=[p for p in paths if (p in saved)==keep]
+                    part['profile']['entries']=[e for e in part['profile']['entries']
+                                                if e['key'] in part['paths']]
+            locked.add(key)
+            continue
+        if saved==paths:
+            locked.add(key)
+            continue
+        excluded=sum((row['scope'],p,row['id']) in exclusions for p in paths)
+        disputed=sum((subject_key(row['scope'],row['target'],p),row['id']) in pending
+                     for p in paths)
+        if not (saved or key in separated or 0<excluded<len(paths) or 0<disputed<len(paths)):
+            continue
+        entries={e['key']:e for e in row['profile']['entries']}
+        for n,path in enumerate(paths):
+            part=deepcopy(row) if n else row
+            if n:
+                part['key']=key+('-other' if n==1 else f'-other{n}')
+                rows.append(part)
+            part['originalCheck']=key
+            part['paths']=[path]
+            part['profile']['entries']=[entries[path]]
+    return locked
+
+
 def review_data(state, rules, facts):
     rows, profiles, notes, decisions = [], [], {}, {}
     scenario_history = set()
@@ -320,8 +376,8 @@ def review_data(state, rules, facts):
         profiles.append((('operation',path['operation'],(k,)),levels))
     # A late promise must not inherit a prior unbound verdict. Path aliases
     # share coverage but cannot borrow proof from another named target.
+    pending={}
     if declared:
-        pending={}
         for row in rows:
             if row['status'] not in ('PASS','FAIL','N/A'):
                 continue
@@ -329,13 +385,15 @@ def review_data(state, rules, facts):
                 identity=subject_key(row['scope'],row['target'],path),row['id']
                 if identity in declared and row.get('obligation')!=declared[identity]:
                     pending[identity]=declared[identity]
+    locked=partition_observations(state,rows,pending) if 'samples' in state else set()
+    if pending:
         for row in list(rows):
             unresolved=[dict(pending[k],path=path) for path in row['paths'] or [None]
                         if (k:=(subject_key(row['scope'],row['target'],path),row['id'])) in pending]
             if unresolved and row['status'] in ('PASS','FAIL','N/A'):
                 # Keep uncontested observations on other paths. Never split an
                 # action automatically: its cause and remedy can span the group.
-                if len(unresolved)<len(row['paths']) and row['category'] not in ACTION:
+                if len(unresolved)<len(row['paths']) and row['category'] not in ACTION and row['key'] not in locked:
                     disputed=deepcopy(row)
                     disputed['key']+='-scope'
                     rows.append(disputed)
@@ -421,12 +479,14 @@ def subject_key(scope,target,path):
 def summarize(state, rules, data):
     rows, profiles, notes, decisions = data
     project(rows,decisions)
-    observed, touched = set(),set()
+    observed, touched, excluded_paths = set(),set(),set()
     counts, missing = defaultdict(Counter),defaultdict(Counter)
     for r in rows:
         counts[r['id']][r['status']]+=1
         if r['scope']=='operation' and r['status']!='N/A':
             touched.update(r['paths'])
+        if r['status']=='N/A' and 'exclusion' in r:
+            excluded_paths.add((subject_key(r['scope'],r['target'],r['paths'][0]),r['id']))
         if r['status'] in ('PASS','FAIL'):
             for path in r['paths'] or [None]:
                 observed.add((subject_key(r['scope'],r['target'],path),r['id']))
@@ -436,6 +496,10 @@ def summarize(state, rules, data):
         for key,info in levels.items():
             identity = (subject_key(scope,target,paths[0] if paths else None),key)
             level = info['level']
+            # A scoped exclusion settles only this pair. It does not start a
+            # path, earn a PASS or satisfy an independent contract.
+            if identity in excluded_paths and 'obligation' not in info:
+                continue
             if level not in ('must','should') or identity in observed:
                 continue
             if identity not in gaps or ('obligation' not in gaps[identity] and level=='must'):

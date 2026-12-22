@@ -104,6 +104,8 @@ def observations(op, by_id, paths, mode):
         if level in ('unknown', 'na'):
             allowed = ('UNKNOWN','SKIPPED') if level == 'unknown' else ('N/A',)
             require(status in allowed, f'Contradictory scope: {key}')
+        if 'exclusion' in row:
+            require(status == 'N/A', 'Exclusion requires N/A')
         if status == 'N/A' and level != 'na':
             require('obligation' not in by_id[key],'Split paths outside the obligation')
             text(row.get('exclusion'))

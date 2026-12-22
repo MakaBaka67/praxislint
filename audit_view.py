@@ -73,6 +73,8 @@ def evidence(rows):
             refs.append(e(row['priority']))
         parts.append(f'<div class="row">{tag(row["status"])} <small>{" · ".join(refs)}</small>'
                      f'<p>{e(row["source"])}</p>')
+        if 'exclusion' in row:
+            parts.append('<p><b>Основание исключения пути</b> · '+e(row['exclusion'])+'</p>')
         if 'obligation' in row:
             obligation = row['obligation']
             parts.append(f'<p><b>Обязательство</b> · {e(obligation["promise"])}</p>'

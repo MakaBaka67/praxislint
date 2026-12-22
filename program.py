@@ -250,9 +250,19 @@ def identities(row):
     return [(audit.subject_key(row['scope'],row['target'],path),row['id']) for path in row['paths'] or [None]]
 
 
+def sample_decision(row,verdict):
+    row.update(decision=verdict.get('decision','pending'),
+               verification=verdict.get('source','Ожидается независимая проверка PASS'))
+    if row['decision']!='confirmed':
+        row.update(status='UNKNOWN',category='question',nextCheck=row['verification'])
+
+
 def evaluated(state, data, rules):
     rows,profiles,notes,decisions = data
     rows=deepcopy(rows)
+    for row in rows:
+        saved=state.get('boundPartitions',{}).get(row['key'])
+        require(saved is None or saved==row['paths'],'Linked observation changed paths')
     outcomes=defaultdict(set)
     claims=defaultdict(list)
     for row in rows:
@@ -310,18 +320,22 @@ def evaluated(state, data, rules):
             for key,level in levels.items():
                 if (obj,key) not in excluded or level['level'] not in ('must','should'):
                     continue
+                # The rule can apply at the parent operation and still be
+                # outside this exact path. A concrete promise takes precedence.
+                if 'obligation' not in level and all('exclusion' in r for r in claims[obj,key]):
+                    continue
                 source=(references[n] if n<len(references) else
                         mapped[paths[0]].get('context',{}).get('source','Карта операций'))
                 disputes[obj,key].append(dict(level=level['level'],source=source))
         disagreements.update(disputes)
     for row in rows:
         conflict = row['key'] in peers or any(k in disputes for k in identities(row))
-        if row['key'] in state['samples']:
-            verdict = decisions.get(row['key'],{})
-            row.update(decision=verdict.get('decision','pending'),
-                       verification=verdict.get('source','Ожидается независимая проверка PASS'))
-            if row['decision']!='confirmed':
-                row.update(status='UNKNOWN',category='question',nextCheck=row['verification'])
+        reported_status=row['status']
+        sample_key=row['key']
+        if sample_key not in state['samples']:
+            sample_key=row.get('originalCheck',sample_key)
+        if sample_key in state['samples']:
+            sample_decision(row,decisions.get(sample_key,{}))
         if conflict:
             refs=[ref for k in identities(row) for ref in disputes.get(k,[])]
             related=sorted(peers[row['key']])
@@ -333,13 +347,13 @@ def evaluated(state, data, rules):
             if related:
                 row['relatedChecks']=related
                 reason+=' · '+', '.join(related)
-            if row['key'] in decisions:
-                review=decisions[row['key']]
+            if sample_key in decisions:
+                review=decisions[sample_key]
                 row['independentReview']=review
                 if 'rootCause' in review:
                     row['rootCause']=review['rootCause']
                 reason+=f" · Независимая сверка ({review['decision']}) · {review['source']}"
-            row.update(status='UNKNOWN',reportedStatus=row['status'],category='question',
+            row.update(status='UNKNOWN',reportedStatus=reported_status,category='question',
                        decision='disputed',verification=reason,nextCheck=reason)
             for name in audit.DETAILS.split():
                 row.pop(name,None)
@@ -567,7 +581,11 @@ def verification(state,rows):
         for row in sorted(candidates,key=fingerprint):
             if audit.prefix(row['id']) not in sampled:
                 chosen.setdefault(audit.prefix(row['id']),row)
-        state['samples']=list(dict.fromkeys(state['samples']+[r['key'] for r in chosen.values()]))
+        # Ask about every part of a selected observation. Each returned
+        # verdict remains independent. A prior unsplit verdict covers all.
+        selected={r.get('originalCheck',r['key']) for r in chosen.values()}
+        chosen_keys=[r['key'] for r in candidates if r.get('originalCheck',r['key']) in selected]
+        state['samples']=list(dict.fromkeys(state['samples']+chosen_keys))
         claims.extend(r for r in rows if r['key'] in state['samples'] and r['key'] not in seen)
     return [dict(role='verify',intent='verify',claims=part) for part in chunks(claims,10)]
 
@@ -819,6 +837,16 @@ def check_context(payload, expected_revision, expected_map, options):
                 'Project context differs or is missing. Check --project or start a new audit')
 
 
+def remember_legacy_paths(state,report):
+    # Only migrate on a write. Resolve old aliases from the original export
+    # before accepting any additional evidence or changing the assignments.
+    if state.get('guarantees') and 'boundPartitions' not in state:
+        linked={key for g in state['guarantees'] for key in g['checks']}
+        paths={r['key']:r['paths'] for r in report['checks'] if r['key'] in linked and r['paths']}
+        state['legacyPartitions']=sorted(paths)
+        state['boundPartitions']=paths
+
+
 def program(payload,replies=(),*,pause=False,resume=False,extend=None,report=False,expected_revision=None,
             expected_map=None,estimate=False,retry=False,flows=None,conflicts=False,bind=None,revisit=False,questions=False,**options):
     check_context(payload,expected_revision,expected_map,options)
@@ -834,6 +862,10 @@ def program(payload,replies=(),*,pause=False,resume=False,extend=None,report=Fal
                 'Use reconciliation alone')
         original=program(payload,report=True)
         sheet=guarantees.worksheet(payload,original)
+        # A worksheet generated by an older engine can have the same
+        # session seal but use a different key for the very same path.
+        if any('originalCheck' in row for row in original['checks']):
+            sheet['snapshot']=fingerprint(sheet)
         if conflicts:
             return sheet
         groups=guarantees.bind(sheet,bind)
@@ -843,7 +875,13 @@ def program(payload,replies=(),*,pause=False,resume=False,extend=None,report=Fal
                 'Cannot extend a guarantee across scopes')
         updated=deepcopy(payload)
         updated.pop('seal')
+        remember_legacy_paths(updated,original)
         updated['guarantees']=deepcopy(groups)
+        linked={key for g in groups for key in g['checks']}
+        for row in original['checks']:
+            key=row['key']
+            if row['paths'] and key in linked:
+                updated.setdefault('boundPartitions',{}).setdefault(key,list(row['paths']))
         updated['seal']=fingerprint(updated)
         return updated
     require(isinstance(payload,dict),'Expected a map or program session')
@@ -861,6 +899,8 @@ def program(payload,replies=(),*,pause=False,resume=False,extend=None,report=Fal
         seal=state.pop('seal',None)
         require(state['format']==FORMAT and seal==fingerprint(state),'Invalid program session')
         require(state['digest']==pl.digest(),'Changed catalog')
+        if not report and state.get('guarantees') and 'boundPartitions' not in state:
+            remember_legacy_paths(state,program(payload,report=True))
         if flows is not None:
             require(not (replies or report or retry or resume),'Attach to a completed checkpoint alone')
             attach_flows(state,flows,True)

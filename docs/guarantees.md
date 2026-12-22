@@ -12,6 +12,8 @@ python3 praxislint.py program --bind "$out/groups.json" < "$out/done.json" > "$o
 python3 praxislint.py program --html < "$out/reconciled.json" > "$out/reconciled.html"
 ```
 
+После обновления программы получи новый лист сверки. Когда исключение пути или позднее обязательство разделяет групповое наблюдение, один старый ключ может относиться к другому набору путей. Проверь поле paths у каждого ключа. В этом случае snapshot учитывает содержимое листа. Старая печать сессии для такой привязки не подойдёт. Уже связанные гарантии сохраняют свои пути.
+
 Пример groups.json. Возьми snapshot из checks.json. Составь группы по фактическим ключам. В комплекте навыка замени python3 praxislint.py на python3 -I scripts/runner.py.
 
 ```json

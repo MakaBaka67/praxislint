@@ -6,7 +6,7 @@ Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](cat
 
 Run `python3 praxislint.py explain ARC-001 --plan < examples/plan.json` for a per-operation decision with fact sources, unresolved conditions and examples. Examples illustrate the rule and never count as evidence.
 
-A documented project promise can make a practice mandatory for one object. [Compare two queue operations](examples/obligations.json) with `python3 praxislint.py explain REL-006 --plan < examples/obligations.json`. The original decision stays visible. Reassess older sessions with the new catalog after changes to DOC-003 and AGT-001. Keep the previous distribution for reading old sessions.
+A documented project promise can make a practice mandatory for one object. [Compare two queue operations](examples/obligations.json) with `python3 praxislint.py explain REL-006 --plan < examples/obligations.json`. The original decision stays visible. [An evidenced path exclusion](docs/audit.md) applies to one path only. It cannot discharge a direct obligation or count as a successful check. Reassess older sessions with the new catalog after changes to DOC-003 and AGT-001. Keep the previous distribution for reading old sessions.
 
 ## Как начать за минуту
 
@@ -41,7 +41,7 @@ python3 -m benchmark.trial prepare parcel "$out/study"
 
 ## Как работает отбор
 
-Агент выясняет назначение операции по коду, контрактам и локальным правилам. Владелец уточняет только существенные пропуски. Сначала определяют, какая защита нужна. Затем ищут свидетельства, что она работает. Подтверждённое назначение контроллера сохраняет DEL-005 в проверке, даже если сам контроллер остановлен. В полном примере CI без такого обязательства установлены оба признака `gitops=false` и `pull=false`. Второй оставлен для совместимости с 0.1. При неизвестном pull селектор сохраняет неопределённость.
+Агент выясняет назначение операции по коду, контрактам и локальным правилам. Владелец уточняет только существенные пропуски. [Обоснованное исключение пути](docs/audit.md) не закрывает соседние проверки и не засчитывается как успех. Сначала определяют, какая защита нужна. Затем ищут свидетельства, что она работает. Подтверждённое назначение контроллера сохраняет DEL-005 в проверке, даже если сам контроллер остановлен. В полном примере CI без такого обязательства установлены оба признака `gitops=false` и `pull=false`. Второй оставлен для совместимости с 0.1. При неизвестном pull селектор сохраняет неопределённость.
 
 | Область | Когда проверять | Пример |
 |---|---|---|
