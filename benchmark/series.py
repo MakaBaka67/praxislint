@@ -169,12 +169,16 @@ def selection(study,runs,mapping,q,review):
 
 
 def second(study,runs,mapping,q,review):
-    return _second_packet(study,selection(study,runs,mapping,q,review))
+    return _second_packet(study,selection(study,runs,mapping,q,review),mapping,review)
 
 
-def _second_packet(study,selected):
-    return packet(study,[dict(tag='R'+str(i),task=row['task'])
+def _second_packet(study,selected,mapping,first):
+    check=packet(study,[dict(tag='R'+str(i),task=row['task'])
                          for i,row in enumerate(selected,1)])
+    # Bind the first sheet even when a change would leave the same rows in order.
+    # Only the digest travels to the second reviewer.
+    check['digest']=fingerprint(['second-2',check['digest'],mapping,first])
+    return check
 
 
 def blank(q):
@@ -208,19 +212,30 @@ def _agreement(selected, primary, by_text):
 def score(study,runs,mapping,q,first,check,other):
     records=verify(study,runs,mapping,q)
     selected=selection(study,runs,mapping,q,first)
-    require(check==_second_packet(study,selected),'Recheck all selected tasks')
+    require(check==_second_packet(study,selected,mapping,first),
+            'Old or changed recheck packet or first review. Start a new series')
     primary=marks(q,first)
     regraded=marks(check,other)
     # A sampled verdict also applies to every exact copy of that submission.
-    by_text={fingerprint(r['task']):regraded[r['tag']] for r in check['items']}
-    secondary={r['tag']:by_text[fingerprint(r['task'])] for r in q['items']
-               if fingerprint(r['task']) in by_text}
+    direct={}
+    by_text={}
+    for original, repeated in zip(selected,check['items']):
+        grade=regraded[repeated['tag']]
+        direct[original['tag']]=grade
+        by_text.setdefault(fingerprint(original['task']),grade)
+    secondary=dict(direct)
+    for item in q['items']:
+        grade=by_text.get(fingerprint(item['task']))
+        if grade:
+            secondary.setdefault(item['tag'],grade)
     rows=[]
     for tag,(key,i,n) in sorted(mapping['links'].items(),key=lambda link:link[1]):
         left=primary[tag]
         right=secondary.get(tag)
         row=dict(left,run=key,reviewer=i+1,number=n+1,reviewed=right is not None,disagreements=[])
         if right:
+            row['recheckTag']=right['tag']
+            row['sampled']=tag in direct
             row['anotherNote']=right['note']
             for field in ('verdict','match','control',*QUALITY):
                 if row[field]!=right[field]:

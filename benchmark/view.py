@@ -151,6 +151,9 @@ th{background:#deefed}td:first-child,th:first-child{background:#e8f4f4;min-width
         style='good' if row['usable'] else 'bad'
         parts.append(f'<details class="block"><summary><span class="tag {style}">{tag}</span> '+
                      escape(row['run']+' · '+row['tag']+' · '+entry['title'])+'</summary>')
+        if 'recheckTag' in row:
+            label='Повторно проверено' if row['sampled'] else 'По дословной копии'
+            parts.append('<p>'+label+' · '+escape(row['recheckTag'])+'</p>')
         if row['disagreements']:
             parts.append('<p class="notice">Расхождения · '+escape(', '.join(row['disagreements']))+'</p>')
         weak=[CRITERIA[k] for k in ('specific','minimal','testable') if not row[k]]

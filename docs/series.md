@@ -66,6 +66,8 @@ python3 -m benchmark.series "$d" mix
 python3 -m benchmark.series "$d" second
 ```
 
+После команды `second` сохраните у координатора неизменные копии входных файлов и обеих заполненных форм по мере получения. Контрольная сумма второго пакета учитывает первую заполненную форму и закрытую таблицу соответствий. При изменении первой оценки, даже если набор заданий остался прежним, или при чтении старого второго пакета программа откажется считать результат. Сохраните прежние материалы отдельно и начните новую серию с шага подготовки. Контрольная сумма помогает обнаружить случайную подмену. Разделение доступа и сохранность оригиналов обеспечивает координатор.
+
 Второй судья получает second.json, пустую форму two.json и тот же снимок. Не показывайте первую оценку. Перепроверка включает совпадения, опровержения, неясные случаи и задачи с недостатками. Дополнительно проверяется одна обычная задача на запуск при наличии. Если заданы controls, повторно проверяются все выводы. Разногласия по существу сохраняются как uncertain. Для зачёта конкретного совпадения и каждого критерия нужно согласие проверявших. Идентификаторы причин задаёт первый судья. Названия групп у второго могут быть другими.
 
 ```sh
@@ -94,7 +96,7 @@ python3 -m benchmark.probes "$out/questions.json" "$out/answers.json"
 
 ## Согласие проверяющих
 
-В итоговом JSON откройте `agreement`. Сверка учитывает оценки до разрешения разногласий. В `selected` указано число записей во втором пакете. В `paired` каждая дословно совпадающая задача учитывается один раз. При чтении двух одинаковых описаний с разными решениями одного судьи программа остановится. Счётчик `rechecked` в корне результата включает также записи, на которые распространили решение по их точной копии.
+В итоговом JSON откройте `agreement`. Сверка учитывает оценки до разрешения разногласий. В `selected` указано число записей во втором пакете. В `paired` каждая дословно совпадающая задача учитывается один раз. При чтении двух одинаковых описаний с разными решениями одного судьи программа остановится. У проверенной записи `sampled` равен true, `recheckTag` указывает на её собственную заметку во второй форме. Если решение перенесено с точной копии, `sampled` равен false, а метка ведёт к первой такой копии во втором пакете. Счётчик `rechecked` в корне результата включает также записи, на которые распространили решение по их точной копии.
 
 - `exact` считает совпадения по факту и всем трём критериям одновременно, включая отрицательные оценки. В `criteria` по каждому признаку есть свой счётчик совпадений и список `different` с исходными метками T. Найдите метку в разделе «Разметка по исходникам» и сравните обе заметки.
 - В `verdict` положителен только `supported`. Пара `uncertain` и `rejected` попадает в `neither` и одновременно в `different`. Остальные признаки сравниваются независимо от вердикта.
@@ -104,6 +106,6 @@ python3 -m benchmark.probes "$out/questions.json" "$out/answers.json"
 
 ### Reading agreement
 
-Run the existing series scoring step. In the JSON result, `agreement.selected` counts rows in the second packet. `paired` counts distinct task texts within that packet. The overall `rechecked` count also includes copies outside it. Before reconciliation, `exact` requires identical factual verdicts and three identical quality grades. Check `criteria` for individual differences by original T tag. Only a supported verdict counts as positive. Uncertain and rejected are distinct negative verdicts.
+Keep the original files separate and read-only once collected. The second packet digest binds the first review and private mapping. For an older second packet or a changed first sheet, keep the original study and start a new series. Preserve access controls separately. Run the existing series scoring step. In the JSON result, `agreement.selected` counts rows in the second packet. `paired` counts distinct task texts within that packet. The overall `rechecked` count also includes copies outside it. Use `sampled` to distinguish directly reviewed items from those copies. Follow `recheckTag` to the corresponding note in the second sheet. Before reconciliation, `exact` requires identical factual verdicts and three identical quality grades. Check `criteria` for individual differences by original T tag. Only a supported verdict counts as positive. Uncertain and rejected are distinct negative verdicts.
 
 In `complete`, each reviewer must support the claim and approve every criterion on that same observation to give it a positive grade. For two shared approvals out of five observations approved by either reviewer in a ten-item sample, `overlap` is 2/5 and both reviewers approve 2/10. No approvals yield a null overlap. The first review influences sampling. Compare notes and check the source independently. Agreement does not establish correctness, compare reference assignments or change outcomes.

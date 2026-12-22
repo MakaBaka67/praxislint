@@ -136,6 +136,27 @@ class Repeated(unittest.TestCase):
             with self.assertRaises(ValueError):
                 series.mix(s,r)
 
+    def test_recheck_binds_first_grade_even_for_one_item(self):
+        s,r=study_data()
+        for team in list(r.values())[1:]:
+            for worker in team:
+                worker['answer']['items']=[]
+        q,key=series.mix(s,r)
+        first=series.blank(q)
+        row=first['marks'][0]
+        row.update(family='shared',verdict='supported',note='path:2',**dict.fromkeys(series.QUALITY,True))
+        packet=series.second(s,r,key,q,first)
+        other=series.blank(packet)
+        other['marks'][0].update(row,tag='R1',minimal=False)
+        self.assertEqual(series.score(s,r,key,q,first,packet,other)['agreement']['exact'],0)
+        row['minimal']=False
+        updated=series.second(s,r,key,q,first)
+        self.assertEqual(packet['items'],updated['items'])
+        with self.assertRaisesRegex(ValueError,'first review'):
+            series.score(s,r,key,q,first,packet,other)
+        with self.assertRaisesRegex(ValueError,'Wrong review packet'):
+            series.score(s,r,key,q,first,updated,other)
+
     def test_empty_study_and_sampling(self):
         s,r=study_data()
         s['manifest'].pop('controls')
@@ -146,7 +167,10 @@ class Repeated(unittest.TestCase):
                 sub['answer']['items']=[]
         q,m=series.mix(s,r)
         empty=series.blank(q)
-        self.assertEqual(series.score(s,r,m,q,empty,q,empty)['modes']['solo']['hits'],0)
+        second=series.second(s,r,m,q,empty)
+        res=series.score(s,r,m,q,empty,second,series.blank(second))
+        self.assertEqual(res['modes']['solo']['hits'],0)
+        self.assertEqual(res['agreement']['paired'],0)
         _,r=study_data()
         q,m=series.mix(s,r)
         first=series.blank(q)
@@ -257,8 +281,19 @@ class Reproduction(unittest.TestCase):
         packet=series.second(s,r,key,q,first)
         other=series.blank(packet)
         for row in other['marks']:
-            row.update(family='copy',verdict='rejected',note='path:3',**dict.fromkeys(series.QUALITY,False))
+            row.update(family='copy',verdict='rejected',note='note-'+row['tag'],**dict.fromkeys(series.QUALITY,False))
         result=series.score(s,r,key,q,first,packet,other)
+        originals=series.selection(s,r,key,q,first)
+        result_rows={row['tag']:row for row in result['items']}
+        from benchmark.view import repetitions
+        page=repetitions(s,r,result)
+        for i,item in enumerate(originals,1):
+            row=result_rows[item['tag']]
+            self.assertEqual(row['anotherNote'],'note-R'+str(i))
+            self.assertIn(row['anotherNote'],page)
+            self.assertTrue(row['sampled'])
+        self.assertEqual(sum(r['sampled'] for r in result_rows.values()),4)
+        self.assertIn('По дословной копии',page)
         self.assertEqual(result['disputed'],12)
         self.assertEqual(result['agreement']['selected'],4)
         self.assertEqual(result['agreement']['paired'],1)
