@@ -1,0 +1,106 @@
+"""Trace handoff holds to precise evidence without making semantic decisions."""
+from collections import defaultdict
+
+from assessment import fields, require, text
+from discovery import fingerprint
+
+
+def validate(group):
+    if 'confirmation' not in group:
+        return
+    proof=group['confirmation']
+    fields(proof,'token reviewer independent source counterexample')
+    require('review' not in group and proof['independent'] is True,
+            'A reviewed merge needs an independent decision with no open review')
+    for k in ('token','reviewer','source','counterexample'):
+        text(proof[k])
+
+
+def question_id(row):
+    # Location and execution IDs can change between audits.
+    fields=('id','scope','target','status','nextCheck','rootCause','revisionNeeds','decision','aspect')
+    guarantee=row.get('guarantee',{})
+    return fingerprint([{k:row.get(k) for k in fields},row.get('basis',{}).get('promise'),
+                        [guarantee.get(k) for k in ('operation','stage','condition','promise')]
+                        if isinstance(guarantee,dict) else None])
+
+
+def reviews(items,questions,subjects,context,content_id):
+    """Index each subject once, even when many observations share it."""
+    pending=defaultdict(list)
+    for index,row in enumerate(questions):
+        for subject in subjects([row]):
+            pending[subject].append(index)
+    members=defaultdict(lambda:defaultdict(list))
+    blocked=set()
+    for key,rows in items.items():
+        for pos,row in enumerate(rows):
+            for subject in subjects([row]):
+                if subject[0]=='root' or subject in pending:
+                    members[subject][key].append(pos)
+                if subject in pending:
+                    blocked.add(key)
+    groups=[]
+    for subject,links in sorted(members.items()):
+        indices=pending.get(subject,[])
+        if len(links)==1 and not indices:
+            continue
+        root=subject[0]=='root'
+        criteria=dict(zip(('boundary','mechanism') if root else ('scope','target','id'),subject[1:]))
+        members_list=[dict(key=k,evidence=links[k]) for k in sorted(links)]
+        participants=[(k,content_id([items[k][i] for i in links[k]])) for k in sorted(links)]
+        identity=[subject,participants,sorted(question_id(questions[i]) for i in indices)]
+        ref='R-'+fingerprint(identity)[:24]
+        if root:
+            action='Сверьте условие, эффект и общую правку. Проверьте приёмку каждого проявления.'
+        else:
+            action='Уточните, относится ли вопрос к той же гарантии и условию. Сверьте основание по источнику.'
+        if indices:
+            action+=' Проверьте nextCheck каждого указанного вопроса до передачи.'
+        group=dict(ref=ref,kind=subject[0],match=criteria,members=members_list,
+                   questions=indices,nextCheck=action)
+        if (root and len(links)>1 and not blocked.intersection(links)
+                and all(len(items[k])==len(links[k]) and
+                        all(row.get('challenge') and row['backlogKey']==k for row in items[k])
+                        for k in links)):
+            # Confirmation binds the exact original evidence, even if the
+            # human-facing reference survived a change of line numbers.
+            exact=[(k,sorted(fingerprint(row) for row in items[k])) for k in sorted(links)]
+            group['mergeToken']=fingerprint(['merge-1',context,subject,exact])
+        groups.append(group)
+    return groups
+
+
+def verify_merges(confirmed,preview):
+    allowed={g['mergeToken']:{m['key'] for m in g['members']}
+             for g in preview['handoffReviews'] if 'mergeToken' in g}
+    for group in confirmed:
+        require(allowed.get(group['confirmation']['token'])=={group['into'],*group['from']},
+                'Stale or incomplete merge confirmation. Rebuild without this merge and review all participants')
+
+
+def attach(items,questions,subjects,context,content_id):
+    by_key={i['key']:i for i in items}
+    groups=reviews({k:i['evidence'] for k,i in by_key.items()},questions,subjects,context,content_id)
+    for item in items:
+        item['reviewRefs']=[]
+    for group in groups:
+        for m in group['members']:
+            item=by_key[m['key']]
+            item['reviewRefs'].append(group['ref'])
+            if item['merge'] or item['reviewReasons']:
+                group.pop('mergeToken',None)
+    return groups
+
+
+def describe(group,compact=False):
+    members=[]
+    for link in ([] if compact else group['members']):
+        indices=', '.join(map(str,link['evidence']))
+        members.append(link['key']+' evidence['+indices+']')
+    members.extend('questions['+str(n)+']' for n in group['questions'])
+    title='Общая причина' if group['kind']=='root' else 'Общая проверка'
+    values=[group['ref'],*group['match'].values(),*members]
+    if not compact:
+        values.append(group['nextCheck'])
+    return title,' · '.join(values)

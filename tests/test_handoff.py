@@ -1,0 +1,173 @@
+"""Resolve a proposed grouping without converting uncertainty into a task."""
+from copy import deepcopy
+import unittest
+
+import backlog
+from test_backlog import decision, report, project
+from test_backlog_p4 import run, reviewed, custom
+
+
+def open_check(**kwargs):
+    row=reviewed()
+    base={k:row[k] for k in ('id','scope','target','paths')}
+    return dict(dict(base,category='question',status='UNKNOWN',source='notes.md:5',
+                     nextCheck='confirm retry condition'),**kwargs)
+
+
+def confirmed(group):
+    a,*rest=[m['key'] for m in group['members']]
+    return {'into':a,'from':rest,'reason':'single publication guard',
+            'confirmation':dict(token=group['mergeToken'],reviewer='editor-b',independent=True,
+                                source='queue.py:42',counterexample='separate preview store')}
+
+
+class Handoff(unittest.TestCase):
+    def test_exact_participants_even_when_a_question_matches_twice(self):
+        a=reviewed()
+        b=custom()
+        extra=reviewed(id='API-004',rootCause=dict(boundary='other',mechanism='different'))
+        q=open_check(rootCause=a['rootCause'])
+        data=run('x',None,a,b,extra,open_check(target='unrelated'),q)
+        groups={g['kind']:g for g in data['handoffReviews']}
+        self.assertEqual(set(groups),{'check','root'})
+        for g in groups.values():
+            self.assertEqual(g['questions'],[1])
+            self.assertNotIn('mergeToken',g)
+            self.assertTrue(g['nextCheck'])
+            for member in g['members']:
+                self.assertEqual(member['evidence'],[0])
+        self.assertEqual(len(groups['root']['members']),2)
+        self.assertEqual(len(groups['check']['members']),1)
+        for item in data['items']:
+            refs={g['ref'] for g in groups.values() if item['key'] in {m['key'] for m in g['members']}}
+            self.assertEqual(set(item['reviewRefs']),refs)
+            self.assertEqual(item['readyForHandoff'],not refs)
+        for fn in [backlog.brief,backlog.markdown,backlog.html]:
+            text=fn(data)
+            for g in groups.values():
+                self.assertIn(g['ref'],text)
+            self.assertIn('questions[1]',text)
+
+    def test_reviewed_merge_binds_scope_without_losing_acceptance(self):
+        a,b=reviewed(),custom(acceptance='one write')
+        raw=run('x',None,a,b)
+        group,=raw['handoffReviews']
+        merge=confirmed(group)
+        new=run('x',raw,b,a,merges=[merge])
+        item,=new['items']
+        self.assertTrue(item['readyForHandoff'])
+        self.assertEqual(len(item['evidence']),2)
+        self.assertFalse(new['handoffReviews'])
+        for fn in [backlog.brief,backlog.markdown,backlog.html]:
+            self.assertIn('editor-b',fn(new))
+        for fn in [backlog.markdown,backlog.html]:
+            for s in ('one write','one event','queue.py:42','separate preview store'):
+                self.assertIn(s,fn(new))
+        for change in [dict(token='x'*64),dict(independent=1),dict(independent=False),
+                       dict(reviewer=' '),dict(source=''),dict(counterexample='')]:
+            with self.subTest(change=change),self.assertRaises(ValueError):
+                run('x',raw,a,b,merges=[dict(merge,confirmation=dict(merge['confirmation'],**change))])
+        for rows in [(a,), (a,dict(b,fix='alternative')), (a,dict(b,source='other:2')),
+                     (a,b,open_check()),(a,b,reviewed(id='API-003'))]:
+            with self.subTest(rows=len(rows)),self.assertRaises(ValueError):
+                run('x',None,*rows,merges=[merge])
+        with self.assertRaises(ValueError):
+            run('y',raw,a,b,merges=[merge])
+        with self.assertRaises(ValueError):
+            backlog.build(dict(report(a,b),revision='x',digest='changed'),project(merges=[merge]))
+        with self.assertRaises(ValueError):
+            run('x',None,a,b,merges=[dict(merge,review='unclear')])
+        self.assertFalse(run('x',None,a,b,open_check())['items'][0]['readyForHandoff'])
+
+    def test_check_link_is_scoped_to_one_member_of_manual_merge(self):
+        a,b=reviewed(),custom()
+        rows=run('x',None,a,b)['items']
+        first,second=sorted(rows,key=lambda x:x['evidence'][0]['id'])
+        merge={'into':first['key'],'from':[second['key']],'reason':'same worker'}
+        q=open_check(id=b['id'],target=b['target'],basis=b['basis'])
+        data=run('x',None,a,b,q,merges=[merge])
+        group,=data['handoffReviews']
+        self.assertEqual(group['members'],[dict(key=first['key'],evidence=[1])])
+        self.assertFalse(data['items'][0]['readyForHandoff'])
+        self.assertNotIn('mergeToken',group)
+
+    def test_question_identity_change_preserves_owner_and_ignores_order(self):
+        a=reviewed()
+        q=open_check()
+        other=open_check(id='API-004')
+        key=run('x',None,a)['items'][0]['key']
+        owner=decision(key,status='accepted')
+        baseline=run('x',None,a,q,other,decisions=[owner])
+        swapped=run('y',baseline,a,other,q,decisions=[owner])
+        self.assertEqual(swapped['items'][0]['change'],'unchanged')
+        self.assertEqual(swapped['handoffReviews'][0]['questions'],[1])
+        changed=run('z',swapped,a,dict(q,nextCheck='new question'),decisions=[owner])
+        self.assertEqual(changed['items'][0]['change'],'changed')
+        self.assertEqual(changed['items'][0]['decision'],owner)
+        self.assertFalse(changed['items'][0]['readyForHandoff'])
+        old=deepcopy(baseline)
+        del old['handoffReviews']
+        del old['items'][0]['reviewRefs']
+        self.assertFalse(run('x',old,a,q)['items'][0]['readyForHandoff'])
+        for renderer in (backlog.html,backlog.markdown,backlog.brief):
+            self.assertTrue(renderer(old))
+
+    def test_confirmation_cannot_reuse_hidden_token_during_owner_review(self):
+        a,b=reviewed(),custom()
+        raw=run('x',None,a,b)
+        merge=confirmed(raw['handoffReviews'][0])
+        config=dict(decisions=[decision(merge['into'],status='accepted')],signals=['capacity'])
+        self.assertNotIn('mergeToken',run('x',None,a,b,**config)['handoffReviews'][0])
+        with self.assertRaises(ValueError):
+            run('x',None,a,b,merges=[merge],**config)
+
+    def test_split_merge_cannot_reactivate_a_stale_decision(self):
+        a,b=reviewed(),custom()
+        raw=run('x',None,a,b)
+        merge=confirmed(raw['handoffReviews'][0])
+        name=merge['from'][0]
+        owner=decision(name,status='accepted')
+        first=run('x',None,a,b,decisions=[owner])
+        for m in (merge,{k:v for k,v in merge.items() if k!='confirmation'}):
+            merged=run('x',first,a,b,merges=[m])
+            again=run('x',merged,a,b,merges=[m])
+            for previous in (again,run('y',again),run('y',again,a)):
+                split=run('z',previous,dict(a,fix='new A'),dict(b,fix='new B'))
+                self.assertFalse(any(i['decision'] for i in split['items']))
+                new=run('w',split,dict(a,fix='new A'),dict(b,fix='new B'),decisions=[owner])
+                restored,=[i for i in new['items'] if i['key']==name]
+                self.assertEqual(restored['lane'],'review')
+                self.assertEqual(restored['decisionContent'],'unmatched')
+
+    def test_locations_do_not_change_review_identity_but_invalidate_confirmation(self):
+        a,b=reviewed(),custom()
+        raw=run('x',None,a,b)
+        moved=run('x',raw,dict(a,key='F9.1',source='worker.py:89'),b)
+        self.assertTrue(all(i['change']=='unchanged' for i in moved['items']))
+        self.assertNotEqual(raw['handoffReviews'][0]['mergeToken'],moved['handoffReviews'][0]['mergeToken'])
+        old=deepcopy(raw)
+        del old['handoffReviews']
+        for i in old['items']: del i['reviewRefs']
+        self.assertTrue(all(i['change']=='unchanged' for i in run('x',old,a,b)['items']))
+
+    def test_multiple_sources_and_large_shared_group_are_indexed_once(self):
+        rows=[reviewed(id=f'API-{n:03d}') for n in range(300)]
+        data=run('x',None,*rows,dict(rows[0],source='second.py:2'))
+        group,=data['handoffReviews']
+        self.assertEqual(len(group['members']),300)
+        self.assertEqual(sum(len(m['evidence']) for m in group['members']),301)
+        self.assertTrue(all(i['reviewRefs']==[group['ref']] for i in data['items']))
+        self.assertIn('evidence[1]',backlog.markdown(data))
+        proof=confirmed(group)
+        proof['from'].pop()
+        with self.assertRaises(ValueError):
+            run('x',None,*rows,dict(rows[0],source='second.py:2'),merges=[proof])
+
+    def test_linked_question_is_escaped_and_change_of_promise_is_visible(self):
+        a=custom()
+        q=open_check(id=a['id'],target=a['target'],basis=a['basis'],nextCheck='<unsafe>')
+        first=run('x',None,a,q)
+        self.assertIn('&lt;unsafe&gt;',backlog.html(first))
+        self.assertNotIn('<unsafe>',backlog.html(first))
+        changed=run('y',first,a,dict(q,basis=dict(q['basis'],promise='other guarantee')))
+        self.assertEqual(changed['items'][0]['change'],'changed')

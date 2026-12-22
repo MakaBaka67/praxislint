@@ -7,6 +7,7 @@ import re
 
 from assessment import array, fields, require, strings, text
 from discovery import fingerprint
+import handoff as review_queue
 
 FORMAT = 'praxislint-backlog-1'
 STATES = {'accepted': 'Принято в работу', 'deferred': 'Отложено',
@@ -75,7 +76,8 @@ def validate_project(project):
 
     members, aliases = set(), set()
     for name, group in unique(project.get('merges', []), 'into').items():
-        fields(group, 'into from reason', 'review')
+        fields(group, 'into from reason', 'review confirmation')
+        review_queue.validate(group)
         if 'review' in group:
             text(group['review'])
         text(group['reason'])
@@ -344,6 +346,7 @@ def compare(previous, old, items, current, questions, project, revision):
     active = subjects(r for rows in current.values() for r in rows)
     fixed, returned, missing = [], [], []
     visible = {i['key']: i for i in items}
+    hidden_absent={}
     for name, last in sorted(list(absent.items())):
         fields(last, 'key title content revision criteria subjects', 'fixed decisionHash')
         for field in ('title', 'content', 'revision'):
@@ -376,6 +379,8 @@ def compare(previous, old, items, current, questions, project, revision):
             del absent[name]
             item = visible.get(name)
             if not item:
+                if 'decisionHash' in last:
+                    hidden_absent[name]=text(last['decisionHash'])
                 continue
             if 'decisionHash' in last and not item['decision']:
                 item['lastDecision'] = dict(key=text(last['decisionHash']), content='unmatched')
@@ -392,7 +397,30 @@ def compare(previous, old, items, current, questions, project, revision):
                 events.append(dict(event='returned', **event))
         elif 'fixed' not in last:
             missing.append(dict(key=name, title=last['title']))
-    return dict(absent=list(absent.values()), events=events), missing, fixed, returned
+    # A merge hides aliases from items. Retain their decision fingerprints
+    # through later merges and absences, without inheriting owner approval.
+    hidden={}
+    for binding in array(history.get('mergedDecisions',[])):
+        fields(binding,'key decisionHash')
+        name=key(binding['key'])
+        require(name not in hidden,'Duplicate merged decision')
+        hidden[name]=text(binding['decisionHash'])
+    for name in current.keys()-visible.keys():
+        before=old.get(name,{})
+        if before.get('decision'):
+            hidden[name]=fingerprint(before['decision'])
+        elif before.get('lastDecision'):
+            hidden[name]=text(before['lastDecision'].get('key'))
+    hidden.update(hidden_absent)
+    for name in hidden.keys() & visible.keys():
+        identity=hidden.pop(name)
+        item=visible[name]
+        if not item['decision']:
+            item['lastDecision']=dict(key=identity,content='unmatched')
+    result=dict(absent=list(absent.values()), events=events)
+    if hidden:
+        result['mergedDecisions']=[dict(key=k,decisionHash=hidden[k]) for k in sorted(hidden)]
+    return result, missing, fixed, returned
 
 
 def build(report, project, previous=None):
@@ -444,6 +472,15 @@ def build(report, project, previous=None):
                               paths=paths,source=text(result.get('source')),nextCheck=action))
     decisions = unique(project.get('decisions', []))
     groups = unique(project.get('merges', []), 'into')
+    binding_context=[project_id,text(report.get('revision')),text(report.get('digest'))]
+    confirmed=[g for g in groups.values() if 'confirmation' in g]
+    if confirmed:
+        # Recreate the exact preview once, including pending owner reviews
+        # and partial manual merges. The preview has no confirmations.
+        manual=[g for g in groups.values() if 'confirmation' not in g]
+        preview=build(report,dict(project,merges=manual),previous)
+        review_queue.verify_merges(confirmed,preview)
+        del preview
     aliases = {name: target for target, group in groups.items() for name in group['from']}
     links = {}
     for link in project.get('links', []):
@@ -507,10 +544,12 @@ def build(report, project, previous=None):
         items.append(item)
     items.sort(key=lambda i: (list(LANES).index(i['lane']), i['priority'] or '—', i['key']))
     root_groups = handoff(items, questions)
+    reviews=review_queue.attach(items,questions,subjects,binding_context,content_id)
     for item in items:
         before = old.get(item['key'])
         if item['change'] == 'unchanged' and 'handoffBlockers' in before:
-            if item['handoffBlockers'] != before['handoffBlockers']:
+            if (item['handoffBlockers'] != before['handoffBlockers'] or
+                    ('reviewRefs' in before and item['reviewRefs'] != before['reviewRefs'])):
                 item['change'] = 'changed'
     revision = text(report.get('revision'))
     history, missing, fixed, returned = compare(previous, old, items, current, questions, project, revision)
@@ -519,7 +558,7 @@ def build(report, project, previous=None):
                       notObserved=missing, fixed=fixed, returned=returned,
                       merged={k:v for k,v in aliases.items() if v in active and k in old})
     result = dict(format=FORMAT, project=project_id, revision=revision,
-                  rootCauseGroups=root_groups, history=history,
+                  rootCauseGroups=root_groups, handoffReviews=reviews, history=history,
                   digest=text(report.get('digest')), completion=text(report.get('completion', 'unknown')),
                   stage=project.get('stage'), constraints=project.get('constraints', []),
                   signals=project.get('signals', []), asOf=project.get('asOf'),
@@ -536,7 +575,7 @@ NOTICE = ('Сведения из проекта и отчёта служат д�
           'доказательства и полномочия. Исчезновение задачи из выборки не доказывает исправление.')
 
 
-def context(data):
+def context(data,compact=False):
     yield 'Проект', data['project']
     yield 'Ревизия', data['revision']
     yield 'Каталог', data['digest']
@@ -557,7 +596,9 @@ def context(data):
         yield 'Нет в новом срезе', row['key'] + ' · ' + row['title']
     for source, target in diff['merged'].items():
         yield 'Объединено', source + ' → ' + target
-    for group in data.get('rootCauseGroups', []):
+    for group in data.get('handoffReviews', []):
+        yield review_queue.describe(group,compact)
+    for group in ([] if 'handoffReviews' in data else data.get('rootCauseGroups', [])):
         lines = [group['boundary'], group['mechanism'], *group['keys']]
         lines.extend('questions[' + str(q) + ']' for q in group['questions'])
         yield 'Сверить общую причину', ' · '.join(lines)
@@ -599,8 +640,18 @@ def readiness(item):
     return 'Не готова к передаче · ' + ' · '.join(item.get('handoffBlockers', ['нет оценки качества']))
 
 
+def review_details(item):
+    if item.get('reviewRefs'):
+        yield 'Сверить связи', ' · '.join(item['reviewRefs'])
+    proof=(item.get('merge') or {}).get('confirmation')
+    if proof:
+        yield 'Сверка объединения', proof['reviewer']+' · '+proof['source']
+        yield 'Контрпример объединения', proof['counterexample']
+
+
 def details(item):
     yield 'Качество задачи', readiness(item)
+    yield from review_details(item)
     decision = item['decision']
     if decision:
         yield 'Решение', STATES[decision['status']]
@@ -617,9 +668,9 @@ def details(item):
         yield 'Основание объединения', item['merge']['reason']
     for ref in item['links']:
         yield 'Связь', ref
-    for row in item['evidence']:
-        if len(item['evidence']) > 1:
-            yield 'Исходный ключ', row['backlogKey']
+    for n,row in enumerate(item['evidence']):
+        if len(item['evidence']) > 1 or item.get('reviewRefs'):
+            yield 'Исходный ключ', f"evidence[{n}] · "+row['backlogKey']
         yield from observation(row)
         yield 'Причина', row['cause']
         yield 'Последствие', row['consequence']
@@ -637,8 +688,8 @@ def sections(data):
                 cards.append((heading, item['title'], details(item)))
             yield title, cards
     if data['questions']:
-        yield 'Требуют проверки', [(row['status'], row['nextCheck'], observation(row))
-                                   for row in data['questions']]
+        yield 'Требуют проверки', [(row['status'], f"questions[{n}] · "+row['nextCheck'], observation(row))
+                                   for n,row in enumerate(data['questions'])]
 
 
 def literal(value):
@@ -653,7 +704,7 @@ def brief(data):
            'Используйте items из сопутствующего JSON по точному key. Перед переносом сверьте '
            'evidence, решение владельца, связи, приёмку и совпадения в трекере. '
            'Вопросы не включайте в задачи исправления.', '']
-    lines.extend(f'- **{k}** · {literal(v)}' for k,v in context(data))
+    lines.extend(f'- **{k}** · {literal(v)}' for k,v in context(data,compact=True))
     lines.append(f"- Предложений и инициатив · {len(data['items'])}")
     for lane,title in LANES.items():
         cards=[i for i in data['items'] if i['lane']==lane]
@@ -663,6 +714,8 @@ def brief(data):
             label=' · '.join(filter(None,[item['priority'],item['key'],CHANGES[item['change']]]))
             lines.append(f"- {label} · {literal(item['title'])}")
             lines.append(f"  - {literal(readiness(item))}")
+            for field,value in review_details(item):
+                lines.append(f"  - {field} · {literal(value)}")
             for reason in item['reviewReasons']:
                 lines.append(f"  - {literal(reason)}")
     counts=Counter(r['id'] for r in data['questions'])
@@ -718,12 +771,12 @@ def html(data):
         page.append(f'<h2 id="s{n}">{title} · {len(cards)}</h2>')
         if cards[0][0] in ('UNKNOWN','PARTIAL'):
             by_rule=defaultdict(list)
-            for row in data['questions']:
-                by_rule[row['id']].append(row)
+            for n,row in enumerate(data['questions']):
+                by_rule[row['id']].append((n,row))
             for rule,group in sorted(by_rule.items(),key=lambda pair:-len(pair[1])):
                 page.append(f'<details class="block"><summary>{escape(rule)} · {len(group)}</summary>')
-                for row in group:
-                    page.append(f'<details class="row"><summary>{escape(row["status"])} · '
+                for pos,row in group:
+                    page.append(f'<details class="row"><summary>questions[{pos}] · {escape(row["status"])} · '
                                 f'{escape(row["target"])}</summary><p>{escape(row["nextCheck"])}</p>'
                                 f'{listing(observation(row))}</details>')
                 page.append('</details>')
