@@ -67,9 +67,12 @@ class Repeated(unittest.TestCase):
         self.assertEqual(team['possible'],4)
         self.assertEqual(result['runs']['team-2']['duplicates'],1)
         self.assertEqual(result['rechecked'],6)
+        self.assertEqual(result['agreement']['exact'],6)
+        self.assertEqual(result['agreement']['complete']['both'],4)
         from benchmark.view import repetitions
         result['items'][0]['anotherNote']='<script>'
         html=repetitions(data[0],data[1],result)
+        self.assertIn('Согласие проверяющих',html)
         self.assertIn('&lt;script&gt;',html)
         self.assertNotIn('<script>',html)
         self.assertIsNone(series.stability([set(),set()])['ratio'])
@@ -257,6 +260,11 @@ class Reproduction(unittest.TestCase):
             row.update(family='copy',verdict='rejected',note='path:3',**dict.fromkeys(series.QUALITY,False))
         result=series.score(s,r,key,q,first,packet,other)
         self.assertEqual(result['disputed'],12)
+        self.assertEqual(result['agreement']['selected'],4)
+        self.assertEqual(result['agreement']['paired'],1)
+        self.assertEqual(result['agreement']['exact'],0)
+        self.assertEqual(result['agreement']['complete']['primaryOnly'],1)
+        self.assertEqual(len(result['agreement']['criteria']['verdict']['different']),1)
         self.assertFalse(result['modes']['solo']['findings']['union'])
 
     def test_reject_conflicting_reference_mappings(self):

@@ -117,6 +117,20 @@ th{background:#deefed}td:first-child,th:first-child{background:#e8f4f4;min-width
         if missing:
             parts.append('<h3>Нашли, но задача требует доработки</h3>')
             parts.append(table(['Запуск','Случай','Что уточнить'],missing))
+    if 'agreement' in result:
+        a=result['agreement']
+        parts.append('<h2>Согласие проверяющих</h2>'
+                     f'<p>Во втором пакете {a["selected"]} записей. После исключения точных копий '
+                     f'совпали все оценки у {a["exact"]} из {a["paired"]} разных формулировок. '
+                     'Факт и три критерия сравниваются до разрешения разногласий. Привязка к '
+                     'эталону оценивается отдельно. Выборка зависит от первой оценки.</p>')
+        rows=[]
+        for key,col in [*a['criteria'].items(), ('complete',a['complete'])]:
+            label={'verdict':'Факт','complete':'Все условия сразу',**CRITERIA}[key]
+            ratio=f"{col['both']} / {col['either']}" if col['either'] else 'нет положительных'
+            rows.append([label,col['both'],col['primaryOnly'],col['secondaryOnly'],col['neither'],ratio])
+        parts.append(table(['Условие','Оба за','Только первый','Только второй','Ни один за',
+                            'Оба среди всех с одобрением'],rows))
     parts.append('<h2 id="cases">Частота обнаружения</h2>')
     for field,keys in [('frequency','reference'),('controlAlerts','controls')]:
         cases=study['manifest'].get(keys,{})

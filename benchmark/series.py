@@ -6,7 +6,7 @@ import json
 import random
 
 from assessment import array, fields, require, strings, text
-from benchmark import read, trial
+from benchmark import agreement, read, trial
 from benchmark.pair import save
 from benchmark.outcomes import outcomes
 from discovery import fingerprint
@@ -169,7 +169,10 @@ def selection(study,runs,mapping,q,review):
 
 
 def second(study,runs,mapping,q,review):
-    selected=selection(study,runs,mapping,q,review)
+    return _second_packet(study,selection(study,runs,mapping,q,review))
+
+
+def _second_packet(study,selected):
     return packet(study,[dict(tag='R'+str(i),task=row['task'])
                          for i,row in enumerate(selected,1)])
 
@@ -186,9 +189,26 @@ def stability(sets):
                 ratio=len(common)/len(union) if union else None)
 
 
+def _agreement(selected, primary, by_text):
+    # marks() guarantees identical decisions for copies within each sheet.
+    # Keep a real sampled T tag, never a copy outside the second packet.
+    tags = {}
+    for item in selected:
+        tags.setdefault(fingerprint(item['task']), item['tag'])
+
+    def grade(tag, row):
+        return dict(id=tag, verdict=row['verdict'], quality={k:row[k] for k in QUALITY})
+
+    report = agreement.compare(list(tags.values()), list(QUALITY),
+        [grade(tag, primary[tag]) for tag in tags.values()],
+        [grade(tag, by_text[key]) for key, tag in tags.items()])
+    return dict(report, selected=len(selected))
+
+
 def score(study,runs,mapping,q,first,check,other):
     records=verify(study,runs,mapping,q)
-    require(check==second(study,runs,mapping,q,first),'Recheck all selected tasks')
+    selected=selection(study,runs,mapping,q,first)
+    require(check==_second_packet(study,selected),'Recheck all selected tasks')
     primary=marks(q,first)
     regraded=marks(check,other)
     # A sampled verdict also applies to every exact copy of that submission.
@@ -250,6 +270,7 @@ def score(study,runs,mapping,q,first,check,other):
             findings=stability([set(r['families']) for r in group]))
     return dict(project=study['manifest']['project'],revision=study['manifest']['revision'],
                 seal=study['seal'],runs=records,modes=summary,items=rows,
+                agreement=_agreement(selected,primary,by_text),
                 rechecked=len(secondary),disputed=sum(bool(r['disagreements']) for r in rows))
 
 

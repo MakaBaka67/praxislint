@@ -91,3 +91,19 @@ python3 -m benchmark.probes "$out/questions.json" "$out/answers.json"
 В JSON каждого режима поле outcomes сравнивает два этапа. В detected учитывается подтверждённое совпадение причины и последствия. В accepted хотя бы одна формулировка по этому случаю прошла все три оценки в одном запуске. Положительные части разных предложений не складываются. Для готовности к передаче отдельно проверь приоритет, применимость и ограничения [бэклога](backlog.md).
 
 В каждом запуске missed перечисляет пропущенные случаи, lost показывает найденные случаи без пригодной формулировки и причины отсева по предложениям. Если одно из нескольких описаний прошло, случай не попадает в lost. Разногласия по исходным оценкам смотри в items. Показатель stableRecall делит число случаев, прошедших этап в каждом повторе, на размер полного эталона. Старая метрика cases.ratio использует в знаменателе только случаи, встреченные хотя бы один раз. Высокая повторяемость на небольшой части эталона возможна при низкой полноте.
+
+## Согласие проверяющих
+
+В итоговом JSON откройте `agreement`. Сверка учитывает оценки до разрешения разногласий. В `selected` указано число записей во втором пакете. В `paired` каждая дословно совпадающая задача учитывается один раз. При чтении двух одинаковых описаний с разными решениями одного судьи программа остановится. Счётчик `rechecked` в корне результата включает также записи, на которые распространили решение по их точной копии.
+
+- `exact` считает совпадения по факту и всем трём критериям одновременно, включая отрицательные оценки. В `criteria` по каждому признаку есть свой счётчик совпадений и список `different` с исходными метками T. Найдите метку в разделе «Разметка по исходникам» и сравните обе заметки.
+- В `verdict` положителен только `supported`. Пара `uncertain` и `rejected` попадает в `neither` и одновременно в `different`. Остальные признаки сравниваются независимо от вердикта.
+- В `complete` одобрение требует подтверждения факта и трёх положительных оценок по одной формулировке у одного судьи. Если из десяти описаний первый одобрил четыре, второй три и общих два, то `both` равно 2, `primaryOnly` равно 2, `secondaryOnly` равно 1, `neither` равно 5. В `overlap` получим 2 / 5. Доля совместно одобренных во всей выборке составит 2 / 10. При нулевом знаменателе значение доли не определено, `overlap` будет `null`.
+
+Отбор зависит от первой оценки. Результаты относятся к проверенным формулировкам. Для оценки корректности самой задачи сверяйте исходник, применимость правила, приоритет и согласие по причине. Два проверяющих могут ошибиться одинаково. Согласие не меняет расчёт `outcomes`.
+
+### Reading agreement
+
+Run the existing series scoring step. In the JSON result, `agreement.selected` counts rows in the second packet. `paired` counts distinct task texts within that packet. The overall `rechecked` count also includes copies outside it. Before reconciliation, `exact` requires identical factual verdicts and three identical quality grades. Check `criteria` for individual differences by original T tag. Only a supported verdict counts as positive. Uncertain and rejected are distinct negative verdicts.
+
+In `complete`, each reviewer must support the claim and approve every criterion on that same observation to give it a positive grade. For two shared approvals out of five observations approved by either reviewer in a ten-item sample, `overlap` is 2/5 and both reviewers approve 2/10. No approvals yield a null overlap. The first review influences sampling. Compare notes and check the source independently. Agreement does not establish correctness, compare reference assignments or change outcomes.
