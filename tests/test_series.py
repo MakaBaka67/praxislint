@@ -157,6 +157,16 @@ class Repeated(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'Wrong review packet'):
             series.score(s,r,key,q,first,updated,other)
 
+    def test_show_worker_and_missing_counter(self):
+        s,r=study_data()
+        for name in ['reads','bytes']:
+            meter=r['team-2'][1]['usage']
+            before=meter[name]
+            meter[name]=0
+            with self.assertRaisesRegex(ValueError,f'team-2/2.*{name}'):
+                series.mix(s,r)
+            meter[name]=before
+
     def test_empty_study_and_sampling(self):
         s,r=study_data()
         s['manifest'].pop('controls')

@@ -66,7 +66,8 @@ def validate(study,runs):
                     'Changed snapshot or revision')
             require(type(meter['reviewers']) is int and meter['reviewers']==1,'Expected one reviewer')
             for name in ('bytes','reads'):
-                require(type(meter[name]) is int and 0<meter[name]<=job[name],'Invalid usage')
+                require(type(meter[name]) is int and 0<meter[name]<=job[name],
+                        f'Invalid usage in {key}/{i+1} for {name}. Expected 1 to {job[name]} from the assigned window')
                 totals[name]+=meter[name]
             a=run['answer']
             fields(a,'visited items unknowns')
