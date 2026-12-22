@@ -6,7 +6,7 @@ import re
 
 import praxislint as pl
 import depth
-from assessment import array, fields, match, observations, PRECEDENCE, resolve, require, strings, text
+from assessment import array, fields, match, obligations, observations, PRECEDENCE, resolve, require, strings, text
 from deep_audit import coverage
 from discovery import fingerprint
 from waves import HIGH, index, issue, pack
@@ -59,7 +59,25 @@ def schedule(plan, limit):
     return jobs
 
 
-def assess(job, reply, rules, facts, *, scenario_history=None):
+def assess(job, reply, rules, facts, *, scenario_history=None, commitments=None):
+    if commitments is None:
+        commitments = {}
+    # Only use evidence visible in this assignment. A blind review must
+    # not inherit another reviewer's conclusions when replaying history.
+    def inherit(item,key,scope,paths):
+        proof=obligations([item['obligation']],rules)
+        require(key in proof,'Mismatched focus obligation')
+        for path in paths:
+            identity=(text(scope),text(item.get('target')),path)
+            prior=commitments.setdefault(identity,{})
+            require(prior.get(key,proof[key])==proof[key],'Conflicting focus obligation')
+            prior.update(proof)
+    for gap in array(job.get('focus',[])):
+        if isinstance(gap,dict) and 'obligation' in gap:
+            inherit(gap,gap.get('id'),gap.get('scope'),strings(gap.get('paths',[])) or [None])
+    for question in array(job.get('recheck',[])):
+        if isinstance(question,dict) and 'obligation' in question:
+            inherit(question,question.get('rule'),'operation',[text(question.get('path'))])
     optional='notes usage results' if 'scenarios' in job else 'notes usage'
     if 'recheck' in job:
         optional+=' clarifications'
@@ -92,8 +110,22 @@ def assess(job, reply, rules, facts, *, scenario_history=None):
     seen, assignments = set(), defaultdict(set)
     windows = {}
     assigned = {p['key']:p for p in job.get('paths',[])}
-    for subject in array(reply['subjects']):
-        fields(subject,'target scope source facts checks','events complete eventSource paths')
+    subjects=array(reply['subjects'])
+    # A single reply can have overlapping samples. Resolve its declarations
+    # before assessing any check. Reordering subjects cannot hide a promise.
+    for subject in subjects:
+        fields(subject,'target scope source facts checks','events complete eventSource paths obligations')
+        scope,target=text(subject['scope']),text(subject['target'])
+        require(scope==subject['scope'] and scope in pl.SCOPES,'Unknown scope')
+        eligible = {key for key,rule in rules.items() if scope in rule['scopes']
+                    and (job['role']=='trace' or prefix(key) in job['areas'])}
+        promises=obligations(subject.get('obligations',[]),eligible)
+        for path in strings(subject.get('paths',[])) or [None]:
+            known=commitments.setdefault((scope,target,path),{})
+            for key,obj in promises.items():
+                require(known.get(key,obj)==obj,'Conflicting obligation. Reconcile the source first')
+                known[key]=obj
+    for subject in subjects:
         scope, target = subject['scope'],text(subject['target'])
         require(scope in pl.SCOPES,'Unknown scope')
         source = text(subject['source'])
@@ -136,8 +168,22 @@ def assess(job, reply, rules, facts, *, scenario_history=None):
                 windows[shared]=(known,previous|prior|events,full or complete or closed)
             else:
                 windows[shared]=(dict(joined),prior|events,complete or closed)
-            levels = {key:match(rule,joined,events|prior,complete or closed,'audit')
+            assigned_promises = {}
+            if path and scope=='operation':
+                seed = assigned[path].get('context',{})
+                assigned_promises = obligations(seed.get('obligations',[]), rules)
+            remembered = commitments.setdefault(shared,{})
+            for key,obj in assigned_promises.items():
+                require(remembered.get(key,obj)==obj,
+                        'Conflicting obligation. Reconcile the operation and source first')
+                remembered[key]=obj
+            levels = {key:match(rule,joined,events|prior,complete or closed,'audit',
+                                obligation=remembered.get(key))
                       for key,rule in rules.items() if scope in rule['scopes']}
+            for info in levels.values():
+                blocked=sorted(set(info['unknown']).intersection(conflicts))
+                if blocked:
+                    info['mapConflicts']=blocked
             variants.append((joined,events|prior,complete or closed,levels))
             profiles.append(((scope,target,(path,) if path else ()),levels))
         checked = set()
@@ -169,8 +215,9 @@ def assess(job, reply, rules, facts, *, scenario_history=None):
             if not local and len(variants)>1:
                 # Saved sessions group paths by every unresolved branch. Which
                 # questions are worth asking is a separate per-path decision.
-                grouping = [match(rules[key],values,tags,full,'audit',include_redundant=True)
-                            for values,tags,full,_ in variants]
+                grouping = [match(rules[key],values,tags,full,'audit',include_redundant=True,
+                                  obligation=variant[key].get('obligation'))
+                            for values,tags,full,variant in variants]
                 require(all(g==grouping[0] for g in grouping),
                         f'{key}: split paths with different applicability')
             checked.add((key,aspect))
@@ -221,6 +268,11 @@ def assess(job, reply, rules, facts, *, scenario_history=None):
             if local:
                 rows[-1]['challenge']=True
             else:
+                if 'obligation' in levels[key]:
+                    rows[-1].update(obligation=levels[key]['obligation'],
+                                    catalogDecision=levels[key]['catalogDecision'])
+                    if status=='FAIL':
+                        rows[-1]['challenge']=True
                 # Keep internal profiles tied to the exact observation, including
                 # its aspect. Neither a map seed nor a sibling is this check.
                 for _,_,_,variant in variants:
@@ -236,6 +288,7 @@ def assess(job, reply, rules, facts, *, scenario_history=None):
 def review_data(state, rules, facts):
     rows, profiles, notes, decisions = [], [], {}, {}
     scenario_history = set()
+    declared = {}
     for item in state['history']:
         job,reply = item['job'], item['reply']
         if 'unavailable' in reply:
@@ -243,7 +296,15 @@ def review_data(state, rules, facts):
         if job['role']=='verify':
             decisions.update({v['key']:v for v in reply['verdicts']})
         else:
-            findings, contexts = assess(job,reply,rules,facts,scenario_history=scenario_history)
+            # No prior answer is visible to an independent reviewer.
+            commitments = {}
+            findings, contexts = assess(job,reply,rules,facts,scenario_history=scenario_history,
+                                        commitments=commitments)
+            for (scope,target,path),entries in commitments.items():
+                for key,obj in entries.items():
+                    identity=subject_key(scope,target,path),key
+                    require(declared.setdefault(identity,obj)==obj,
+                            'Conflicting obligations for one path. Reconcile and start a fresh session')
             rows.extend(findings)
             profiles.extend(contexts)
             if job.get('intent') not in ('materials','probe'):
@@ -253,9 +314,45 @@ def review_data(state, rules, facts):
         if not path.get('context') and not path.get('common'):
             continue
         base,_,events,closed = inherited(path,facts)
-        levels = {key:match(rule,base,events,closed,'audit') for key,rule in rules.items()
-                  if 'operation' in rule['scopes']}
+        promises=obligations(path.get('context',{}).get('obligations',[]),rules)
+        levels = {key:match(rule,base,events,closed,'audit',obligation=promises.get(key))
+                  for key,rule in rules.items() if 'operation' in rule['scopes']}
         profiles.append((('operation',path['operation'],(k,)),levels))
+    # A late promise must not inherit a prior unbound verdict. Path aliases
+    # share coverage but cannot borrow proof from another named target.
+    if declared:
+        pending={}
+        for row in rows:
+            if row['status'] not in ('PASS','FAIL','N/A'):
+                continue
+            for path in row['paths'] or [None]:
+                identity=subject_key(row['scope'],row['target'],path),row['id']
+                if identity in declared and row.get('obligation')!=declared[identity]:
+                    pending[identity]=declared[identity]
+        for row in list(rows):
+            unresolved=[dict(pending[k],path=path) for path in row['paths'] or [None]
+                        if (k:=(subject_key(row['scope'],row['target'],path),row['id'])) in pending]
+            if unresolved and row['status'] in ('PASS','FAIL','N/A'):
+                # Keep uncontested observations on other paths. Never split an
+                # action automatically: its cause and remedy can span the group.
+                if len(unresolved)<len(row['paths']) and row['category'] not in ACTION:
+                    disputed=deepcopy(row)
+                    disputed['key']+='-scope'
+                    rows.append(disputed)
+                    affected={item['path'] for item in unresolved}
+                    for part,keep in [(row,False),(disputed,True)]:
+                        part['paths']=[p for p in part['paths'] if (p in affected)==keep]
+                        part['profile']['entries']=[e for e in part['profile']['entries']
+                                                    if e['key'] in part['paths']]
+                    row=disputed
+                references=' · '.join(' / '.join([obj['path'] or row['target'],obj['promise'],obj['source']])
+                                      for obj in unresolved)
+                row.update(reportedStatus=row['status'],status='UNKNOWN',category='question',
+                           nextCheck='Сверить обязательство на тех же путях и повторить проверку · '+references,
+                           pendingObligations=unresolved)
+                row.pop('challenge',None)
+                for name in DETAILS.split():
+                    row.pop(name,None)
     return rows, profiles, notes, decisions
 
 
@@ -341,8 +438,10 @@ def summarize(state, rules, data):
             level = info['level']
             if level not in ('must','should') or identity in observed:
                 continue
-            if identity not in gaps or level=='must':
+            if identity not in gaps or ('obligation' not in gaps[identity] and level=='must'):
                 gaps[identity] = dict(scope=scope,target=target,paths=list(paths),id=key,level=level)
+                if 'obligation' in info:
+                    gaps[identity].update(obligation=info['obligation'],catalogDecision=info['catalogDecision'])
     for gap in gaps.values():
         missing[gap['id']][gap['level']]+=1
     areas, catalog = {}, []
@@ -385,6 +484,11 @@ def start(plan,limit,width):
         require(type(plan['budget']) is int and limit<=plan['budget'],'Limit exceeds map budget')
     if plan['audit'].get('operations'):
         require(not coverage(plan)['unassigned'],'Assign or exclude all entries')
+        # Maps describe entry paths. Broader promises belong to an explicitly
+        # scoped subject and cannot be inherited from a nearby operation.
+        allowed={r['id'] for r in pl.load()[2] if 'operation' in r['scopes']}
+        for op in plan['audit']['operations']:
+            obligations(op.get('obligations',[]),allowed)
     else:
         # An empty automatic inventory still permits a repository review.
         # Reuse the full partition validator, including exclusions. This temporary

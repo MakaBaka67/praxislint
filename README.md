@@ -6,6 +6,8 @@ Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](cat
 
 Run `python3 praxislint.py explain ARC-001 --plan < examples/plan.json` for a per-operation decision with fact sources, unresolved conditions and examples. Examples illustrate the rule and never count as evidence.
 
+A documented project promise can make a practice mandatory for one object. [Compare two queue operations](examples/obligations.json) with `python3 praxislint.py explain REL-006 --plan < examples/obligations.json`. The original decision stays visible. Reassess older sessions with the new catalog after changes to DOC-003 and AGT-001. Keep the previous distribution for reading old sessions.
+
 ## Как начать за минуту
 
 1. Скачайте [catalog.html](catalog.html) кнопкой Download raw file и откройте локально. Данные встроены, подключение понадобится только для перехода к источникам.
@@ -67,7 +69,7 @@ python3 bundle.py
 
 [Входные данные и выход CLI](docs/usage.md) · [Только новые замечания](docs/usage.md#только-новые-замечания) · [Как изменить правила и повторить тесты](CONTRIBUTING.md) · [Редакционный стандарт](docs/authoring.md)
 
-Для разбора одного ID раскройте примеры в каталоге или вызовите [explain](docs/usage.md). Сверьте причины отбора и исключений по [профилю](docs/profile.md).
+Обязательство проекта можно указать [для одного объекта](docs/usage.md). Старые сессии с другим хешем читаются прежней поставкой. Изменились условия DOC-003 и AGT-001. Для разбора одного ID раскройте примеры в каталоге или вызовите [explain](docs/usage.md). Сверьте причины отбора и исключений по [профилю](docs/profile.md).
 
 ## Карта операций и глубокий аудит
 

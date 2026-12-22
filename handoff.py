@@ -19,6 +19,10 @@ def validate(group):
 def question_id(row):
     # Location and execution IDs can change between audits.
     fields=('id','scope','target','status','nextCheck','rootCause','revisionNeeds','decision','aspect')
+    if 'obligation' in row:
+        fields += ('obligation',)
+    if 'pendingObligations' in row:
+        fields += ('pendingObligations',)
     guarantee=row.get('guarantee',{})
     return fingerprint([{k:row.get(k) for k in fields},row.get('basis',{}).get('promise'),
                         [guarantee.get(k) for k in ('operation','stage','condition','promise')]

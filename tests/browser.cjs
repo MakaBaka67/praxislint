@@ -13,6 +13,8 @@ const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 class Element {
   value = '';
   rows = [];
+  cells = [];
+  children = [];
   options = [];
   add(option) {
     this.options.push(option);
@@ -21,15 +23,17 @@ class Element {
   get selectedOptions() { return this.options.filter(o => o.value === this.value); }
   replaceChildren() { this.rows = []; }
   insertRow() { const row = new Element(); this.rows.push(row); return row; }
-  insertCell() { return new Element(); }
-  append() {}
+  insertCell() { const cell = new Element(); this.cells.push(cell); return cell; }
+  append(...nodes) { this.children.push(...nodes); }
+  set textContent(value) { this.children = [value]; }
+  get textContent() { return this.children.map(n => n.textContent ?? n).join(''); }
   setAttribute() {}
 }
 const elements = Object.fromEntries([...html.matchAll(/ id="([^"]+)"/g)].map(m => [m[1], new Element()]));
 const document = {getElementById: id => elements[id], createElement: () => new Element()};
 let confirmed = false, prompts = 0;
 const api = new Script(script + `
-  ({snapshot, evaluate, inScope, matches, rules, events, kinds, guidance,
+  ({snapshot, evaluate, evaluateBound, inScope, matches, rules, events, kinds, guidance, controls, buttons,
     profiles:[{}, {boundary:true}, ...Object.keys(examples).map(n=>profile(n))]})
 `).runInNewContext({
   document,
@@ -46,6 +50,7 @@ from praxislint import evaluate, select, mapping, KINDS
 profiles, rules = json.load(sys.stdin)
 print(json.dumps({
     'results': [[evaluate(r, p) for r in rules] for p in profiles],
+    'bound': [[evaluate(r, p, bound=True) for r in rules] for p in profiles],
     'scopes': {event: {kind: [r['id'] for r in select({}, kind=kind or None,
                     events=[event] if event else None)] for kind in ('', *KINDS)}
                for event in ('', *mapping('events.tsv'))}
@@ -57,6 +62,7 @@ const guide = JSON.parse(execFileSync('python3',['-c',
 assert.deepEqual(plain(api.guidance),guide);
 for(const rule of rules)assert.ok(api.matches(rule,guide[rule.id].alternative.toLowerCase()));
 assert.deepEqual(plain(profiles.map(p => rules.map(r => api.evaluate(r,p)))), expected.results);
+assert.deepEqual(plain(profiles.map(p => rules.map(r => api.evaluateBound(r,p)))), expected.bound);
 assert.deepEqual(['', ...Object.keys(events)], Object.keys(expected.scopes));
 for (const [event, scopes] of Object.entries(expected.scopes)) {
   for (const kind of ['', ...Object.keys(kinds), 'auto']) {
@@ -76,11 +82,14 @@ def generate(rule):
     keys=sorted(set(re.findall('[a-z0-9]+',' '.join(rule[k] for k in LEVELS))))
     for bits in itertools.product([True,False,None],repeat=len(keys)):
         p=dict(zip(keys,bits))
-        yield p,evaluate(rule,p)
+        yield p,evaluate(rule,p),evaluate(rule,p,bound=True)
 print(json.dumps({r['id']:list(generate(r)) for r in load()[2]}))
 `],{cwd,maxBuffer:32*1024*1024}));
-for(const r of rules)for(const [profile,outcome] of cases[r.id]){
-  assert.deepEqual(plain(api.evaluate(r,profile)),outcome, r.id+' '+JSON.stringify(profile))
+let combinations = 0;
+for(const r of rules)for(const [profile,outcome,bound] of cases[r.id]){
+  combinations++;
+  assert.deepEqual(plain(api.evaluate(r,profile)),outcome, r.id+' '+JSON.stringify(profile));
+  assert.deepEqual(plain(api.evaluateBound(r,profile)),bound, 'bound '+r.id+' '+JSON.stringify(profile));
 }
 
 function change(id, value) {
@@ -140,6 +149,39 @@ async function testImports() {
   assert.equal(prompts,2);
   assert.deepEqual(snapshot(),original);
 }
-testImports().then(() => console.log('OK: browser selector, auto order and imports —',
-  profiles.length, 'profiles,', rules.length, 'rules,', Object.keys(events).length, 'events'))
+function testHints() {
+  function hint(row) {
+    const panel = row.cells[3].children.find(n => n.className === 'cases');
+    assert.equal(panel.children[0].textContent,'Примеры и границы');
+    return panel.children.find(n => n.className === 'bound').textContent;
+  }
+  elements.reset.onclick();
+  change('profiles','Весь каталог');
+  assert.equal(elements.rows.rows.length,rules.length);
+  for (const row of elements.rows.rows) {
+    const text = hint(row);
+    assert.ok(text.includes(row.id.slice(5)));
+    assert.match(text,/Выберите сценарий/);
+    assert.doesNotMatch(text,/При обязательстве проекта —/);
+  }
+  change('profiles','Нет данных');
+  const arc = () => elements.rows.rows.find(row => row.id === 'rule-ARC-001');
+  assert.match(hint(arc()),/При обязательстве проекта — UNKNOWN.*Уточните boundary\./);
+  assert.doesNotMatch(hint(arc()),/critical/);
+  const boundary = api.controls.boundary;
+  boundary.value = 'true';
+  boundary.onchange();
+  api.buttons.should.onclick();
+  assert.match(arc().cells[0].textContent,/SHOULD.*critical/);
+  assert.match(hint(arc()),/При обязательстве проекта — MUST/);
+  assert.doesNotMatch(hint(arc()),/Уточните/);
+  boundary.value = 'false';
+  boundary.onchange();
+  assert.match(hint(arc()),/При обязательстве проекта — Н\/П/);
+  change('event','agent.init');
+  assert.equal(arc(),undefined);
+}
+testImports().then(testHints).then(() => console.log('OK: browser selector, auto order, imports and obligation hints —',
+  profiles.length, 'profiles,', rules.length, 'rules,', Object.keys(events).length, 'events,',
+  combinations, 'local combinations in both modes'))
   .catch(err => { console.error(err); process.exitCode = 1; });

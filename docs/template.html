@@ -64,6 +64,7 @@ td small{margin:6px 0}
 .cases dt{font-size:13px;font-weight:650;margin-top:9px;color:#244761}
 .cases dd{margin:2px 0 7px}
 .cases dl{margin:0}
+.cases .bound b{display:block;color:#244761}
 td:nth-child(3){font-size:13px}
 td select,textarea{display:block;font-size:14px;width:100%}
 textarea{resize:vertical;margin-top:7px;min-height:80px}
@@ -141,6 +142,7 @@ footer{margin-top:14px;overflow-wrap:anywhere}
   <div id="help">
    <p><b>MUST</b> — необходимый результат по предложенной политике. <b>SHOULD</b> — рекомендация с возможностью обоснованного отступления. <b>MAY</b> — вариант. <b>Н/П</b> — условия исключены. <b>UNKNOWN</b> — данных недостаточно.</p>
    <p>Для «Весь каталог» показан наивысший возможный уровень без оценки проекта. У сценариев в первой колонке указан подтверждённый минимум и возможное повышение. Знак + соединяет одновременные условия. В режиме «Авто» у примера без события показан продукт, с событием — все подходящие типы. Выберите «Все типы» для общего обзора. Без события видны кандидаты выбранного типа независимо от того, происходило ли изменение. При выборе события остаются связанные с ним правила и правила без ограничения по событию. Уточните операцию и период проверки отдельно.</p>
+   <p>В разделе «Примеры и границы» можно увидеть, как прямое обязательство проекта повлияет на уровень для выбранной операции. Тогда любое выполненное условие правила даёт MUST. Событие проверяйте отдельно. Подсказка не меняет основной уровень и фильтры.</p>
    <p>Уровень не задаёт приоритет дефекта и не блокирует слияние автоматически. Источники объясняют принципы. Условия, уровни и способы проверки предложены авторами PraxisLint.</p>
   </div>
  </details>
@@ -200,6 +202,20 @@ function evaluate(r,p){
   }
  }
  return {level:ceiling?'unknown':'na',ceiling:ceiling||'na',unknown:[...unknown].sort()}
+}
+function evaluateBound(r,p){
+ const must=levels.map(l=>r[l]).filter(expr=>expr!=='-').join(',')||'-';
+ return evaluate({must,should:'-',may:'-'},p)
+}
+function obligationHint(r,p){
+ const hint=node('small',null,'bound');
+ const status=p&&evaluateBound(r,p);
+ const title='При обязательстве проекта'+(status?' — '+labels[status.level]:'');
+ hint.append(node('b',title),'Если договор требует результат '+r.id+' для этой операции, применимое правило получает MUST.');
+ if(!status)hint.append(' Выберите сценарий для оценки.');
+ else if(status.unknown.length)hint.append(' Уточните '+status.unknown.join(', ')+'.');
+ if(r.events!=='-')hint.append(' Событие проверьте отдельно.');
+ return hint
 }
 function condition(pattern){
  if(pattern==='*')return 'всегда';
@@ -262,7 +278,7 @@ function renderRule(body,r,status,note){
  goal.append(node('small',r.scopes.map(s=>scopes[s]).join(' · ')));
  test.append(r.check,node('small',r.focus));
  const panel=node('details',null,'cases'), list=node('dl');
- panel.append(node('summary','Примеры и границы'),list);
+ panel.append(node('summary','Примеры и границы'),obligationHint(r,$('profiles').value==='Весь каталог'?null:state),list);
  for(const [key,title] of Object.entries(caseTitles)){
   const value=guidance[r.id][key];
   if(value!=null)list.append(node('dt',title),node('dd',value))

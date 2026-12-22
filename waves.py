@@ -30,7 +30,7 @@ def index(plan):
             key = path if path in entries else f'U{n}P{j}'
             paths[key] = dict(key=key,unit=n,component=op['component'],operation=op['operation'],
                               path=path,risk=op.get('risk','unknown'))
-            context = {k:op[k] for k in ('source','effect','reason','facts','events','eventSource','complete')
+            context = {k:op[k] for k in ('source','effect','reason','facts','events','eventSource','complete','obligations')
                        if k in op}
             if context:
                 paths[key]['context'] = context
@@ -62,7 +62,10 @@ def records(state):
 
 
 def findings(state):
-    return {key:row for key,row in records(state) if row.get('priority') in HIGH}
+    bound={path:{obj['id'] for obj in record.get('context',{}).get('obligations',[])}
+           for path,record in index(state['plan']).items()}
+    return {key:row for key,row in records(state) if row.get('priority') in HIGH or
+            (row['status']=='FAIL' and any(row['id'] in bound[p] for p in row['paths']))}
 
 
 def verified_rows(state, paths, provisional):
@@ -252,7 +255,10 @@ def wave(payload, replies=(), limit=None, width=None, export=False):
         require(not report['unassigned'],'Assign or exclude every entry first')
         require(not any(op.get('observations') for op in plan['audit']['operations']),
                 'Start with a fresh selection or resume the saved session')
+        allowed={r['id'] for r in pl.load()[2] if 'operation' in r['scopes']}
         for op in plan['audit']['operations']:
+            require(all(obj['id'] in allowed for obj in op.get('obligations',[])),
+                    'Map obligations require operation scope')
             require(strings(op['paths'])==op['paths'],'Use canonical path names')
             require('source' in op or set(op['paths'])==set(op['entries']),
                     'Confirm custom paths before assignment')
@@ -293,7 +299,7 @@ def render_session(payload):
     metrics = [(f"{progress['started']} / {progress['paths']}",'Начатые пути'),
                (progress['decided'],'Пути с PASS или принятым FAIL'),
                (skipped,'Пары путь × правило без проверки'),
-               (len(progress['held']),'P0 и P1 на уточнении')]
+               (len(progress['held']),'На независимой сверке')]
     cards = ''.join(f'<article><b>{n}</b>{label}</article>' for n,label in metrics)
     parts = ['<h2>TL;DR</h2><section class="metrics">'+cards+'</section>',
              f'<p>Только один ID проверяли на <b>{single} из {len(sampled)}</b> начатых путей. '
@@ -321,7 +327,7 @@ def render_session(payload):
     verdicts = {'confirmed':'Подтверждено','disputed':'Оспорено','unknown':'Недостаточно данных'}
     claims = findings(payload)
     if claims:
-        parts.append('<h2>Перепроверка P0 и P1</h2>')
+        parts.append('<h2>Перепроверка замечаний</h2>')
     for key,row in claims.items():
         v = decisions.get(key,{})
         parts.append('<details><summary>'+key+' · '+verdicts.get(v.get('decision'),'Нет вердикта')+

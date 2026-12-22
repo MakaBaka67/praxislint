@@ -96,7 +96,7 @@ def coverage(data):
     meta, operations = [], []
     for unit in array(request['operations']):
         fields(unit,'component operation entries paths',
-               'source effect risk reason facts events complete eventSource observations parentOperation')
+               'source effect risk reason facts events complete eventSource observations parentOperation obligations')
         entries = claim(unit['entries'])
         require(entries == unit['entries'], 'Non-canonical entry IDs')
         paths = strings(unit['paths'])
@@ -217,6 +217,10 @@ def render_coverage(data,result):
                      labels[op['state']]+' · '+str(len(op['matrix']))+'</summary>')
         if op['confirmed']:
             parts.append('<p>'+e(' · '.join(op[k] for k in ('risk','reason','effect','source')))+'</p>')
+        for key, item in op['rules'].items():
+            if 'obligation' in item:
+                obj = item['obligation']
+                parts.append('<p>Обязательство · '+e(' · '.join((key,obj['promise'],obj['source'])))+'</p>')
         for path, groups in op['matrix'].items():
             parts.append('<details><summary>'+entry(path)+'</summary>')
             for status in PRECEDENCE:

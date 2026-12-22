@@ -128,8 +128,13 @@ def load():
     return facts, sources, rules, examples
 
 
-def evaluate(rule, profile, *, include_redundant=False):
+def evaluate(rule, profile, *, include_redundant=False, bound=False):
     """Return the guaranteed floor, strongest possible level and unresolved facts."""
+    if bound:
+        # A scoped obligation changes the force, never the domain. Flatten
+        # before evaluating so questions about escalation disappear too.
+        rule = dict(must=','.join(rule[k] for k in LEVELS if rule[k]!='-') or '-',
+                    should='-', may='-')
     possible = None
     questions = set()
     alternatives = []

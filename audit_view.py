@@ -73,6 +73,10 @@ def evidence(rows):
             refs.append(e(row['priority']))
         parts.append(f'<div class="row">{tag(row["status"])} <small>{" · ".join(refs)}</small>'
                      f'<p>{e(row["source"])}</p>')
+        if 'obligation' in row:
+            obligation = row['obligation']
+            parts.append(f'<p><b>Обязательство</b> · {e(obligation["promise"])}</p>'
+                         f'<p><b>Источник обязательства</b> · {e(obligation["source"])}</p>')
         if row.get('basis'):
             parts.append('<p><b>Контракт проекта</b> · '+e(row['basis']['promise'])+
                          ' · '+e(row['basis']['at'])+'</p>')
@@ -127,6 +131,9 @@ def coverage(report):
         rules[rule['area']].append(rule)
     for gap in report['gaps']:
         refs = [e(gap['level'].upper()), scope(gap['scope']), e(gap['target']), *map(e, gap.get('paths', []))]
+        if 'obligation' in gap:
+            obj=gap['obligation']
+            refs.extend([e(obj['promise']),e(obj['source'])])
         gaps[gap['id']].append(' · '.join(refs))
     parts = ['<h2 id="coverage">Покрытие направлений</h2>',
              '<p>В охват входят все правила с явной проверкой, включая обоснованные исключения (N/A). '

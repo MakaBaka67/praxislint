@@ -371,8 +371,11 @@ def follow_up(state,report):
         for subject in item['reply'].get('subjects',[]):
             for path in subject.get('paths',[]) or [None]:
                 key=(path,subject['scope'],subject['target'])
-                context.setdefault(key,{name:subject[name] for name in
+                base=context.setdefault(key,{name:subject[name] for name in
                     ('source','facts','events','eventSource','complete') if name in subject})
+                for obj in subject.get('obligations',[]):
+                    if obj not in base.setdefault('obligations',[]):
+                        base['obligations'].append(obj)
     if state['phase']=='follow-up':
         pending=set(survey.coverage(state)['open'])
         links=[r for r in survey.contracts(state) if r['file'] in pending]

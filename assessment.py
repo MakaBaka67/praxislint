@@ -46,7 +46,21 @@ def resolve(facts, known):
             sorted(k for k, v in values.items() if len(v) > 1))
 
 
-def match(rule, facts, events, complete, mode, *, include_redundant=False):
+def obligations(items, allowed):
+    """One directly evidenced promise per ID within this object only."""
+    result = {}
+    for item in array(items):
+        fields(item, 'id promise source')
+        key = text(item['id'])
+        require(key==item['id'] and key in allowed and key not in result,
+                'Expected a unique obligation in scope')
+        text(item['promise'])
+        text(item['source'])
+        result[key] = dict(item)
+    return result
+
+
+def match(rule, facts, events, complete, mode, *, include_redundant=False, obligation=None):
     outcome = pl.evaluate(rule, facts, include_redundant=include_redundant)
     triggers = rule['events']
     gated = triggers != '-' and (mode == 'diff' or rule['kind'] != 'product')
@@ -59,6 +73,18 @@ def match(rule, facts, events, complete, mode, *, include_redundant=False):
             outcome['window'] = 'unknown'
             if outcome['level'] != 'na':
                 outcome['level'] = 'unknown'
+    if obligation is not None:
+        require(obligation['id']==rule['id'], 'Obligation for a different rule')
+        # Retain the decision without the local contract, including its
+        # reasons for uncertainty. Never infer a missing event or fact.
+        base = outcome
+        outcome = pl.evaluate(rule, facts, include_redundant=include_redundant, bound=True)
+        if base['level']=='na':
+            outcome.update(level='na', ceiling='na', unknown=[])
+        elif base['level']=='unknown':
+            outcome['level']='unknown'
+        outcome.update(obligation=obligation, catalogDecision=base,
+                       matched=hits, window=base['window'])
     return outcome
 
 
@@ -79,6 +105,7 @@ def observations(op, by_id, paths, mode):
             allowed = ('UNKNOWN','SKIPPED') if level == 'unknown' else ('N/A',)
             require(status in allowed, f'Contradictory scope: {key}')
         if status == 'N/A' and level != 'na':
+            require('obligation' not in by_id[key],'Split paths outside the obligation')
             text(row.get('exclusion'))
         for field in ('subgroup','exclusion','cause','consequence','fix','acceptance'):
             if field in row:
@@ -152,7 +179,10 @@ def summarize(scope, by_id, evidence, tasks, follow_ups, omitted, only_new):
             for field, value in [('ids',key), ('fixes',row['fix']), ('acceptance',row['acceptance'])]:
                 if value not in task[field]:
                     task[field].append(value)
-            task['evidence'].append({**row, 'kind':item['kind'], 'adopted':item['adopted'], 'level':item['level']})
+            proof = {**row, 'kind':item['kind'], 'adopted':item['adopted'], 'level':item['level']}
+            if 'obligation' in item:
+                proof['obligation'] = item['obligation']
+            task['evidence'].append(proof)
         status = min((r['status'] for r in rows), key=PRECEDENCE.index)
         totals[status].append(key)
         if status not in ('SKIPPED','N/A') or any('source' in row for row in rows):
@@ -180,7 +210,7 @@ def run(data, assess=False):
     common = array(data.get('facts', []))
     operations, tasks, seen = [], {}, set()
     for op in array(data['operations']):
-        fields(op, 'component operation paths', 'facts events complete eventSource observations')
+        fields(op, 'component operation paths', 'facts events complete eventSource observations obligations')
         component, operation = text(op['component']), text(op['operation'])
         require((component,operation) not in seen, 'Duplicate operation')
         seen.add((component,operation))
@@ -193,11 +223,12 @@ def run(data, assess=False):
             text(op.get('eventSource'))
         selected_facts = common + array(op.get('facts', []))
         values, conflicts = resolve(selected_facts, facts)
+        commitments = obligations(op.get('obligations', []), {r['id'] for r in rules if r['kind'] in kinds})
         by_id = {}
         for rule in rules:
             if rule['kind'] not in kinds:
                 continue
-            item = match(rule,values,selected,complete,mode)
+            item = match(rule,values,selected,complete,mode,obligation=commitments.get(rule['id']))
             item.update(kind=rule['kind'], adopted=rule['id'] in adopted)
             by_id[rule['id']] = item
         scope = dict(component=component, operation=operation, paths=paths, events=sorted(selected),

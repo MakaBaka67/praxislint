@@ -5,7 +5,7 @@ from datetime import date
 from html import escape
 import re
 
-from assessment import array, fields, require, strings, text
+from assessment import array, fields, obligations, require, strings, text
 from discovery import fingerprint
 import handoff as review_queue
 
@@ -155,6 +155,7 @@ def candidates(report, project):
         custom = row['id'].startswith('project/')
         require(type(row.get('challenge', False)) is bool, 'Expected boolean challenge')
         if custom:
+            require('obligation' not in row, 'Project contracts use basis only')
             from depth import location
             require(re.fullmatch('project/[a-z][a-z0-9-]{0,62}', row['id']) and row['paths']
                     and row['scope'] == 'operation', 'Expected an operation contract')
@@ -163,6 +164,8 @@ def candidates(report, project):
             location(row['basis']['at'])
         else:
             require('basis' not in row, 'Unexpected project contract')
+            if 'obligation' in row:
+                obligations([row['obligation']], [row['id']])
         if 'verification' in row:
             text(row.get('decision'))
             text(row['verification'])
@@ -291,6 +294,8 @@ def content_id(evidence):
     dimensions = ('backlogKey category priority title ' + DETAILS).split()
     if any('rootCause' in e or 'basis' in e for e in evidence):
         dimensions.extend(['rootCause','basis'])
+    if any('obligation' in e for e in evidence):
+        dimensions.append('obligation')
     def values(row):
         data={k:row.get(k) for k in dimensions}
         if data.get('basis'):
@@ -694,6 +699,9 @@ def observation(row):
         from guarantees import describe
         yield 'Гарантия', describe(row['guarantee'])
     yield 'Свидетельство', row['source']
+    if 'obligation' in row:
+        yield 'Обязательство', row['obligation']['promise']
+        yield 'Источник обязательства', row['obligation']['source']
     if row.get('id', '').startswith('project/'):
         yield 'Контракт проекта', row['basis']['promise'] + ' · ' + row['basis']['at']
     if 'amendment' in row:

@@ -33,7 +33,12 @@ def requests(state, rows, profiles):
             if questions.isdisjoint(level.get('checks',())) or level['ceiling'] not in ('must','should'):
                 continue
             for fact in level['unknown']:
-                add(kind='fact',path=path,fact=fact,target=target,rule=rule)
+                context={}
+                if 'obligation' in level:
+                    context['obligation']=level['obligation']
+                if fact in level.get('mapConflicts',[]):
+                    context['mapConflict']=True
+                add(kind='fact',path=path,fact=fact,target=target,rule=rule,**context)
     return result
 
 
@@ -53,6 +58,8 @@ def validate(job,reply,bounds):
         require(status in ('verified','excluded','unknown'),'Invalid clarification status')
         if status!='unknown' or 'at' in row:
             depth.location(row.get('at'),bounds)
+        if question.get('mapConflict'):
+            require(status=='unknown','Reconcile conflicting map sources and rebuild the profile first')
         if question['kind']=='fact' and status!='unknown':
             require(status=='verified' and any(
                 isinstance(s,dict) and s.get('scope')=='operation' and s.get('target')==question['target']
@@ -112,6 +119,10 @@ def section(data):
           f'{len(data["open"])} из {len(data["questions"])}</summary>']
     for q in data['questions']+data.get('retired',[]):
         title=q['promise'] if 'promise' in q else ' · '.join((q['target'],q['rule'],q['fact']))
+        if q.get('mapConflict'):
+            title+=' · Сверить противоречивые источники карты'
+        if 'obligation' in q:
+            title+=' · '+q['obligation']['promise']+' · '+q['obligation']['source']
         rows.append('<p><b>'+labels[q['kind']]+'</b> · '+escape(q['path'])+' · '+
                     escape(title)+' · '+escape(q['status'])+'</p>')
         for a in q['history']:
@@ -140,6 +151,12 @@ def for_backlog(data):
         if kind=='fact':
             target=text(q.get('target'))
             prompt='Уточнить факт '+text(q.get('fact'))+' и повторить '+text(q.get('rule'))
+            if q.get('mapConflict'):
+                prompt='Согласовать источники и пересобрать карту. '+prompt
+            if 'obligation' in q:
+                from assessment import obligations
+                obligations([q['obligation']],[q['rule']])
+                prompt+=' · '+q['obligation']['promise']+' · '+q['obligation']['source']
             source=path
         else:
             target=text(q.get('promise'))

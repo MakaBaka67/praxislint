@@ -1,0 +1,30 @@
+{
+  "revision": "training-1",
+  "mode": "audit",
+  "window": "Условия обработки за текущий выпуск",
+  "operations": [
+    {
+      "component": "Справочник",
+      "operation": "Обновление представления",
+      "paths": ["Принятая заявка"],
+      "facts": [
+        {"key":"queue","value":true,"source":"Схема обработки §1"},
+        {"key":"effect","value":false,"source":"Пересчёт без внешних действий §2"},
+        {"key":"critical","value":false,"source":"План непрерывности §3"}
+      ],
+      "obligations": [
+        {"id":"REL-006","promise":"После перезапуска обработка принятой заявки продолжается","source":"Условия приёма §4"}
+      ]
+    },
+    {
+      "component": "Справочник",
+      "operation": "Временный просмотр",
+      "paths": ["Предпросмотр до сохранения"],
+      "facts": [
+        {"key":"queue","value":true,"source":"Схема обработки §5"},
+        {"key":"effect","value":false,"source":"Без записи или отправки §6"},
+        {"key":"critical","value":false,"source":"План непрерывности §3"}
+      ]
+    }
+  ]
+}
