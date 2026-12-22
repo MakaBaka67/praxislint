@@ -1,4 +1,7 @@
 """Spread candidate locations across files. A literal occurrence is not a dependency."""
+from array import array
+from itertools import islice
+from pathlib import PurePosixPath
 from collections import Counter, deque
 
 from assessment import fields, require, strings, text
@@ -13,22 +16,36 @@ def literal(term):
     return term.casefold()
 
 
-def matches(files, term):
+def _numbers(lines,needle):
+    return (n for n,line in enumerate(lines,1) if needle in line.casefold())
+
+
+def _rounds(files):
     """One matching line per file per round in stable path order."""
-    needle=literal(term)
-
-    def scan(path):
-        for n,line in enumerate(files[path],1):
-            if needle in line.casefold():
-                yield path,n
-
-    scans=deque(scan(path) for path in sorted(files))
+    scans=deque((path,iter(files[path])) for path in sorted(files))
     while scans:
-        current=scans.popleft()
+        path,current=scans.popleft()
         hit=next(current,None)
         if hit is not None:
-            yield hit
-            scans.append(current)
+            yield path,hit
+            scans.append((path,current))
+
+
+def matches(files, term):
+    needle=literal(term)
+    yield from _rounds({path:_numbers(lines,needle) for path,lines in files.items()})
+
+
+def _index(body,needle):
+    # Count and paginate without retaining every source line in the snapshot.
+    if needle not in body.casefold():
+        return ()
+    return array('I',_numbers(body.splitlines(),needle))
+
+
+# Only on explicit request. Do not displace files in default trace discovery.
+EXTRA_SOURCE={'.c','.cc','.cpp','.h','.hpp','.cs','.dart','.swift','.m','.mm',
+              '.tf','.hcl','.scala','.ex','.exs','.php','.sh','.lua','.zig','.kts'}
 
 
 def locate(repo,revision,request):
@@ -44,8 +61,11 @@ def locate(repo,revision,request):
         allowed=set(names)
     stats=Counter()
     def eligible(name):
-        return (allowed is None or name in allowed) and depth.include(name)
-    files={name:body.splitlines() for name,body in discovery.blobs(repo,revision,stats,select=eligible)}
+        if allowed is None:
+            return depth.include(name)
+        return name in allowed and (depth.include(name) or
+                (evidence.safe_path(name) and PurePosixPath(name).suffix.lower() in EXTRA_SOURCE))
+    files={name:_index(body,term) for name,body in discovery.blobs(repo,revision,stats,select=eligible)}
     missing=sorted(allowed-files.keys()) if allowed else []
     context=discovery.fingerprint(['praxislint-locations-1',revision,term,
                                    sorted(allowed) if allowed else None,sorted(files)])
@@ -56,13 +76,9 @@ def locate(repo,revision,request):
         start=cursor['offset']
         require(type(start) is int and start>0 and
                 cursor['token']==discovery.fingerprint([context,start]), 'Stale or invalid cursor')
-    hits=[]
-    total=0
-    for name,n in matches(files,request['term']):
-        if start<=total<start+limit:
-            hits.append(dict(path=name,line=n))
-        total+=1
+    total=sum(map(len,files.values()))
     require(start==0 or start<total,'Past last occurrence')
+    hits=[dict(path=name,line=n) for name,n in islice(_rounds(files),start,start+limit)]
     end=start+len(hits)
     more=None if end==total else dict(offset=end,token=discovery.fingerprint([context,end]))
     return dict(format='praxislint-locations-1',revision=revision,offset=start,total=total,

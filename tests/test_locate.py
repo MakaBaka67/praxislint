@@ -141,6 +141,41 @@ class Locations(unittest.TestCase):
         with self.assertRaises(ValueError):
             locate(str(self.root),'HEAD',dict(term=self.term))
 
+    def test_explicit_sources_do_not_displace_trace_inputs(self):
+        wanted=['device.C','app.swift','client.dart','state.tf','runtime.zig']
+        (self.root/'secrets').mkdir()
+        for name in wanted+['secrets/test.c','unknown.raw']:
+            (self.root/name).write_text(self.term)
+        subprocess.check_call(['git','-C',str(self.root),'add','.'])
+        subprocess.check_call(['git','-C',str(self.root),'-c','user.name=Example',
+                               '-c','user.email=test@example.org','commit','-qm','sources'])
+        self.revision=subprocess.check_output(['git','-C',str(self.root),'rev-parse','HEAD']).decode().strip()
+        self.assertFalse({r['path'] for r in self.find()['candidates']}&set(wanted))
+        scoped=self.find(paths=wanted+['unknown.raw'])
+        self.assertEqual(scoped['missing'],['unknown.raw'])
+        self.assertEqual([r['path'] for r in scoped['candidates']],sorted(wanted))
+        with self.assertRaises(ValueError):
+            self.find(paths=['secrets/test.c'])
+
+    def test_pages_match_window_order_across_line_boundaries(self):
+        from unittest.mock import patch
+        samples={'x.py':'\n'*250000+'Straße\nss','a.py':'SS\r\n\n\nss\rss',
+                 'note.md':'ss ß\u2028\u2028SS','skip.rs':'\n'*524288}
+        files={name:body.splitlines() for name,body in samples.items()}
+        expected=list(matches(files,'ss'))
+        hits=[]
+        options=dict(term='ss',limit=2)
+        with patch('discovery.blobs',return_value=samples.items()):
+            for _ in range(len(expected)):
+                page=self.find(**options)
+                self.assertEqual(page['total'],len(expected))
+                hits.extend((r['path'],r['line']) for r in page['candidates'])
+                if not page['next']:
+                    break
+                options.update(cursor=page['next'],limit=3)
+        self.assertIsNone(page['next'])
+        self.assertEqual(expected,hits)
+
     def test_isolated_skill_and_cli_match(self):
         bundle.build(self.work/'kit.zip')
         with ZipFile(self.work/'kit.zip') as zipfile:
