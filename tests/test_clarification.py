@@ -89,6 +89,38 @@ class P4(unittest.TestCase):
         report=program(program(s,[a]),report=True)
         self.assertGreater(report['scenarioCoverage']['open'],0)
 
+    def test_follow_up_only_uses_the_actual_check(self):
+        op=self.map['audit']['operations'][0]
+        op.update(operation='run',facts=[dict(key='fallible',value=True,source='contract')])
+        s=self.start()
+        while s['jobs']:
+            replies=[]
+            for j in s['jobs']:
+                if 'recheck' in j:
+                    facts=[q['fact'] for q in j['recheck'] if q['kind']=='fact']
+                    self.assertEqual(facts,['critical'])
+                    return
+                a=scenario(j) if j['intent']=='scenario' else answer(j)
+                if j['intent']=='trace':
+                    a.update(invariants=[card(risk='medium')])
+                    a['subjects'][0].update(paths=['E1'],facts={'localdep':True},checks=[dict(
+                        id='ARC-008',status='UNKNOWN',source='routes.py:3',nextCheck='critical?')])
+                replies.append(a)
+            s=program(s,replies)
+            self.assertLess(len(s['history']),60)
+        self.fail('Missing follow-up')
+
+    def test_retain_history_without_reopening_old_questions(self):
+        old=dict(key='Q-retired',kind='fact',fact='remote',rule='ARC-008',path='E1',target='run')
+        a=dict(key=old['key'],status='unknown',note='old evidence')
+        state=dict(history=[dict(job=dict(recheck=[old]),reply=dict(clarifications=[a]))])
+        result=recheck.coverage(state,[],[])
+        self.assertEqual(result['open'],[])
+        self.assertEqual(result['questions'],[])
+        self.assertEqual(result['retired'],[dict(old,history=[a],status='retired')])
+        self.assertIn('old evidence',recheck.section(result))
+        self.assertEqual(list(recheck.for_backlog(result)),[])
+
     def test_one_bounded_sweep_and_manual_revisit(self):
         s=self.start()
         batches=0

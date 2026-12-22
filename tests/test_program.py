@@ -45,6 +45,23 @@ class Programs(unittest.TestCase):
         with self.assertRaises(ValueError):
             program(program(p,limit=100),extend=1)
 
+    def test_replay_grouped_paths_with_distinct_follow_up_questions(self):
+        m=plan(2)
+        for op,val in zip(m['audit']['operations'],[True,False]):
+            op['facts']=[dict(key='critical',value=val,source='target')]
+        s=program(m,mode='exhaustive',width=8,size=2)
+        s=program(s,list(map(answer,s['jobs'])))
+        job=next(j for j in s['jobs'] if j['role']=='trace')
+        subject=sample('DEV-004','UNKNOWN',nextCheck='check defaults')
+        subject.update(paths=['E1','E2'],scope='operation',facts={})
+        reply=dict(token=job['token'],subjects=[subject])
+        paused=program(s,[reply],pause=True)
+        self.assertEqual(program(paused,report=True)['completion'],'PAUSED')
+        self.assertEqual(program(paused,resume=True)['history'],paused['history'])
+        subject['facts']={'configrisk':True}
+        with self.assertRaisesRegex(ValueError,'split paths'):
+            program(s,[reply])
+
     def test_pause_partial_replies_and_resume(self):
         s=program(plan(),width=2)
         a,b=map(answer,s['jobs'])

@@ -23,14 +23,14 @@ def requests(state, rows, profiles):
                     promise=flow['name'],source=flow['source'])
     # Narrow only unresolved, actually attempted operation checks. Never infer
     # facts for a sibling entry, different target or the whole repository.
-    questions={(k,r['target'],r['id']) for r in rows if r['scope']=='operation'
-               and r['status'] in ('PARTIAL','UNKNOWN') for k in r['paths']}
+    questions={r['key'] for r in rows if r['scope']=='operation'
+               and r['status'] in ('PARTIAL','UNKNOWN')}
     for (scope,target,paths),levels in profiles:
         if scope!='operation' or not paths:
             continue
         path=paths[0]
         for rule,level in levels.items():
-            if (path,target,rule) not in questions or level['ceiling'] not in ('must','should'):
+            if questions.isdisjoint(level.get('checks',())) or level['ceiling'] not in ('must','should'):
                 continue
             for fact in level['unknown']:
                 add(kind='fact',path=path,fact=fact,target=target,rule=rule)
@@ -76,7 +76,18 @@ def coverage(state,rows,profiles):
         q['status']=history[-1]['status'] if history else 'unanswered'
         if q['status'] in ('unanswered','unknown'):
             pending.append(key)
-    return dict(questions=list(questions.values()),open=pending)
+    result=dict(questions=list(questions.values()),open=pending)
+    # Previously issued questions can outlive the selection logic. Keep the
+    # evidence visible, without treating retired questions as open or passed.
+    retired={}
+    for record in state['history']:
+        for q in record['job'].get('recheck',[]):
+            key=q['key']
+            if key not in questions and answers[key]:
+                retired[key]=dict(q,history=answers[key],status='retired')
+    if retired:
+        result['retired']=list(retired.values())
+    return result
 
 
 def jobs(state,report,paths,coverage):
@@ -99,7 +110,7 @@ def section(data):
     labels={'docs':'Документы','test':'Тесты','fact':'Факт профиля'}
     rows=['<details class="block"><summary>Дополнительная сверка · открыто '
           f'{len(data["open"])} из {len(data["questions"])}</summary>']
-    for q in data['questions']:
+    for q in data['questions']+data.get('retired',[]):
         title=q['promise'] if 'promise' in q else ' · '.join((q['target'],q['rule'],q['fact']))
         rows.append('<p><b>'+labels[q['kind']]+'</b> · '+escape(q['path'])+' · '+
                     escape(title)+' · '+escape(q['status'])+'</p>')

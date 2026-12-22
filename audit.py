@@ -138,7 +138,7 @@ def assess(job, reply, rules, facts, *, scenario_history=None):
                 windows[shared]=(dict(joined),prior|events,complete or closed)
             levels = {key:match(rule,joined,events|prior,complete or closed,'audit')
                       for key,rule in rules.items() if scope in rule['scopes']}
-            variants.append(levels)
+            variants.append((joined,events|prior,complete or closed,levels))
             profiles.append(((scope,target,(path,) if path else ()),levels))
         checked = set()
         for row in array(subject['checks']):
@@ -166,8 +166,13 @@ def assess(job, reply, rules, facts, *, scenario_history=None):
                 require(not tags or (aspect and None not in tags and aspect not in tags),
                         f'{key}: repeated path {path}')
                 tags.add(aspect)
-            require(local or all(v[key]==levels[key] for v in variants),
-                    f'{key}: split paths with different applicability')
+            if not local and len(variants)>1:
+                # Saved sessions group paths by every unresolved branch. Which
+                # questions are worth asking is a separate per-path decision.
+                grouping = [match(rules[key],values,tags,full,'audit',include_redundant=True)
+                            for values,tags,full,_ in variants]
+                require(all(g==grouping[0] for g in grouping),
+                        f'{key}: split paths with different applicability')
             checked.add((key,aspect))
             require(status in ('PASS','FAIL','PARTIAL','UNKNOWN','N/A'),'Unexpected status')
             level = 'project' if local else levels[key]['level']
@@ -215,6 +220,11 @@ def assess(job, reply, rules, facts, *, scenario_history=None):
                              key=f"F{job['number']}.{len(rows)+1}",decision=''))
             if local:
                 rows[-1]['challenge']=True
+            else:
+                # Keep internal profiles tied to the exact observation, including
+                # its aspect. Neither a map seed nor a sibling is this check.
+                for _,_,_,variant in variants:
+                    variant[key].setdefault('checks',[]).append(rows[-1]['key'])
     if 'scenarios' in job:
         from flows import validate_results
         validate_results(job,reply,rows,scenario_history)

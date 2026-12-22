@@ -6,14 +6,14 @@ import re
 from tempfile import NamedTemporaryFile
 from zipfile import ZipFile, ZipInfo
 
-from praxislint import ROOT, CAT, LEVELS, VERSION, digest, expand_events, load
+from praxislint import CASE_FIELDS, CASE_TITLES, guidance, ROOT, CAT, LEVELS, VERSION, digest, expand_events, load
 
 
 INIT = 'praxislint-init'
 REVIEW = 'praxislint-review'
 POLICY = 'agents/openai.yaml'
 RUNTIME = ('discovery.py','registrations.py','assessment.py','praxislint.py','deep_audit.py','waves.py','runner.py','audit.py','audit_view.py','program.py','evidence.py','backlog.py','flows.py','activity.py','lifecycle.py','guarantees.py','evidence_requests.py','survey.py','depth.py','invariants.py','recheck.py','chains.py','revise.py','locate.py','handoff.py')
-EXTRA = ('rules.tsv','sources.tsv','examples.json')
+EXTRA = ('guidance.tsv','rules.tsv','sources.tsv','examples.json')
 COMMON = ('profile.md', 'routing.md', 'report.md')
 TABLES = ('ids.tsv', 'facts.tsv', 'events.tsv', 'mapping.tsv','scopes.tsv')
 
@@ -28,6 +28,7 @@ def skill_digest(skill, items):
 
 
 def references(sources, rules, heading):
+    guide = guidance(rules)
     areas = defaultdict(list)
     facts, events = defaultdict(list), defaultdict(list)
     for row in rules:
@@ -64,6 +65,10 @@ def references(sources, rules, heading):
             text.append(' · '.join([row['kind'], f"События `{row['events']}`", *levels]))
             text.extend([row['requirement'], row['check']])
             text.append('Масштаб · '+', '.join(row['scopes'])+' · '+row['focus'])
+            for field,label in zip(CASE_FIELDS,CASE_TITLES):
+                example = guide[row['id']][field]
+                if example is not None:
+                    text.append('**'+label+'** · '+example)
             links = []
             for key in row['sources'].split(','):
                 title, url = sources[key]

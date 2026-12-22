@@ -128,14 +128,15 @@ def load():
     return facts, sources, rules, examples
 
 
-def evaluate(rule, profile):
+def evaluate(rule, profile, *, include_redundant=False):
     """Return the guaranteed floor, strongest possible level and unresolved facts."""
     possible = None
     questions = set()
+    alternatives = []
     for level in LEVELS:
         if rule[level] == '-':
             continue
-        pending = set()
+        pending = []
         for term in rule[level].split(','):
             keys = [] if term == '*' else term.split('+')
             if any(profile.get(k) is False for k in keys):
@@ -143,10 +144,14 @@ def evaluate(rule, profile):
             missing = {k for k in keys if profile.get(k) is None}
             if not missing:
                 return dict(level=level, ceiling=possible or level, unknown=sorted(questions))
-            pending.update(missing)
-        if pending:
-            possible = possible or level
-            questions.update(pending)
+            pending.append(frozenset(missing))
+        # A subset already guarantees this or a stricter level. Extra facts in
+        # that branch cannot change the decision, even after other answers.
+        for clause in sorted(pending,key=len):
+            if include_redundant or not any(prev <= clause for prev in alternatives):
+                alternatives.append(clause)
+                questions.update(clause)
+                possible = possible or level
     return dict(level='unknown' if possible else 'na', ceiling=possible or 'na',
                 unknown=sorted(questions))
 
@@ -193,8 +198,94 @@ def select(profile, area=None, kind=None, events=None):
     return result
 
 
+CASE_FIELDS = ('gap', 'alternative', 'missing', 'outside')
+CASE_TITLES = ('Пробел или возможность', 'Допустимый вариант', 'Не хватает сведений', 'Вне области')
+
+
+def parse_guidance(raw, rules):
+    """Examples illustrate policy. They are never evaluated as conditions."""
+    rows = csv.reader(raw.splitlines(), delimiter='\t', quoting=csv.QUOTE_NONE)
+    if next(rows,None) != ['id', *CASE_FIELDS]:
+        raise ValueError('Invalid guidance header')
+    result = {}
+    for row in rows:
+        if len(row)!=5 or row[0] in result:
+            raise ValueError('Expected one guidance row per rule')
+        key, *parts = row
+        if len(set(parts)) != 4 or any(
+                not t or t!=t.strip() or len(t)>190 or not t.isprintable()
+                or re.search(r'[<>\[\]`]',t) for t in parts):
+            raise ValueError(f'Invalid guidance for {key}')
+        result[key] = dict(zip(CASE_FIELDS,parts))
+    if list(result) != [r['id'] for r in rules]:
+        raise ValueError('Expected ordered guidance for all rules')
+    for rule in rules:
+        key = rule['id']
+        always = rule['kind']=='product' and any(rule[lv]=='*' for lv in LEVELS)
+        if (result[key]['outside']=='*') != always or '*' in list(result[key].values())[:3]:
+            raise ValueError(f'Invalid applicability example for {key}')
+        if always:
+            result[key]['outside'] = None
+    return result
+
+
+def guidance(rules):
+    return parse_guidance((CAT/'guidance.tsv').read_text(encoding='utf8'),rules)
+
+
+def terms(rule,values):
+    """Record all clauses, including failed branches. AND within a branch, OR between branches."""
+    levels = {}
+    for level in LEVELS:
+        if rule[level]=='-':
+            continue
+        groups = []
+        for term in rule[level].split(','):
+            group = dict(yes=[],no=[],unknown=[])
+            for key in [] if term=='*' else term.split('+'):
+                value = values.get(key)
+                group['unknown' if value is None else 'yes' if value else 'no'].append(key)
+            groups.append(group)
+        levels[level] = groups
+    return levels
+
+
+def explain(key, request=None):
+    from assessment import resolve, run
+    facts, sources, rules, _ = load()
+    rule = next((r for r in rules if r['id']==key),None)
+    if rule is None:
+        raise ValueError('Unknown rule ID')
+    examples = guidance(rules)
+    keys = sorted(set(re.findall('[a-z0-9]+',' '.join(rule[k] for k in LEVELS))))
+    result = dict(format='praxislint-explain-1',digest=digest(),rule=rule,
+                  guidanceDigest=hashlib.sha256(json.dumps(examples,sort_keys=True).encode()).hexdigest(),
+                  examples=examples[key],facts={k:facts[k] for k in keys},
+                  sources=[dict(key=k,title=sources[k][0],url=None if k=='local' else sources[k][1],
+                                role='local' if k=='local' else 'principle') for k in rule['sources'].split(',')])
+    if request is None:
+        return result
+    # Use the actual plan. Do not substitute a full event window or change the requested kinds.
+    plan = run(request)
+    if rule['kind'] not in plan['kinds']:
+        raise ValueError('Rule outside requested kinds')
+    result.update(mode=plan['mode'],revision=plan['revision'],base=plan['base'],window=plan['window'],operations=[])
+    for scope in plan['operations']:
+        relevant = [item for item in scope['facts'] if item['key'].strip() in keys]
+        values,conflicts = resolve(relevant,facts)
+        bucket = next(k for k in ('selected','uncertain','excluded') if key in scope[k])
+        result['operations'].append(dict(
+            component=scope['component'],operation=scope['operation'],paths=scope['paths'],
+            eventSource=scope['eventSource'],events=scope['events'],complete=scope['complete'],
+            decision=scope[bucket][key],bucket=bucket,conditions=terms(rule,values),
+            facts=relevant,conflicts=conflicts))
+    return result
+
+
 def render():
-    payload = json.dumps([*load(), mapping('events.tsv'), digest(), replacements()], ensure_ascii=False)
+    loaded = load()
+    payload = json.dumps([*loaded, mapping('events.tsv'), digest(), replacements(),
+                          guidance(loaded[2]), dict(zip(CASE_FIELDS,CASE_TITLES))], ensure_ascii=False)
     template = (ROOT / 'docs/template.html').read_text(encoding='utf8')
     marker = '/*CATALOG*/'
     if template.count(marker) != 1:
@@ -224,6 +315,9 @@ def main():
     actions.add_parser('coverage').add_argument('--html',action='store_true')
     from discovery import discover, parser_args
     parser_args(actions.add_parser('map'))
+    explain_cmd = actions.add_parser('explain',help='Show a rule and contrasting examples')
+    explain_cmd.add_argument('id')
+    explain_cmd.add_argument('--plan',action='store_true',help='Explain decisions for a plan request on stdin')
     flat = actions.add_parser('select')
     flat.add_argument('--area')
     flat.add_argument('--kind', choices=KINDS)
@@ -239,6 +333,11 @@ def main():
                 result,ensure_ascii=False,indent=2,allow_nan=False))
         elif args.action == 'map':
             print(json.dumps(discover(args.repo, args.revision, registrations=args.registrations), ensure_ascii=False, indent=2))
+        elif args.action == 'explain':
+            payload = strict_json(sys.stdin.read()) if args.plan else None
+            if args.plan and not isinstance(payload,dict):
+                raise ValueError('Expected a plan request')
+            print(json.dumps(explain(args.id,payload),ensure_ascii=False,indent=2,allow_nan=False))
         elif args.action == 'build':
             build()
         elif args.action == 'check':

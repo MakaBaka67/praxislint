@@ -1,0 +1,1771 @@
+{
+ "ARC-001": [
+  {
+   "boundary": true,
+   "critical": true
+  },
+  "must",
+  {
+   "boundary": false
+  }
+ ],
+ "ARC-002": [
+  {
+   "multi": true,
+   "critical": true
+  },
+  "must",
+  {
+   "multi": false
+  }
+ ],
+ "ARC-003": [
+  {
+   "critical": true
+  },
+  "must",
+  {}
+ ],
+ "ARC-004": [
+  {
+   "decision": true,
+   "critical": true
+  },
+  "must",
+  {
+   "decision": false
+  }
+ ],
+ "ARC-005": [
+  {
+   "jointmodel": true
+  },
+  "should",
+  {
+   "jointmodel": false
+  }
+ ],
+ "ARC-006": [
+  {
+   "protocolchange": true
+  },
+  "should",
+  {
+   "protocolchange": false,
+   "remote": false
+  }
+ ],
+ "ARC-007": [
+  {
+   "load": true
+  },
+  "should",
+  {
+   "critical": false,
+   "load": false,
+   "limit": false
+  }
+ ],
+ "ARC-008": [
+  {
+   "critical": true,
+   "localdep": true
+  },
+  "must",
+  {
+   "remote": false,
+   "localdep": false
+  }
+ ],
+ "ARC-009": [
+  {
+   "modulepolicy": true
+  },
+  "should",
+  {
+   "modulepolicy": false
+  }
+ ],
+ "DOC-001": [
+  {
+   "shared": true
+  },
+  "should",
+  {
+   "shared": false,
+   "team": false
+  }
+ ],
+ "DOC-002": [
+  {
+   "team": true
+  },
+  "should",
+  {
+   "team": false
+  }
+ ],
+ "DOC-003": [
+  {
+   "lib": true
+  },
+  "must",
+  {}
+ ],
+ "DOC-004": [
+  {
+   "critical": true,
+   "prod": true
+  },
+  "must",
+  {
+   "prod": false
+  }
+ ],
+ "DOC-005": [
+  {
+   "envtransfer": true
+  },
+  "should",
+  {
+   "envtransfer": false
+  }
+ ],
+ "DOC-006": [
+  {},
+  "should",
+  {}
+ ],
+ "DOC-007": [
+  {
+   "oncall": true
+  },
+  "should",
+  {
+   "prod": false,
+   "oncall": false
+  }
+ ],
+ "DOC-008": [
+  {
+   "docset": true
+  },
+  "may",
+  {
+   "docset": false
+  }
+ ],
+ "DEV-001": [
+  {
+   "fallible": true
+  },
+  "must",
+  {
+   "fallible": false
+  }
+ ],
+ "DEV-002": [
+  {
+   "multirule": true
+  },
+  "should",
+  {
+   "multirule": false
+  }
+ ],
+ "DEV-003": [
+  {
+   "runtimeconfig": true,
+   "deploy": true
+  },
+  "must",
+  {
+   "runtimeconfig": false
+  }
+ ],
+ "DEV-004": [
+  {
+   "configrisk": true,
+   "external": true
+  },
+  "must",
+  {
+   "configrisk": false
+  }
+ ],
+ "DEV-005": [
+  {
+   "ownsresource": true
+  },
+  "should",
+  {
+   "ownsresource": false
+  }
+ ],
+ "DEV-006": [
+  {
+   "localrace": true,
+   "effect": true
+  },
+  "must",
+  {
+   "localrace": false
+  }
+ ],
+ "DEV-007": [
+  {
+   "machineout": true,
+   "cli": true
+  },
+  "should",
+  {
+   "machineout": false
+  }
+ ],
+ "DEV-008": [
+  {
+   "exports": true
+  },
+  "should",
+  {
+   "lib": false,
+   "exports": false
+  }
+ ],
+ "DEV-009": [
+  {
+   "platforms": true
+  },
+  "should",
+  {
+   "platforms": false
+  }
+ ],
+ "DEV-010": [
+  {
+   "hotspot": true
+  },
+  "may",
+  {
+   "hotspot": false
+  }
+ ],
+ "DEV-011": [
+  {
+   "preview": true
+  },
+  "must",
+  {
+   "preview": false
+  }
+ ],
+ "TST-001": [
+  {},
+  "must",
+  {}
+ ],
+ "TST-002": [
+  {
+   "critical": true
+  },
+  "must",
+  {
+   "critical": false,
+   "team": false,
+   "shared": false
+  }
+ ],
+ "TST-003": [
+  {
+   "effect": true
+  },
+  "must",
+  {
+   "effect": false,
+   "irreversible": false,
+   "destructive": false,
+   "external": false,
+   "critical": false,
+   "input": false,
+   "remote": false
+  }
+ ],
+ "TST-004": [
+  {
+   "critical": true,
+   "remote": true
+  },
+  "must",
+  {
+   "remote": false,
+   "state": false,
+   "api": false,
+   "http": false,
+   "messages": false
+  }
+ ],
+ "TST-005": [
+  {
+   "irreversible": true
+  },
+  "must",
+  {}
+ ],
+ "TST-006": [
+  {
+   "testsuite": true
+  },
+  "should",
+  {
+   "testsuite": false
+  }
+ ],
+ "TST-007": [
+  {
+   "external": true
+  },
+  "must",
+  {
+   "destructive": false,
+   "irreversible": false,
+   "private": false,
+   "external": false,
+   "liveaccess": false
+  }
+ ],
+ "TST-008": [
+  {
+   "critical": true,
+   "publish": true
+  },
+  "should",
+  {
+   "critical": false
+  }
+ ],
+ "TST-009": [
+  {
+   "auth": true
+  },
+  "must",
+  {
+   "auth": false,
+   "tenant": false
+  }
+ ],
+ "SEC-001": [
+  {},
+  "must",
+  {}
+ ],
+ "SEC-002": [
+  {
+   "auth": true
+  },
+  "must",
+  {
+   "auth": false
+  }
+ ],
+ "SEC-003": [
+  {
+   "auth": true
+  },
+  "must",
+  {
+   "auth": false,
+   "tenant": false
+  }
+ ],
+ "SEC-004": [
+  {
+   "input": true
+  },
+  "must",
+  {
+   "input": false
+  }
+ ],
+ "SEC-005": [
+  {
+   "sink": true,
+   "input": true
+  },
+  "must",
+  {
+   "sink": false
+  }
+ ],
+ "SEC-006": [
+  {
+   "file": true
+  },
+  "must",
+  {
+   "file": false
+  }
+ ],
+ "SEC-007": [
+  {
+   "edge": true,
+   "auth": true
+  },
+  "must",
+  {
+   "edge": false,
+   "remote": false
+  }
+ ],
+ "SEC-008": [
+  {
+   "privileged": true
+  },
+  "must",
+  {
+   "destructive": false,
+   "privileged": false,
+   "tools": false,
+   "critical": false,
+   "deploy": false,
+   "ci": false,
+   "publish": false
+  }
+ ],
+ "SEC-009": [
+  {
+   "tenant": true
+  },
+  "must",
+  {
+   "tenant": false,
+   "auth": false
+  }
+ ],
+ "SEC-010": [
+  {
+   "archive": true
+  },
+  "must",
+  {
+   "archive": false
+  }
+ ],
+ "SEC-011": [
+  {
+   "savefile": true,
+   "file": true
+  },
+  "must",
+  {
+   "savefile": false
+  }
+ ],
+ "SEC-012": [
+  {
+   "credential": true,
+   "prod": true
+  },
+  "must",
+  {
+   "credential": false
+  }
+ ],
+ "SEC-013": [
+  {
+   "session": true
+  },
+  "must",
+  {
+   "session": false
+  }
+ ],
+ "SEC-014": [
+  {
+   "private": true,
+   "state": true
+  },
+  "must",
+  {
+   "private": false
+  }
+ ],
+ "SEC-015": [
+  {
+   "private": true,
+   "boundary": true
+  },
+  "must",
+  {
+   "edge": false,
+   "boundary": false,
+   "tools": false
+  }
+ ],
+ "SEC-016": [
+  {
+   "billed": true
+  },
+  "must",
+  {
+   "edge": false,
+   "tools": false,
+   "billed": false
+  }
+ ],
+ "PRV-001": [
+  {
+   "private": true
+  },
+  "must",
+  {
+   "private": false
+  }
+ ],
+ "PRV-002": [
+  {
+   "private": true
+  },
+  "must",
+  {
+   "private": false
+  }
+ ],
+ "PRV-003": [
+  {
+   "private": true,
+   "transfer": true
+  },
+  "must",
+  {
+   "private": false
+  }
+ ],
+ "PRV-004": [
+  {
+   "private": true,
+   "state": true
+  },
+  "must",
+  {
+   "private": false
+  }
+ ],
+ "PRV-005": [
+  {
+   "private": true,
+   "datacopy": true
+  },
+  "must",
+  {
+   "private": false,
+   "tenant": false
+  }
+ ],
+ "PRV-006": [
+  {
+   "tenant": true,
+   "managedview": true
+  },
+  "must",
+  {
+   "managedview": false
+  }
+ ],
+ "PRV-007": [
+  {
+   "tenant": true,
+   "queue": true
+  },
+  "must",
+  {
+   "tenant": false
+  }
+ ],
+ "PRV-008": [
+  {
+   "privileged": true
+  },
+  "must",
+  {
+   "privileged": false,
+   "destructive": false
+  }
+ ],
+ "API-001": [
+  {
+   "messages": true
+  },
+  "must",
+  {
+   "api": false,
+   "messages": false,
+   "lib": false
+  }
+ ],
+ "API-002": [
+  {},
+  "must",
+  {}
+ ],
+ "API-003": [
+  {
+   "http": true
+  },
+  "must",
+  {
+   "http": false
+  }
+ ],
+ "API-004": [
+  {
+   "http": true
+  },
+  "should",
+  {
+   "api": false,
+   "http": false,
+   "lib": false,
+   "messages": false,
+   "machineout": false
+  }
+ ],
+ "API-005": [
+  {
+   "growing": true
+  },
+  "should",
+  {
+   "growing": false
+  }
+ ],
+ "API-006": [
+  {
+   "stream": true
+  },
+  "must",
+  {
+   "stream": false
+  }
+ ],
+ "API-007": [
+  {
+   "messages": true
+  },
+  "must",
+  {
+   "messages": false
+  }
+ ],
+ "API-008": [
+  {
+   "api": true
+  },
+  "should",
+  {
+   "api": false,
+   "lib": false,
+   "messages": false
+  }
+ ],
+ "API-009": [
+  {
+   "http": true
+  },
+  "must",
+  {
+   "http": false
+  }
+ ],
+ "API-010": [
+  {
+   "paged": true
+  },
+  "should",
+  {
+   "paged": false
+  }
+ ],
+ "DAT-001": [
+  {
+   "effect": true
+  },
+  "must",
+  {
+   "effect": false
+  }
+ ],
+ "DAT-002": [
+  {
+   "destructive": true
+  },
+  "must",
+  {
+   "destructive": false
+  }
+ ],
+ "DAT-003": [
+  {
+   "state": true,
+   "concurrent": true
+  },
+  "must",
+  {
+   "concurrent": false
+  }
+ ],
+ "DAT-004": [
+  {
+   "schema": true,
+   "prod": true
+  },
+  "must",
+  {
+   "schema": false
+  }
+ ],
+ "DAT-005": [
+  {
+   "schema": true,
+   "prod": true
+  },
+  "must",
+  {
+   "schema": false
+  }
+ ],
+ "DAT-006": [
+  {
+   "unique": true
+  },
+  "must",
+  {
+   "unique": false
+  }
+ ],
+ "DAT-007": [
+  {
+   "unique": true
+  },
+  "must",
+  {
+   "unique": false
+  }
+ ],
+ "DAT-008": [
+  {
+   "dual": true,
+   "effect": true
+  },
+  "must",
+  {
+   "dual": false
+  }
+ ],
+ "DAT-009": [
+  {
+   "mixed": true,
+   "schema": true
+  },
+  "must",
+  {
+   "mixed": false
+  }
+ ],
+ "DAT-010": [
+  {
+   "unique": true
+  },
+  "must",
+  {
+   "unique": false,
+   "critical": false
+  }
+ ],
+ "DAT-011": [
+  {
+   "unique": true
+  },
+  "must",
+  {
+   "unique": false
+  }
+ ],
+ "DAT-012": [
+  {
+   "durable": true
+  },
+  "must",
+  {
+   "state": false,
+   "unique": false,
+   "durable": false
+  }
+ ],
+ "REL-001": [
+  {
+   "remote": true,
+   "service": true
+  },
+  "must",
+  {
+   "remote": false
+  }
+ ],
+ "REL-002": [
+  {
+   "retry": true
+  },
+  "must",
+  {
+   "retry": false
+  }
+ ],
+ "REL-003": [
+  {
+   "retry": true,
+   "sharedtarget": true,
+   "load": true
+  },
+  "must",
+  {
+   "sharedtarget": false
+  }
+ ],
+ "REL-004": [
+  {
+   "cancel": true
+  },
+  "should",
+  {
+   "cancel": false
+  }
+ ],
+ "REL-005": [
+  {
+   "remote": true,
+   "critical": true
+  },
+  "should",
+  {
+   "remote": false
+  }
+ ],
+ "REL-006": [
+  {
+   "queue": true,
+   "effect": true
+  },
+  "must",
+  {
+   "queue": false
+  }
+ ],
+ "REL-007": [
+  {
+   "queue": true,
+   "critical": true
+  },
+  "must",
+  {
+   "queue": false
+  }
+ ],
+ "REL-008": [
+  {
+   "failover": true
+  },
+  "must",
+  {
+   "failover": false,
+   "critical": false
+  }
+ ],
+ "REL-009": [
+  {
+   "retry": true
+  },
+  "must",
+  {
+   "retry": false
+  }
+ ],
+ "REL-010": [
+  {
+   "ordered": true
+  },
+  "must",
+  {
+   "ordered": false
+  }
+ ],
+ "PERF-001": [
+  {
+   "load": true,
+   "critical": true
+  },
+  "must",
+  {
+   "load": false
+  }
+ ],
+ "PERF-002": [
+  {
+   "load": true,
+   "service": true
+  },
+  "must",
+  {
+   "load": false,
+   "latency": false
+  }
+ ],
+ "PERF-003": [
+  {
+   "load": true,
+   "service": true
+  },
+  "must",
+  {
+   "load": false,
+   "edge": false,
+   "limit": false,
+   "billed": false
+  }
+ ],
+ "PERF-004": [
+  {
+   "queue": true,
+   "load": true
+  },
+  "must",
+  {
+   "queue": false
+  }
+ ],
+ "PERF-005": [
+  {
+   "classes": true
+  },
+  "should",
+  {
+   "classes": false
+  }
+ ],
+ "PERF-006": [
+  {
+   "limit": true
+  },
+  "should",
+  {
+   "limit": false,
+   "load": false
+  }
+ ],
+ "PERF-007": [
+  {
+   "cache": true,
+   "critical": true
+  },
+  "must",
+  {
+   "cache": false
+  }
+ ],
+ "PERF-008": [
+  {
+   "load": true
+  },
+  "should",
+  {
+   "load": false,
+   "limit": false,
+   "service": false
+  }
+ ],
+ "PERF-009": [
+  {
+   "limit": true,
+   "critical": true
+  },
+  "must",
+  {
+   "limit": false,
+   "load": false
+  }
+ ],
+ "PERF-010": [
+  {
+   "load": true,
+   "service": true
+  },
+  "should",
+  {
+   "process": false,
+   "worker": false,
+   "service": false
+  }
+ ],
+ "OBS-001": [
+  {
+   "service": true,
+   "critical": true
+  },
+  "must",
+  {
+   "service": false
+  }
+ ],
+ "OBS-002": [
+  {
+   "job": true,
+   "critical": true
+  },
+  "must",
+  {
+   "job": false
+  }
+ ],
+ "OBS-003": [
+  {
+   "queue": true,
+   "critical": true
+  },
+  "must",
+  {
+   "queue": false
+  }
+ ],
+ "OBS-004": [
+  {
+   "critical": true,
+   "prod": true,
+   "job": true
+  },
+  "must",
+  {
+   "prod": false
+  }
+ ],
+ "OBS-005": [
+  {
+   "slo": true,
+   "prod": true,
+   "errorbudget": true
+  },
+  "should",
+  {
+   "errorbudget": false
+  }
+ ],
+ "OBS-006": [
+  {
+   "boundary": true,
+   "remote": true
+  },
+  "should",
+  {
+   "multi": false,
+   "remote": false
+  }
+ ],
+ "OBS-007": [
+  {
+   "metrics": true
+  },
+  "should",
+  {
+   "metrics": false
+  }
+ ],
+ "OBS-008": [
+  {
+   "alerting": true,
+   "critical": true
+  },
+  "must",
+  {
+   "alerting": false
+  }
+ ],
+ "OBS-009": [
+  {
+   "critical": true,
+   "prod": true,
+   "alerting": true
+  },
+  "must",
+  {
+   "alerting": false
+  }
+ ],
+ "OBS-010": [
+  {
+   "critical": true
+  },
+  "should",
+  {
+   "prod": false,
+   "critical": false
+  }
+ ],
+ "DEL-001": [
+  {
+   "deploy": true
+  },
+  "must",
+  {
+   "deploy": false
+  }
+ ],
+ "DEL-002": [
+  {
+   "deploy": true,
+   "prod": true
+  },
+  "must",
+  {
+   "deploy": false
+  }
+ ],
+ "DEL-003": [
+  {
+   "deploy": true,
+   "prod": true
+  },
+  "must",
+  {
+   "deploy": false
+  }
+ ],
+ "DEL-004": [
+  {
+   "deploy": true,
+   "critical": true
+  },
+  "should",
+  {
+   "deploy": false
+  }
+ ],
+ "DEL-005": [
+  {
+   "gitops": true
+  },
+  "must",
+  {
+   "gitops": false,
+   "pull": false
+  }
+ ],
+ "DEL-006": [
+  {
+   "deploy": true,
+   "critical": true,
+   "process": true
+  },
+  "must",
+  {
+   "deploy": false
+  }
+ ],
+ "DEL-007": [
+  {
+   "worker": true,
+   "deploy": true
+  },
+  "should",
+  {
+   "service": false,
+   "worker": false
+  }
+ ],
+ "DEL-008": [
+  {
+   "team": true,
+   "deploy": true
+  },
+  "may",
+  {
+   "team": false
+  }
+ ],
+ "DEL-009": [
+  {
+   "flag": true
+  },
+  "should",
+  {
+   "flag": false
+  }
+ ],
+ "SUP-001": [
+  {
+   "deps": true,
+   "deploy": true
+  },
+  "must",
+  {
+   "deps": false
+  }
+ ],
+ "SUP-002": [
+  {
+   "deps": true,
+   "prod": true
+  },
+  "must",
+  {
+   "deps": false
+  }
+ ],
+ "SUP-003": [
+  {
+   "foreign": true,
+   "publish": true
+  },
+  "must",
+  {
+   "foreign": false
+  }
+ ],
+ "SUP-004": [
+  {
+   "buildstep": true,
+   "publish": true
+  },
+  "must",
+  {
+   "buildstep": false
+  }
+ ],
+ "SUP-005": [
+  {
+   "publish": true
+  },
+  "should",
+  {
+   "deploy": false,
+   "publish": false,
+   "lib": false
+  }
+ ],
+ "SUP-006": [
+  {
+   "deps": true,
+   "publish": true
+  },
+  "should",
+  {
+   "deps": false
+  }
+ ],
+ "SUP-007": [
+  {
+   "ci": true
+  },
+  "should",
+  {
+   "ci": false
+  }
+ ],
+ "SUP-008": [
+  {
+   "handoff": true,
+   "publish": true
+  },
+  "must",
+  {
+   "handoff": false
+  }
+ ],
+ "SUP-009": [
+  {
+   "deps": true,
+   "lib": true
+  },
+  "should",
+  {
+   "lib": false
+  }
+ ],
+ "SUP-010": [
+  {
+   "buildstep": true,
+   "publish": true
+  },
+  "must",
+  {
+   "buildstep": false
+  }
+ ],
+ "SUP-011": [
+  {
+   "publish": true
+  },
+  "must",
+  {
+   "publish": false
+  }
+ ],
+ "OPS-001": [
+  {
+   "k8s": true,
+   "worker": true
+  },
+  "must",
+  {
+   "k8s": false
+  }
+ ],
+ "OPS-002": [
+  {
+   "k8s": true,
+   "prod": true
+  },
+  "should",
+  {
+   "prod": false
+  }
+ ],
+ "OPS-003": [
+  {
+   "k8s": true,
+   "continuous": true
+  },
+  "must",
+  {
+   "k8s": false
+  }
+ ],
+ "OPS-004": [
+  {
+   "k8s": true,
+   "rolling": true
+  },
+  "must",
+  {
+   "k8s": false
+  }
+ ],
+ "OPS-005": [
+  {
+   "iac": true,
+   "prod": true
+  },
+  "must",
+  {
+   "iac": false
+  }
+ ],
+ "OPS-006": [
+  {
+   "iacstate": true
+  },
+  "must",
+  {
+   "iacstate": false
+  }
+ ],
+ "OPS-007": [
+  {
+   "iac": true,
+   "destructive": true
+  },
+  "must",
+  {
+   "iac": false
+  }
+ ],
+ "OPS-008": [
+  {
+   "iac": true,
+   "prod": true
+  },
+  "should",
+  {
+   "prod": false
+  }
+ ],
+ "OPS-009": [
+  {
+   "iacstate": true
+  },
+  "must",
+  {
+   "iacstate": false
+  }
+ ],
+ "OPS-010": [
+  {
+   "sharedhost": true,
+   "prod": true
+  },
+  "must",
+  {
+   "sharedhost": false
+  }
+ ],
+ "OPS-011": [
+  {
+   "k8s": true,
+   "prod": true
+  },
+  "should",
+  {
+   "k8s": false
+  }
+ ],
+ "UX-001": [
+  {
+   "ui": true,
+   "irreversible": true
+  },
+  "must",
+  {
+   "ui": false
+  }
+ ],
+ "UX-002": [
+  {
+   "ui": true
+  },
+  "should",
+  {
+   "ui": false
+  }
+ ],
+ "UX-003": [
+  {
+   "ui": true
+  },
+  "should",
+  {
+   "ui": false
+  }
+ ],
+ "UX-004": [
+  {
+   "form": true
+  },
+  "should",
+  {
+   "form": false
+  }
+ ],
+ "UX-005": [
+  {
+   "ui": true
+  },
+  "should",
+  {
+   "ui": false
+  }
+ ],
+ "UX-006": [
+  {
+   "ui": true
+  },
+  "should",
+  {
+   "ui": false
+  }
+ ],
+ "UX-007": [
+  {
+   "ui": true
+  },
+  "should",
+  {
+   "ui": false
+  }
+ ],
+ "UX-008": [
+  {
+   "cli": true,
+   "uncertain": true,
+   "effect": true
+  },
+  "must",
+  {
+   "uncertain": false
+  }
+ ],
+ "UX-009": [
+  {
+   "ui": true
+  },
+  "should",
+  {
+   "ui": false
+  }
+ ],
+ "UX-010": [
+  {
+   "form": true
+  },
+  "should",
+  {
+   "form": false
+  }
+ ],
+ "UX-011": [
+  {
+   "dynamicstatus": true
+  },
+  "should",
+  {
+   "dynamicstatus": false
+  }
+ ],
+ "UX-012": [
+  {
+   "ui": true
+  },
+  "should",
+  {
+   "ui": false
+  }
+ ],
+ "UX-013": [
+  {
+   "ui": true
+  },
+  "should",
+  {
+   "ui": false
+  }
+ ],
+ "UX-014": [
+  {
+   "uitime": true
+  },
+  "should",
+  {
+   "uitime": false
+  }
+ ],
+ "AI-001": [
+  {
+   "ai": true,
+   "critical": true
+  },
+  "must",
+  {
+   "ai": false
+  }
+ ],
+ "AI-002": [
+  {
+   "tools": true
+  },
+  "must",
+  {
+   "tools": false
+  }
+ ],
+ "AI-003": [
+  {
+   "rag": true
+  },
+  "must",
+  {
+   "input": false,
+   "rag": false,
+   "tools": false
+  }
+ ],
+ "AI-004": [
+  {
+   "rag": true,
+   "auth": true
+  },
+  "must",
+  {
+   "rag": false
+  }
+ ],
+ "AI-005": [
+  {
+   "rag": true,
+   "critical": true
+  },
+  "must",
+  {
+   "rag": false
+  }
+ ],
+ "AI-006": [
+  {
+   "gpu": true,
+   "load": true,
+   "stream": true
+  },
+  "must",
+  {
+   "stream": false
+  }
+ ],
+ "AI-007": [
+  {
+   "gpu": true
+  },
+  "should",
+  {
+   "ai": false,
+   "gpu": false
+  }
+ ],
+ "AI-008": [
+  {
+   "ai": true,
+   "critical": true
+  },
+  "must",
+  {
+   "ai": false,
+   "tools": false
+  }
+ ],
+ "AI-009": [
+  {
+   "rag": true,
+   "critical": true
+  },
+  "must",
+  {
+   "rag": false
+  }
+ ],
+ "AI-010": [
+  {
+   "tools": true
+  },
+  "must",
+  {
+   "ai": false,
+   "tools": false
+  }
+ ],
+ "AI-011": [
+  {
+   "rag": true,
+   "prod": true
+  },
+  "must",
+  {
+   "rag": false
+  }
+ ],
+ "AI-012": [
+  {
+   "gpu": true,
+   "load": true
+  },
+  "must",
+  {
+   "gpu": false
+  }
+ ],
+ "AI-013": [
+  {
+   "ai": true,
+   "stream": true,
+   "reroute": true,
+   "remote": true
+  },
+  "must",
+  {
+   "reroute": false
+  }
+ ],
+ "AGT-001": [
+  {
+   "agents": true
+  },
+  "should",
+  {
+   "agents": false
+  }
+ ],
+ "AGT-002": [
+  {
+   "agents": true
+  },
+  "must",
+  {
+   "agents": false
+  }
+ ],
+ "AGT-003": [
+  {
+   "agents": true
+  },
+  "must",
+  {
+   "agents": false
+  }
+ ],
+ "AGT-004": [
+  {
+   "agents": true
+  },
+  "should",
+  {
+   "agents": false
+  }
+ ],
+ "AGT-005": [
+  {
+   "agents": true
+  },
+  "must",
+  {
+   "agents": false
+  }
+ ],
+ "AGT-006": [
+  {
+   "agents": true
+  },
+  "must",
+  {
+   "agents": false
+  }
+ ],
+ "AGT-007": [
+  {
+   "agents": true
+  },
+  "should",
+  {
+   "agents": false
+  }
+ ],
+ "AGT-008": [
+  {
+   "agents": true
+  },
+  "must",
+  {
+   "agents": false
+  }
+ ],
+ "AGT-009": [
+  {
+   "agents": true
+  },
+  "must",
+  {
+   "agents": false
+  }
+ ],
+ "AGT-010": [
+  {
+   "agents": true
+  },
+  "must",
+  {
+   "agents": false
+  }
+ ]
+}

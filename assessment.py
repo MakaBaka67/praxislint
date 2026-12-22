@@ -46,8 +46,8 @@ def resolve(facts, known):
             sorted(k for k, v in values.items() if len(v) > 1))
 
 
-def match(rule, facts, events, complete, mode):
-    outcome = pl.evaluate(rule, facts)
+def match(rule, facts, events, complete, mode, *, include_redundant=False):
+    outcome = pl.evaluate(rule, facts, include_redundant=include_redundant)
     triggers = rule['events']
     gated = triggers != '-' and (mode == 'diff' or rule['kind'] != 'product')
     hits = sorted(events.intersection(triggers.split(',')))

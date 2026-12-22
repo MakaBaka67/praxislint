@@ -4,6 +4,8 @@
 
 Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](catalog.html) locally or run the Python examples below. Two optional agent skills use the same rules. The optional map command reads a local Git commit. For a separate draft, [map --registrations](docs/deep.md) adds tentative CLI, HTTP and browser registrations, including HTML downloads. Coverage tracks each entry, path and rule. The wave command allocates disjoint review jobs, validates responses and reserves an independent check for high-priority findings. Use audit for cross-project practices, scoped evidence gaps, operation traces and independent review of recommendations. The program command adds resumable audits, evidence discovery and local JSON, Markdown and HTML handoff. The program can check contract availability at a local commit, rotate components and revisit undecided operations. Use the repository trials to compare discovery and task quality under matched reading limits. The [series command](docs/series.md) compares repeated solo and grouped audits with blind rechecks. Inspect agreement on the same observations before reconciling disagreements. The optional [handoff reading experiment](docs/transitions.md) records which endpoints a reviewer actually received. Harbor adds executable regression cases and negative controls. Use [locate](docs/flows.md) to list candidate lines across a local commit, one match per file per round. Confirm shared behavior at each site before reporting it. Use flows to connect inputs to observable business outcomes, background jobs and the data lifecycle. Compare guarantees by stage and condition before resolving conflicting checks. Use requests to group missing evidence, and the blind benchmark to measure review quality. Exhaustive with a local Git commit tracks evidence from entry through recovery, revisits missing stages and reports measured usage when available. Reviewers can record evidenced promises in any language. Exhaustive turns them into failure scenarios, asks for counterexamples and can expand a frozen map in a separate draft. Project-specific contracts can be reviewed without a catalog ID. A bounded follow-up targets unreviewed entries, missing evidence and unresolved facts. Use [revise](docs/revise.md) to amend a disputed local contract and require a fresh independent review before handoff. The [backlog](docs/backlog.md) links blocked tasks to specific questions and other evidence. A reviewer can confirm a shared fix against a pinned group of findings. Track verified fixes and recurrences separately. The CLI makes no model calls. Reviewers remain responsible for scope and findings.
 
+Run `python3 praxislint.py explain ARC-001 --plan < examples/plan.json` for a per-operation decision with fact sources, unresolved conditions and examples. Examples illustrate the rule and never count as evidence.
+
 ## Как начать за минуту
 
 1. Скачайте [catalog.html](catalog.html) кнопкой Download raw file и откройте локально. Данные встроены, подключение понадобится только для перехода к источникам.
@@ -56,6 +58,7 @@ Python 3.10+ со стандартной библиотекой. Команды 
 
 ```sh
 python3 praxislint.py check
+python3 praxislint.py explain ARC-001 --plan < examples/plan.json
 echo '{"boundary":true}' | python3 praxislint.py select --area ARC
 python3 praxislint.py plan < examples/plan.json
 python3 praxislint.py report < examples/report.json
@@ -63,6 +66,8 @@ python3 bundle.py
 ```
 
 [Входные данные и выход CLI](docs/usage.md) · [Только новые замечания](docs/usage.md#только-новые-замечания) · [Как изменить правила и повторить тесты](CONTRIBUTING.md) · [Редакционный стандарт](docs/authoring.md)
+
+Для разбора одного ID раскройте примеры в каталоге или вызовите [explain](docs/usage.md). Сверьте причины отбора и исключений по [профилю](docs/profile.md).
 
 ## Карта операций и глубокий аудит
 

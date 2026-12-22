@@ -59,6 +59,11 @@ th:last-child{width:16%}
 tr{border-bottom:1px solid #d7e1e7}
 tr:hover{background:#f8fbfc}
 td small{margin:6px 0}
+.cases{font-size:14px;margin-top:12px;border-top:1px solid #dae4e9;padding-top:8px}
+.cases summary{color:#006257;cursor:pointer;font-weight:600}
+.cases dt{font-size:13px;font-weight:650;margin-top:9px;color:#244761}
+.cases dd{margin:2px 0 7px}
+.cases dl{margin:0}
 td:nth-child(3){font-size:13px}
 td select,textarea{display:block;font-size:14px;width:100%}
 textarea{resize:vertical;margin-top:7px;min-height:80px}
@@ -161,7 +166,7 @@ footer{margin-top:14px;overflow-wrap:anywhere}
 </main>
 <script>
 'use strict';
-const [facts,sources,rules,examples,events,digest,replacements]=/*CATALOG*/;
+const [facts,sources,rules,examples,events,digest,replacements,guidance,caseTitles]=/*CATALOG*/;
 const version='0.2';
 const kinds={product:'Продукт',change:'Изменение',agent:'Агент',maturity:'Зрелость'};
 const labels={all:'Все',must:'MUST',should:'SHOULD',may:'MAY',unknown:'UNKNOWN',na:'Н/П'};
@@ -176,17 +181,23 @@ function node(tag,txt,cls){
 function add(s,val,txt){s.add(new Option(txt,val))}
 function evaluate(r,p){
  let ceiling=null, unknown=new Set();
+ const alternatives=[];
  for(const l of levels){
   if(r[l]==='-')continue;
-  const pending=new Set();
+  const pending=[];
   for(const term of r[l].split(',')){
    const keys=term==='*'?[]:term.split('+');
    if(keys.some(k=>p[k]===false))continue;
    const missing=keys.filter(k=>p[k]==null);
    if(!missing.length)return {level:l,ceiling:ceiling||l,unknown:[...unknown].sort()};
-   missing.forEach(k=>pending.add(k))
+   pending.push(missing)
   }
-  if(pending.size){ceiling=ceiling||l;pending.forEach(k=>unknown.add(k))}
+  for(const clause of pending.sort((a,b)=>a.length-b.length)){
+   if(alternatives.some(prev=>prev.every(k=>clause.includes(k))))continue;
+   alternatives.push(clause);
+   clause.forEach(k=>unknown.add(k));
+   ceiling=ceiling||l
+  }
  }
  return {level:ceiling?'unknown':'na',ceiling:ceiling||'na',unknown:[...unknown].sort()}
 }
@@ -250,6 +261,14 @@ function renderRule(body,r,status,note){
  const scopes={repository:'репозиторий',system:'система',component:'компонент',operation:'операция',deployment:'поставка',change:'изменение',process:'процесс'};
  goal.append(node('small',r.scopes.map(s=>scopes[s]).join(' · ')));
  test.append(r.check,node('small',r.focus));
+ const panel=node('details',null,'cases'), list=node('dl');
+ panel.append(node('summary','Примеры и границы'),list);
+ for(const [key,title] of Object.entries(caseTitles)){
+  const value=guidance[r.id][key];
+  if(value!=null)list.append(node('dt',title),node('dd',value))
+ }
+ panel.append(node('small','Примеры поясняют локальную трактовку. Проверяйте фактический результат в проекте.'));
+ test.append(panel);
  for(const k of r.sources.split(',')){
   const [title,url]=sources[k], ref=node('small');
   if(url.startsWith('https://')){
@@ -272,7 +291,7 @@ function matches(r,query){
  const refs=r.sources.split(',').map(k=>sources[k][0]);
  const terms=levels.filter(l=>r[l]!=='-').map(l=>condition(r[l]));
  const triggers=r.events==='-'?[]:r.events.split(',').flatMap(k=>events[k]);
- return [...Object.values(r),kinds[r.kind],...refs,...terms,...triggers].join(' ').toLowerCase().includes(query)
+ return [...Object.values(r),kinds[r.kind],...refs,...terms,...triggers,...Object.values(guidance[r.id])].join(' ').toLowerCase().includes(query)
 }
 const impliedEvents={'api.breaking':'api.changed','ci.gate':'ci.changed'};
 function inScope(r,kind,event,scenario){

@@ -29,7 +29,7 @@ const elements = Object.fromEntries([...html.matchAll(/ id="([^"]+)"/g)].map(m =
 const document = {getElementById: id => elements[id], createElement: () => new Element()};
 let confirmed = false, prompts = 0;
 const api = new Script(script + `
-  ({snapshot, evaluate, inScope, matches, rules, events, kinds,
+  ({snapshot, evaluate, inScope, matches, rules, events, kinds, guidance,
     profiles:[{}, {boundary:true}, ...Object.keys(examples).map(n=>profile(n))]})
 `).runInNewContext({
   document,
@@ -51,6 +51,11 @@ print(json.dumps({
                for event in ('', *mapping('events.tsv'))}
 }))
 `], {cwd, input: JSON.stringify([profiles, rules]), maxBuffer: 16 * 1024 * 1024}));
+const guide = JSON.parse(execFileSync('python3',['-c',
+  'from praxislint import load,guidance;import json;print(json.dumps(guidance(load()[2]),ensure_ascii=False))'
+],{cwd,maxBuffer:4*1024*1024}));
+assert.deepEqual(plain(api.guidance),guide);
+for(const rule of rules)assert.ok(api.matches(rule,guide[rule.id].alternative.toLowerCase()));
 assert.deepEqual(plain(profiles.map(p => rules.map(r => api.evaluate(r,p)))), expected.results);
 assert.deepEqual(['', ...Object.keys(events)], Object.keys(expected.scopes));
 for (const [event, scopes] of Object.entries(expected.scopes)) {
@@ -61,6 +66,21 @@ for (const [event, scopes] of Object.entries(expected.scopes)) {
       assert.deepEqual(actual, scopes[active], JSON.stringify({event,kind,scenario}));
     }
   }
+}
+
+// Also cover partial profiles not present in the named scenarios.
+const cases = JSON.parse(execFileSync('python3',['-c',`
+import json, re, itertools
+from praxislint import load, LEVELS, evaluate
+def generate(rule):
+    keys=sorted(set(re.findall('[a-z0-9]+',' '.join(rule[k] for k in LEVELS))))
+    for bits in itertools.product([True,False,None],repeat=len(keys)):
+        p=dict(zip(keys,bits))
+        yield p,evaluate(rule,p)
+print(json.dumps({r['id']:list(generate(r)) for r in load()[2]}))
+`],{cwd,maxBuffer:32*1024*1024}));
+for(const r of rules)for(const [profile,outcome] of cases[r.id]){
+  assert.deepEqual(plain(api.evaluate(r,profile)),outcome, r.id+' '+JSON.stringify(profile))
 }
 
 function change(id, value) {

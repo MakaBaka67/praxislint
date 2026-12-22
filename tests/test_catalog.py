@@ -66,6 +66,11 @@ class Catalog(unittest.TestCase):
                 got = evaluate(r, p)
                 floor = 'unknown' if min(outcomes) == 0 < max(outcomes) else order[min(outcomes)]
                 self.assertEqual((got['level'], got['ceiling']), (floor, order[max(outcomes)]), r['id'])
+                # A question matters if changing only that bit changes some completion.
+                possible = dict(zip(itertools.product([True,False],repeat=len(missing)),outcomes))
+                relevant = {key for i,key in enumerate(missing) for bits,n in possible.items()
+                            if bits[i] and possible[bits[:i]+(False,)+bits[i+1:]]!=n}
+                self.assertEqual(got['unknown'],sorted(relevant),(r['id'],p))
                 reached.add(got['level'])
             for level in LEVELS:
                 if r[level] != '-':
