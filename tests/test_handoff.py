@@ -275,3 +275,35 @@ class Handoff(unittest.TestCase):
             partial=run('v4',pair,b)
             later=run('v5',partial,rechecks=[check(original['items'][0],'v5')])
             self.assertEqual(run('v6',later,a)['comparison']['returned'][0]['fixedAt'],'v5')
+
+    def test_rechecking_known_revision_does_not_consume_a_future_return(self):
+        from test_backlog_p4 import check
+        a=reviewed()
+        initial=run('v1',None,a)
+        fixed=run('v2',initial,rechecks=[check(initial['items'][0],'v2')])
+        for revision in ('v1','v2'):
+            repeated=run(revision,fixed,a)
+            self.assertFalse(repeated['comparison']['returned'])
+            later=run('v3',repeated,a)
+            self.assertEqual(later['comparison']['returned'][0]['fixedAt'],'v2')
+            self.assertFalse(run('v4',later,a)['comparison']['returned'])
+
+    def test_review_pending_for_merged_return_retains_each_missing_member(self):
+        from test_backlog_p4 import check
+        a,b=reviewed(),custom(acceptance='one event')
+        orig=run('v1',None,a,b)
+        merge=confirmed(orig['handoffReviews'][0])
+        del merge['confirmation']
+        first=run('v1',orig,a,b,merges=[merge])
+        proof=check(first['items'][0],'v2')
+        proof['checks'].append(dict(proof['checks'][0],backlogKey=merge['from'][0]))
+        fixed=run('v2',first,rechecks=[proof])
+        pending=run('v3',fixed,a,b,open_check(),merges=[merge])
+        self.assertIn('pendingReturn',pending['items'][0])
+        for prior in (pending,run('v4',pending)):
+            for present,missing in [(a,b),(b,a)]:
+                single,=run('v1',None,missing)['items']
+                partial=run('v5',prior,present)
+                self.assertIn(single['key'],[i['key'] for i in partial['comparison']['notObserved']])
+                verified=run('v6',partial,rechecks=[check(single,'v6')])
+                self.assertEqual(verified['comparison']['fixed'][0]['key'],single['key'])

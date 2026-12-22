@@ -327,13 +327,7 @@ def snapshot(item, revision):
 def retain_missing(previous,old,current,absent):
     """Preserve per-member obligations when only part of a merge returns."""
     for name, before in old.items():
-        if 'pendingReturn' in before:
-            pending=before['pendingReturn']
-            require(isinstance(pending,dict) and 'fixed' in pending and pending.get('key')==name
-                    and pending.get('content')==before['content'],'Invalid pending recurrence')
-            binding=snapshot(before,previous['revision']).get('decisionHash')
-            absent[name]=dict(pending,decisionHash=binding) if binding else pending
-        elif name not in current:
+        if name not in current:
             absent[name] = snapshot(before, previous['revision'])
         elif before.get('merge'):
             # The canonical key is present but a member may have dropped out.
@@ -422,6 +416,16 @@ def compare(previous, old, items, current, questions, project, revision):
         require(identity not in pending,'Duplicate pending acceptance')
         validate_acceptance(last,criteria_of(last))
         pending[identity]=last
+    # The earlier proof is a possible recurrence. The most recent
+    # observation still owns its individual missing-member obligations.
+    for name,before in old.items():
+        if 'pendingReturn' not in before:
+            continue
+        last=before['pendingReturn']
+        require(isinstance(last,dict) and 'fixed' in last and last.get('key')==name
+                and last.get('content')==before['content'],'Invalid pending recurrence')
+        validate_acceptance(last,criteria_of(last))
+        pending[name,last['content']]=last
     proofs = unique(project.get('rechecks', []))
     require(proofs.keys() <= absent.keys(), 'Recheck needs a previously observed, absent task')
     uncertain = subjects(questions)
@@ -472,9 +476,9 @@ def compare(previous, old, items, current, questions, project, revision):
         last=pending.pop((name,item['content']),None)
         if last is None:
             continue
-        if not item['readyForHandoff']:
+        if not item['readyForHandoff'] or revision in (last['fixed']['revision'],last['revision']):
             item['pendingReturn']=last
-        elif revision not in (last['fixed']['revision'],last['revision']):
+        else:
             item['change']='returned'
             event=dict(key=name,content=item['content'],revision=revision,
                        fixedAt=last['fixed']['revision'])
