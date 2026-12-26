@@ -97,7 +97,7 @@ def evidence(rows):
         if row.get('profile'):
             parts.append('<details><summary>Факты, события и пути</summary><code>'+
                          e(json.dumps(row['profile'],ensure_ascii=False))+'</code></details>')
-        if row['decision']:
+        if row['decision'] and row.get('amendment',{}).get('stage') not in ('question','review'):
             parts.append(f'<p><b>{DECISIONS[row["decision"]]}</b> {e(row.get("verification", ""))}</p>')
         if row.get('counterexample'):
             parts.append('<p>Контрпример · '+e(row['counterexample'])+'</p>')
@@ -191,7 +191,9 @@ def render(report):
     from flow_sources import affected
     unresolved={ref for refs in affected(report.get('scenarioCoverage',{})).values() for ref in refs}
     blocked={rows[0].get('key') for rows in groups.values() if any(row.get('key') in unresolved for row in rows)}
-    first=next((r for r in ranked if r.get('key') not in blocked), None)
+    # Program reports precede project decisions, merges and backlog holds.
+    needs_backlog = 'completion' in report and bool(ranked)
+    first = None if needs_backlog else next((r for r in ranked if r.get('key') not in blocked), None)
     priority = Counter(r['priority'] for r in ranked)
     done = sum(a['reviewed'] for a in report['areas'])
     total = sum(a['total'] for a in report['areas'])
@@ -258,6 +260,10 @@ def render(report):
     if first is not None:
         parts.append(f'<p><a href="#first">Первый приоритет · {e(first["priority"])} · {e(first["id"])}</a><br>'
                      f'{e(first["cause"])} → {e(first["consequence"])}</p>')
+    elif needs_backlog:
+        parts.append('<p>Перед выбором первой задачи соберите бэклог. Сверьте '
+                     '<b>readyForHandoff</b>, решения владельца и связанные вопросы. '
+                     'Приоритет наблюдения не определяет готовность задачи.</p>')
     elif ranked:
         parts.append('<p>Сначала <a href="#questions">уточните ссылки</a> затронутых задач.</p>')
     else:
@@ -368,6 +374,8 @@ def render(report):
     if first is not None:
         parts.append('<li>Обсудите <a href="#first">приоритетную задачу</a> с владельцем. '
                      'После изменения проверьте критерии приёмки.</li>')
+    if needs_backlog:
+        parts.append('<li>Проверьте блокировки handoffBlockers в бэклоге перед передачей задач.</li>')
     if question_count:
         parts.append('<li>Соберите недостающие свидетельства по <a href="#questions">вопросам</a>.</li>')
     if done < total or gaps or report['untouched'] or report['unavailable']:

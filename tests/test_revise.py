@@ -190,3 +190,153 @@ class Amendments(unittest.TestCase):
                 self.assertIn('&lt;new&gt;',out.decode())
             else:
                 self.assertEqual(json.loads(out),self.run_edits([self.patch],[self.success],bool(flags)))
+
+    def test_only_rejected_fields_are_editable(self):
+        for grades,changes in [
+                (dict(minimal=False),dict(fix='keep empty cells')),
+                (dict(testable=False),dict(acceptance='a,,b keeps three columns and a,b two')),
+                (dict(minimal=False,testable=False),dict(fix='preserve gaps',acceptance='a,,b has 3 columns'))]:
+            session=self.fixture(rule=True,**grades)
+            job,=self.run_edits(session=session)['jobs']
+            self.assertEqual(job['replace'],list(changes))
+            patch=dict(key=job['claim']['key'],editor='first',token=job['token'],**changes)
+            fresh,=self.run_edits([patch],session=session)['jobs']
+            self.assertEqual(set(fresh),{'claim','role','revision','token'})
+            self.assertEqual(fresh['claim'],dict(job['claim'],**changes))
+            approved=dict(self.success,key=patch['key'],token=fresh['token'])
+            report=self.run_edits([patch],[approved],True,session=session)
+            row,=report['checks']
+            self.assertEqual(row['amendment']['originalAction'],{k:custom()[k] for k in changes})
+            self.assertEqual(row['amendment']['originalReview'],job['objection'])
+            self.assertEqual(row['basis'],custom()['basis'])
+            data=backlog.build(report,self.project)
+            self.assertTrue(data['items'][0]['readyForHandoff'])
+            for view in (audit_view.render(report),backlog.markdown(data),backlog.html(data)):
+                for k,v in changes.items():
+                    self.assertIn(custom()[k],view)
+                    self.assertIn(v,view)
+            for field in ('fix','acceptance'):
+                bad=[dict(patch,**{field:' '})]
+                if field in changes:
+                    bad.extend([{k:v for k,v in patch.items() if k!=field},
+                                dict(patch,**{field:custom()[field].replace(' ','  ')})])
+                else:
+                    bad.append(dict(patch,**{field:'unrelated change'}))
+                for invalid in bad:
+                    with self.assertRaises(ValueError):
+                        self.run_edits([invalid],session=session)
+            for extra in [dict(priority='P1'),dict(nextCheck='why?'),dict(basis=custom()['basis']),
+                          dict(consequence='other'),dict(source='new')]:
+                with self.assertRaises(ValueError):
+                    self.run_edits([dict(patch,**extra)],session=session)
+            for invalid in (dict(approved,reviewer='FIRST'),dict(approved,token=job['token'])):
+                with self.assertRaises(ValueError):
+                    self.run_edits([patch],[invalid],session=session)
+
+    def test_action_questions_and_conflicts_are_not_ready(self):
+        for flag in ('supported','priority'):
+            session=self.fixture(rule=True,minimal=False,**{flag:False})
+            self.assertFalse(self.run_edits(session=session)['jobs'])
+        session=self.fixture(rule=True,minimal=False)
+        job,=self.run_edits(session=session)['jobs']
+        ask=dict(key=job['claim']['key'],editor='first',token=job['token'])
+        patch=dict(ask,fix='preserve gaps')
+        fresh,=self.run_edits([patch],session=session)['jobs']
+        judge=dict(self.success,key=patch['key'],token=fresh['token'])
+        for edits,reviews in [([dict(ask,nextCheck='Which reader?')],[]),([patch],[]),
+                ([patch],[dict(judge,decision='disputed',quality=dict(judge['quality'],minimal=False))]),
+                ([patch],[dict(key=judge['key'],token=judge['token'],reviewer='third',independent=True,
+                               decision='unknown',source='missing contract')])]:
+            report=self.run_edits(edits,reviews,True,session=session)
+            row,=report['checks']
+            self.assertEqual(row['status'],'UNKNOWN')
+            self.assertFalse(set(row)&{'fix','priority','acceptance','cause','consequence'})
+            data=backlog.build(report,self.project)
+            self.assertFalse(data['items'])
+            self.assertTrue(evidence_requests.build(data)['requests'])
+            for view in (audit_view.render(report),backlog.markdown(data),backlog.html(data)):
+                self.assertIn(custom()['fix'],view)
+                if edits[0]==patch:
+                    self.assertIn(patch['fix'],view)
+        repeated=self.fixture(custom(id='project/also-empty'),rule=True,minimal=False)
+        first=self.run_edits(session=repeated)['jobs'][0]
+        patch['token']=first['token']
+        job=self.run_edits([patch],session=repeated)['jobs'][0]
+        report=self.run_edits([patch],[dict(judge,token=job['token'])],True,session=repeated)
+        self.assertTrue(report['checks'][0]['heldBy'])
+        self.assertFalse(backlog.build(report,self.project)['items'])
+
+    def test_catalog_action_keeps_the_rule(self):
+        from test_audit import practice, proposal
+        from test_waves import plan
+        m=plan(0)
+        state=program(m,mode='full',limit=2,project=self.project)
+        state=program(state,[practice(state['jobs'][0],proposal())])
+        reply=verify(state['jobs'][0],'disputed')
+        reply['verdicts'][0]['quality'].update(supported=True,testable=False)
+        opts=dict(plan=m,revision=m['audit']['revision'],session=program(state,[reply]))
+        edit,=self.run_edits(**opts)['jobs']
+        self.assertEqual(edit['replace'],['acceptance'])
+        patch=dict(key=edit['claim']['key'],editor='first',token=edit['token'],
+                   acceptance='Map shows both the previous and new connection')
+        job,=self.run_edits([patch],**opts)['jobs']
+        judge=dict(self.success,key=patch['key'],token=job['token'])
+        row,=self.run_edits([patch],[judge],True,**opts)['checks']
+        self.assertEqual(row['id'],'ARC-001')
+        self.assertEqual(row['acceptance'],patch['acceptance'])
+
+    def test_invisible_changes_and_equivalent_reviewer_ids(self):
+        session=self.fixture(rule=True,minimal=False)
+        job,=self.run_edits(session=session)['jobs']
+        patch=dict(key=job['claim']['key'],token=job['token'],editor='Сергей',fix='keep columns')
+        invisible = ['\u200b','\u3164','\uffa0','\u115f','\u1160','\ufe0f','\U000e0100','\u034f']
+        for value in invisible+[custom()['fix']+c for c in invisible]+[custom()['fix'].replace(' ','\t')]:
+            with self.assertRaises(ValueError):
+                self.run_edits([dict(patch,fix=value)],session=session)
+        fresh,=self.run_edits([patch],session=session)['jobs']
+        for name in ['СЕРГЕИ\u0306','Сер\u200bгей']+invisible+['Сергей'+c for c in invisible]:
+            with self.assertRaises(ValueError):
+                self.run_edits([patch],[dict(self.success,token=fresh['token'],reviewer=name)],session=session)
+
+    def test_related_question_changes_without_releasing_the_task(self):
+        session=self.fixture(custom(id='project/also-empty',cause='second'),rule=True,minimal=False)
+        jobs=self.run_edits(session=session)['jobs']
+        edits=[dict(key=j['claim']['key'],editor='first',token=j['token'],fix='keep columns') for j in jobs]
+        job=self.run_edits(edits,session=session)['jobs'][0]
+        judge=dict(self.success,key=edits[0]['key'],token=job['token'])
+        previous=None
+        for value,change in [('keep fields','baseline'),('reject incomplete rows','changed'),
+                             ('reject incomplete rows','unchanged')]:
+            edits[1]['fix']=value
+            report=self.run_edits(edits,[judge],True,session=session)
+            previous=backlog.build(report,self.project,previous)
+            item,=previous['items']
+            self.assertFalse(item['readyForHandoff'])
+            self.assertEqual(item['change'],change)
+            page=audit_view.render(report)
+            self.assertNotIn('Первый приоритет',page)
+            self.assertIn('readyForHandoff',page)
+            self.assertIn(value,page)
+
+    def test_approved_edits_to_the_same_effect_need_agreement(self):
+        session=self.fixture(custom(id='project/also-empty'),rule=True,minimal=False)
+        jobs=self.run_edits(session=session)['jobs']
+        edits=[dict(key=j['claim']['key'],editor='first',token=j['token'],fix=fix)
+               for j,fix in zip(jobs,['keep columns','drop the row'])]
+        reviews=[dict(self.success,key=j['claim']['key'],token=j['token'])
+                 for j in self.run_edits(edits,session=session)['jobs']]
+        report=self.run_edits(edits,reviews,True,session=session)
+        data=backlog.build(report,self.project)
+        self.assertTrue(data['items'])
+        for item in data['items']:
+            self.assertFalse(item['readyForHandoff'])
+            self.assertIn('повторы одного эффекта',' '.join(item['handoffBlockers']))
+
+    def test_duplicate_input_selectors_are_never_last_wins(self):
+        args=[sys.executable,'praxislint.py','revise','--revision',self.sha,'--expect-map','map.json',
+              '--project','project.json','--edits','edits.json','--reviews','reviews.json']
+        for flag in ('--revision','--expect-map','--project','--edits','--reviews'):
+            result=subprocess.run(args+[flag,'other'],input=b'{}',capture_output=True)
+            self.assertEqual(result.returncode,2)
+            self.assertIn(b'specify only once',result.stderr)
+            self.assertFalse(result.stdout)

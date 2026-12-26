@@ -24,7 +24,14 @@ def question_id(row):
     if 'pendingObligations' in row:
         fields += ('pendingObligations',)
     guarantee=row.get('guarantee',{})
-    return fingerprint([{k:row.get(k) for k in fields},row.get('basis',{}).get('promise'),
+    question = {k:row.get(k) for k in fields}
+    amendment = row.get('amendment',{})
+    if 'originalAction' in amendment:
+        edit = amendment['edit']
+        proposal = {k:edit[k] for k in ('fix','acceptance') if k in edit}
+        if proposal:
+            question['proposal'] = proposal
+    return fingerprint([question,row.get('basis',{}).get('promise'),
                         [guarantee.get(k) for k in ('operation','stage','condition','promise')]
                         if isinstance(guarantee,dict) else None])
 

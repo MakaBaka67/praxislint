@@ -1,7 +1,8 @@
-"""Replay contract amendments against an immutable audit and its original verdicts."""
+"""Replay contract and action amendments against an immutable audit and its original verdicts."""
 from collections import Counter
 from copy import deepcopy
 from pathlib import Path
+from unicodedata import category, name as unicode_name, normalize
 
 import audit
 import depth
@@ -21,9 +22,26 @@ def indexed(replies):
     return result
 
 
+def comparable(value):
+    """Ignore formatting-only differences without rewriting the submitted text."""
+    def keep(c):
+        if c.isspace():
+            return True
+        if category(c).startswith('C'):
+            return False
+        # Filler letters and variation selectors can survive control filtering.
+        name = unicode_name(c,'')
+        return (not name.endswith('FILLER') and 'VARIATION SELECTOR' not in name
+                and name not in ('COMBINING GRAPHEME JOINER','BRAILLE PATTERN BLANK'))
+    visible = ''.join(c for c in value if keep(c))
+    return ' '.join(normalize('NFC',visible).split())
+
+
 def identity(name):
     require(text(name) == name, 'Use a canonical participant ID')
-    return name.casefold()
+    key = comparable(normalize('NFKC',name).casefold())
+    require(any(c.isalnum() or category(c)[0] in 'PS' for c in key), 'Empty participant ID')
+    return key
 
 
 def check_review(job, response, editor, original):
@@ -43,6 +61,31 @@ def check_review(job, response, editor, original):
     return verdict
 
 
+ACTION_FIELDS = {'minimal':'fix', 'testable':'acceptance'}
+ACTION_LABELS = {'fix':'Изменение', 'acceptance':'Приёмка'}
+
+
+def amended(claim, edit, replace, bounds):
+    """Only the explicitly disputed fields may change. Apply paired changes together."""
+    if replace:
+        fields(edit,'key token editor '+' '.join(replace))
+        for name in replace:
+            value = text(edit[name])
+            proposal = comparable(value)
+            require(any(c.isalnum() for c in proposal), 'Describe the proposed change in words')
+            require(value == edit[name] and proposal != comparable(claim[name]),
+                    'Expected a changed '+name)
+        return dict(claim, **{name:edit[name] for name in replace})
+    fields(edit,'key token editor basis')
+    basis = edit['basis']
+    fields(basis,'promise at')
+    require(text(basis['promise'])==basis['promise'], 'Expected a specific promise')
+    depth.location(basis['at'],bounds)
+    require(basis['at']!=claim['basis']['at'] or basis['promise']!=text(claim['basis']['promise']),
+            'Unchanged contract')
+    return dict(claim,basis=basis)
+
+
 def step(context, rows, decisions, checks, bounds, edits, reviews, profile=None):
     """Project a single editorial round. Inputs other than responses come from the coordinator."""
     pending, judgments = indexed(edits), indexed(reviews)
@@ -53,12 +96,22 @@ def step(context, rows, decisions, checks, bounds, edits, reviews, profile=None)
             continue
         key = check['key']
         record = records[key] = dict(key=key, stage='manual')
-        if (check['revisionNeeds'] != ['rule'] or not check['id'].startswith('project/')
-                or 'heldBy' in check or check.get('relatedChecks')):
+        if 'heldBy' in check or check.get('relatedChecks'):
             continue
         claim, first = raw[key], decisions[key]
-        record.update(stage='edit',originalBasis=claim['basis'],originalReview=first)
+        needs = check['revisionNeeds']
+        replace = []
         editor_job = dict(role='edit',revision=context['revision'],claim=claim,objection=first)
+        if needs == ['rule'] and check['id'].startswith('project/'):
+            record['originalBasis'] = claim['basis']
+        elif (claim.get('challenge') and set(needs) <= ACTION_FIELDS.keys()
+              and all(first['quality'][k] for k in ('supported','priority','rule'))):
+            replace = [ACTION_FIELDS[k] for k in needs]
+            editor_job['replace'] = replace
+            record['originalAction'] = {k:claim[k] for k in replace}
+        else:
+            continue
+        record.update(stage='edit',originalReview=first)
         if profile:
             editor_job['profile'] = profile
         editor_job['token'] = fingerprint([FORMAT,context,editor_job])
@@ -66,22 +119,16 @@ def step(context, rows, decisions, checks, bounds, edits, reviews, profile=None)
         if edit is None:
             jobs.append(editor_job)
             continue
-        fields(edit,'key token editor','basis nextCheck')
+        fields(edit,'key token editor','basis fix acceptance nextCheck')
         identity(edit['editor'])
         require(edit['token']==editor_job['token'], 'Stale amendment')
         record['edit'] = edit
         if 'nextCheck' in edit:
-            require('basis' not in edit,'Choose an amendment or an open question')
+            fields(edit,'key token editor nextCheck')
             text(edit['nextCheck'])
             record['stage'] = 'question'
             continue
-        basis = edit.get('basis')
-        fields(basis,'promise at')
-        require(text(basis['promise'])==basis['promise'], 'Expected a specific promise')
-        depth.location(basis['at'],bounds)
-        require(basis['at']!=claim['basis']['at'] or basis['promise']!=text(claim['basis']['promise']),
-                'Unchanged contract')
-        candidate = dict(claim,basis=basis)
+        candidate = amended(claim,edit,replace,bounds)
         # Only the current proposal goes to the new judge. No prior verdict or edit history.
         job = dict(role='review',revision=context['revision'],claim=candidate)
         if profile:
@@ -130,7 +177,9 @@ def run(session, revision, plan, project=None, edits=None, reviews=None, export=
         if record['stage']=='question':
             row['nextCheck'] = record['edit']['nextCheck']
         if record['stage']=='review':
-            row['nextCheck'] = 'Повторно и независимо проверить предложенное основание.'
+            row['nextCheck'] = ('Повторно и независимо проверить новую формулировку задачи.'
+                                if 'originalAction' in record else
+                                'Повторно и независимо проверить предложенное основание.')
     # Catch accidental edits or mixing a different projection into a handoff.
     result['amendments']['digest'] = projection_digest(result)
     return result
@@ -153,11 +202,12 @@ def validate_projection(report):
 
 
 def configure(actions):
+    from program import Once
     parser=actions.add_parser('revise')
-    parser.add_argument('--revision',required=True)
-    parser.add_argument('--expect-map',type=Path,required=True)
+    parser.add_argument('--revision',action=Once,required=True)
+    parser.add_argument('--expect-map',action=Once,type=Path,required=True)
     for name in ('project','edits','reviews'):
-        parser.add_argument('--'+name,type=Path)
+        parser.add_argument('--'+name,action=Once,type=Path)
     output=parser.add_mutually_exclusive_group()
     output.add_argument('--export',action='store_true')
     output.add_argument('--html',action='store_true')
@@ -186,16 +236,31 @@ def history(row):
     labels = dict(question='Открытый вопрос',review='Ждёт повторной сверки',
                   confirmed='Подтверждено',disputed='Оспорено',unknown='Недостаточно данных')
     stage = text(item.get('stage'))
-    basis = item.get('originalBasis')
-    fields(basis,'promise at')
     first = item.get('originalReview')
     require(stage in labels and isinstance(first,dict), 'Invalid amendment stage')
-    yield 'Уточнение основания', labels[stage]
-    yield 'Первоначальная версия', text(basis['promise'])+' · '+text(basis['at'])
+    if 'originalAction' in item:
+        old = item['originalAction']
+        require(isinstance(old,dict) and old and old.keys() <= ACTION_LABELS.keys(),
+                'Invalid action history')
+        yield 'Уточнение задачи', labels[stage]
+        for name in old:
+            yield 'Первоначальная версия · '+ACTION_LABELS[name], text(old[name])
+    else:
+        basis = item.get('originalBasis')
+        fields(basis,'promise at')
+        yield 'Уточнение основания', labels[stage]
+        yield 'Первоначальная версия', text(basis['promise'])+' · '+text(basis['at'])
     yield 'Первое возражение', text(first.get('source'))
+    if stage in ('question','review'):
+        yield 'Повторная сверка', 'Решения пока нет'
     if first.get('counterexample') != row.get('counterexample'):
         yield 'Первый контрпример', text(first.get('counterexample'))
-    if stage=='review':
+    if 'originalAction' in item and stage!='question' and not old.keys() <= row.keys():
+        edit = item.get('edit')
+        require(isinstance(edit,dict),'Expected proposed action')
+        for name in old:
+            yield 'Предложенная версия · '+ACTION_LABELS[name], text(edit.get(name))
+    elif stage=='review':
         edit = item.get('edit')
         require(isinstance(edit,dict),'Expected proposed basis')
         basis = edit.get('basis')

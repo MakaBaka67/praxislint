@@ -286,10 +286,29 @@ def subjects(rows):
     return result
 
 
+def amendment_holds(items):
+    """A separate approval per observation cannot settle divergent edits to the same effect."""
+    from audit import action_identity
+    duplicates = defaultdict(list)
+    for item in items:
+        for row in item['evidence']:
+            if row.get('category') != 'initiative':
+                duplicates[action_identity(row)].append((item['key'],row))
+    held = set()
+    for group in duplicates.values():
+        if len(group)<2 or not any('originalAction' in row.get('amendment',{}) for _,row in group):
+            continue
+        keys = {k for k,_ in group}
+        if len(keys)>1 or len({(r['fix'],r['acceptance']) for _,r in group})>1:
+            held.update(keys)
+    return held
+
+
 def handoff(items, questions):
     groups = defaultdict(list)
     pending = defaultdict(list)
     uncertain = subjects(questions)
+    divergent = amendment_holds(items)
     for index, row in enumerate(questions):
         root = root_cause(row)
         if root:
@@ -299,6 +318,8 @@ def handoff(items, questions):
         blockers = []
         if not all(row.get('challenge') for row in rows):
             blockers.append('Нет полной независимой проверки качества')
+        if item['key'] in divergent:
+            blockers.append('Сверьте повторы одного эффекта и согласуйте общую правку и приёмку')
         if subjects(rows) & uncertain:
             blockers.append('Остались вопросы по проверке или первопричине')
         if item['merge'] and item['merge'].get('review'):
@@ -795,7 +816,7 @@ def observation(row):
         yield from history(row)
     if root_cause(row):
         yield 'Граница и механизм', ' · '.join(root_cause(row))
-    if row.get('verification'):
+    if row.get('verification') and row.get('amendment',{}).get('stage') not in ('question','review'):
         yield 'Сверка', row['decision'] + ' · ' + row['verification']
     if row.get('counterexample'):
         yield 'Контрпример', text(row['counterexample'])

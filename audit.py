@@ -447,11 +447,13 @@ def revision_request(row):
                                     'Повторно проверить задачу независимо.'])
 
 
+def action_identity(row):
+    return (row['scope'],row['target'],tuple(sorted(row['paths'])),text(row['cause']),text(row['consequence']))
+
+
 def project(rows, decisions):
     """Withhold unconfirmed proposals, including exact lower-priority duplicates."""
     pending = {}
-    def identity(row):
-        return (row['scope'],row['target'],tuple(sorted(row['paths'])),text(row['cause']),text(row['consequence']))
     for row in rows:
         # A conflicting check is already a question. Keep its independent
         # review separate from the unresolved disagreement.
@@ -465,11 +467,11 @@ def project(rows, decisions):
                 row['counterexample']=verdict['counterexample']
                 row['quality']=verdict['quality']
             if row['decision']!='confirmed':
-                pending[identity(row)] = row
+                pending[action_identity(row)] = row
     for row in rows:
         if row['category'] not in ACTION:
             continue
-        blocker = pending.get(identity(row))
+        blocker = pending.get(action_identity(row))
         if blocker:
             if row.get('decision') in ('disputed','unknown','pending'):
                 blocker=row
