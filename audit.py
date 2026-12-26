@@ -637,11 +637,15 @@ def accept(state,reply):
         challenge = {c['key'] for c in job['claims'] if c.get('challenge')}
         for v in array(reply['verdicts']):
             fields(v,'key decision source','counterexample quality rootCause')
+            require(v['decision'] in ('confirmed','disputed','unknown'),'Invalid decision')
             if 'rootCause' in v:
                 fields(v['rootCause'],'boundary mechanism')
                 for name in v['rootCause'].values():
                     require(text(name)==name,'Noncanonical cause')
             if text(v['key']) in challenge and v['decision']!='unknown':
+                require(isinstance(v.get('counterexample'),str) and v['counterexample'].strip()
+                        and isinstance(v.get('quality'),dict),
+                        'A challenged verdict requires a non-empty counterexample and quality flags')
                 text(v.get('counterexample'))
                 quality=v.get('quality')
                 fields(quality,'supported minimal testable priority rule')
@@ -651,7 +655,6 @@ def accept(state,reply):
                 fields(v,'key decision source')
             require(text(v['key'])==v['key'] and v['key'] in expected,'Invalid verification key')
             expected.remove(v['key'])
-            require(v['decision'] in ('confirmed','disputed','unknown'),'Invalid decision')
             text(v['source'])
         require(not expected,'Missing decisions')
     state['history'].append(dict(job=job,reply=reply))
@@ -681,8 +684,7 @@ def audit(payload,replies=(),limit=None,width=None,export=False):
     return advance(state,data[0])
 
 
-def validate_reply(job,reply):
-    """Offline preflight without disclosing other jobs or the full session."""
+def validate_assignment(job):
     fields(job,'role number round revision digest token','areas paths claims intent focus profile sources retryOf contexts flow scenarios lens direction contracts shared depth probes discover missingPromises questions guidance recheck resumeCases')
     require(job['digest']==pl.digest(),'Changed catalog')
     require(job['role'] in ('trace','practice','verify'),'Unexpected role')
@@ -696,6 +698,11 @@ def validate_reply(job,reply):
         field = 'paths' if job['role']=='trace' else 'claims'
         require(all(isinstance(r,dict) and isinstance(r.get('key'),str)
                     for r in array(job.get(field))),'Expected assignment keys')
+
+
+def validate_reply(job,reply):
+    """Offline preflight without disclosing other jobs or the full session."""
+    validate_assignment(job)
     state=dict(jobs=[job],history=[])
     accept(state,reply)
     facts,_,catalog,_ = pl.load()

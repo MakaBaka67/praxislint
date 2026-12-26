@@ -35,14 +35,52 @@
 
 Перед передачей задачи проверь самое простое достаточное исправление, реалистичность приоритета и соответствие конкретному правилу. Для гонки укажи, где остановить первую операцию, что выполнить параллельно и какой результат проверить после продолжения.
 
+## Full · первый запуск / First run
+
+Пример для обычной одношаговой операции. Используй доверенный комплект навыка, разрешённый полный Git-снимок и новую закрытую папку вне проекта. Задай repo, revision и out. Проверь карту вручную до старта. Уточни пропущенные входы, сохрани актуальную карту. Для многошаговых операций добавь согласованную [карту сценариев](flows.md) через --flows и к preview, и к старту. Для файла проекта так же добавь --project.
+
+Use the trusted review skill for a single-step Full audit. Set repo to the authorized full local Git snapshot, revision to its full commit ID and out to a new private directory outside the project. Inspect and correct the map before preview. For multi-step operations add the verified --flows file to preview and start. Keep any --project on preview, start and subsequent program checks. Use the same selected mode throughout. Check every exit status.
+
+```sh
+python3 -I scripts/runner.py map "$repo" "$revision" > "$out/map.json"
+python3 -I scripts/runner.py evidence --repo "$repo" --revision "$revision" > "$out/evidence.json"
+# Review the map before continuing.
+python3 -I scripts/runner.py program --mode full --revision "$revision" --repo "$repo" --evidence "$out/evidence.json" --preview < "$out/map.json"
+python3 -I scripts/runner.py program --mode full --revision "$revision" --repo "$repo" --evidence "$out/evidence.json" < "$out/map.json" > "$out/current.json"
+```
+
+## Assignment
+
+В навыке замени каждое `python3 praxislint.py` на `python3 -I scripts/runner.py`. Возьми последнюю проверенную контрольную точку program (формат praxislint-program-1) со статусом waiting. Каждый из параметров --assignment, --revision, --expect-map и --project указывай не более одного раза. Повторы в program отклоняются даже при одинаковых значениях. Выбери `number` в jobs. Это номер выданного задания, не позиция в списке. Для примера ниже номер равен 3. В первой волне такого номера может ещё не быть. Подставь свой номер и новые имена файлов. Сверь полную ревизию и актуальную карту. Если подключён проект, добавь тот же `--project` к обеим командам program. Проверяй успех каждой команды.
+
+```sh
+python3 praxislint.py program --assignment 3 --revision "$revision" --expect-map "$out/map.json" < "$out/current.json" > "$out/job-3.json"
+python3 praxislint.py audit --validate "$out/job-3.json" < "$out/reply-3.json"
+python3 praxislint.py program --revision "$revision" --expect-map "$out/map.json" --reply "$out/reply-3.json" < "$out/current.json" > "$out/next.json"
+```
+
+1. Первая команда печатает один объект без остальных jobs и истории. Проверь его целиком. Он может содержать профиль, адреса, выводы и фрагменты материалов. Передавай только с разрешения и только если весь объект разрешён этому получателю. Если передача невозможна, сохрани причину по [протоколу ответа](audit.md). Никто не запускается автоматически.
+2. Дай независимому проверяющему только задание, согласованные материалы этой ревизии и доверенный комплект. Получи его собственный ответ. Для role=verify он проверяет каждое утверждение по [формату вердикта](audit.md), включая поля Challenge при challenge=true в любом режиме. Для role=trace с intent=independent ему нужен отдельный слепой разбор без ответов первого читателя. Если сверка недоступна, верни объект с полями token из задания и unavailable с причиной. Не подтверждай собственное заключение.
+3. Вторая команда проверяет форму ответа. Третья принимает его в последний сеанс. Повторно сверь, что задание ещё ожидает ответа. Для извлечения задания после паузы согласуй продолжение и выполни --resume. Уже поступивший ответ можно принять на паузе без возобновления очереди. Для повторной выдачи после --retry-unavailable возьми новый номер и token.
+
+Команда читает только предоставленные данные. Она не резервирует задание, не видит более новых копий и не удостоверяет личность. Координатор учитывает назначения и исключает повторную выдачу. Для меток вне формата полного идентификатора используй ручной отбор одного объекта после сверки карты и материалов.
+
+При отсутствии разрешения или независимого исполнителя оставь verify и trace с intent=independent у координатора без самостоятельного подтверждения. Остальной поиск выполни сам. Подставь настоящий token и фактическую причину в ответ. Проверь и прими его теми же командами. После завершения очереди и получения разрешения используй --retry-unavailable.
+
+```json
+{"token":"...","unavailable":"No permission to delegate this independent review"}
+```
+
+**English.** In the skill directory replace every `python3 praxislint.py` with `python3 -I scripts/runner.py`. In the source distribution use `python3 praxislint.py` throughout. Specify each context option once. Use the latest trusted waiting program checkpoint (praxislint-program-1) and a job's number, never its list position. Supply a full revision, current map and any attached project on both program calls above. Use fresh private filenames. The first command prints one job locally. It does not dispatch, lock, redact or detect newer checkpoints. Inspect the entire object including evidence, profile and claims. Share only with authorization, alongside the permitted snapshot and trusted kit. Track assignment and reviewer identity separately. For role=trace with intent=independent commission a blind trace without previous results. For verify request a [verdict per claim](audit.md), including the Challenge fields when applicable in any mode. Never verify your own claims. Without permission or an independent reader, record unavailable for verify and for trace with intent=independent. Do the ordinary searches yourself. Extraction requires waiting, but you may accept an existing reply while paused. Validate the reply, then apply it once to the latest checkpoint. For an unavailable review use the example above with the actual token and reason. Validate and apply it locally. After finishing the queue, use --retry-unavailable when authorized. A retry has a new number and token. Repeat with fresh checkpoint names. Export the latest session using program --export or program --html plus the same context flags. Check completion and blockers even if status is stopped.
+
 ## Протокол
 
-Пример для закрытого рабочего каталога out. В каждой строке проверяй код завершения, сохраняй успешный stdout в новый файл. Сохраняй последнюю исправную контрольную точку. Не перезаписывай stdin тем же именем через перенаправление.
+Далее пример отдельного запуска Exhaustive для простой операции. Для Full сохрани --mode full в предварительной оценке и при старте. Не начинай новый аудит при продолжении. Используй закрытый рабочий каталог out. В каждой строке проверяй код завершения, сохраняй успешный stdout в новый файл. Сохраняй последнюю исправную контрольную точку. Не перезаписывай stdin тем же именем через перенаправление.
 
 ```sh
 python3 praxislint.py map "$repo" "$revision" > "$out/map.json"
 python3 praxislint.py evidence --repo "$repo" --revision "$revision" > "$out/evidence.json"
-python3 praxislint.py program --mode exhaustive --revision "$revision" --repo "$repo" --evidence "$out/evidence.json" --preview < "$out/map.json"
+python3 praxislint.py program --mode exhaustive --revision "$revision" --repo "$repo" --evidence "$out/evidence.json" --width 2 --preview < "$out/map.json"
 python3 praxislint.py program --mode exhaustive --revision "$revision" --repo "$repo" --evidence "$out/evidence.json" --width 2 < "$out/map.json" > "$out/01.json"
 python3 praxislint.py program --revision "$revision" --reply "$out/a.json" --reply "$out/b.json" < "$out/01.json" > "$out/02.json"
 python3 praxislint.py program --pause --revision "$revision" < "$out/02.json" > "$out/03.json"

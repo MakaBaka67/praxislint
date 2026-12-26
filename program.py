@@ -1,4 +1,5 @@
 """Resumable local practice, path and verification queues. No agent or tracker client."""
+from argparse import Action, ArgumentError
 from collections import Counter, defaultdict
 from copy import deepcopy
 from pathlib import Path
@@ -848,6 +849,37 @@ def check_context(payload, expected_revision, expected_map, options):
                 'Project context differs or is missing. Check --project or start a new audit')
 
 
+def checked_session(payload):
+    require(isinstance(payload,dict) and payload.get('format')==FORMAT,'Invalid program session')
+    state=deepcopy(payload)
+    seal=state.pop('seal',None)
+    require(seal==fingerprint(state),'Invalid program session')
+    require(state.get('digest')==pl.digest(),'Changed catalog')
+    return state
+
+
+def assignment(payload,number,expected_map,revision,project):
+    """Read one outstanding assignment. Never advance or reconstruct a wave."""
+    require(type(number) is int and number>0,'Expected a positive assignment number')
+    require(isinstance(expected_map,dict) and revision is not None,
+            'Use --assignment with --expect-map and --revision')
+    state=checked_session(payload)
+    check_context(state,revision,expected_map,{'project':project})
+    jobs=state.get('jobs')
+    require(state.get('paused') is False and state.get('status')=='waiting' and isinstance(jobs,list)
+            and all(isinstance(j,dict) and type(j.get('number')) is int for j in jobs),
+            'Expected a waiting program session')
+    selected=[j for j in jobs if j['number']==number]
+    require(len(selected)==1,'Expected one outstanding job with this number')
+    job=selected[0]
+    token=job.pop('token',None)
+    require(job.get('revision')==revision and job.get('round')==state.get('round')
+            and token==fingerprint([state.get('session'),job])[:24],'Invalid assignment')
+    job['token']=token
+    audit.validate_assignment(job)
+    return job
+
+
 def remember_legacy_paths(state,report):
     # Only migrate on a write. Resolve old aliases from the original export
     # before accepting any additional evidence or changing the assignments.
@@ -906,10 +938,7 @@ def program(payload,replies=(),*,pause=False,resume=False,extend=None,report=Fal
             return preview(state)
     else:
         require(not options and not estimate,'Session inputs are immutable')
-        state=deepcopy(payload)
-        seal=state.pop('seal',None)
-        require(state['format']==FORMAT and seal==fingerprint(state),'Invalid program session')
-        require(state['digest']==pl.digest(),'Changed catalog')
+        state=checked_session(payload)
         if not report and state.get('guarantees') and 'boundPartitions' not in state:
             remember_legacy_paths(state,program(payload,report=True))
         if flows is not None:
@@ -953,19 +982,30 @@ def review_inputs(state):
     return rules,data
 
 
+class Once(Action):
+    """Reject ambiguous assignment and snapshot selectors before reading files."""
+    def __call__(self,parser,namespace,values,option_string=None):
+        if getattr(namespace,self.dest) is not None:
+            raise ArgumentError(self,'specify only once')
+        setattr(namespace,self.dest,values)
+
+
 def configure(actions):
     import revise
     revise.configure(actions)
     parser=actions.add_parser('program')
     wave_options(parser)
+    parser.add_argument('--assignment',type=int,action=Once,metavar='NUMBER',
+                        help='Print one outstanding job. Requires --revision, --expect-map and any attached --project')
     parser.add_argument('--mode',choices=LIMITS)
-    parser.add_argument('--expect-map',type=Path,help='Compare the current map and its policy with a saved session')
-    parser.add_argument('--revision',help='Check the intended snapshot and any attached --project before continuing')
+    parser.add_argument('--expect-map',action=Once,type=Path,help='Compare the current map and its policy with a saved session')
+    parser.add_argument('--revision',action=Once,help='Check the intended snapshot and any attached --project before continuing')
     parser.add_argument('--repo')
     parser.add_argument('--batch-size',type=int,dest='size')
     parser.add_argument('--critical',action='append')
     parser.add_argument('--support',action='append')
-    for name in ('project','evidence','reuse','flows'):
+    parser.add_argument('--project',action=Once,type=Path)
+    for name in ('evidence','reuse','flows'):
         parser.add_argument('--'+name,type=Path)
     for name in ('pause','resume','preview'):
         parser.add_argument('--'+name,action='store_true')
@@ -1075,6 +1115,15 @@ def command(args):
         if args.brief:
             return backlog.brief(result)
         return backlog.markdown(result) if args.markdown else backlog.html(result) if args.html else result
+    if args.assignment is not None:
+        allowed={'action','assignment','revision','expect_map','project'}
+        require(all(
+            k in allowed or v is None or v is False or (k=='reply' and not v)
+            for k,v in vars(args).items()),'Use --assignment alone with context checks')
+        project=read(args.project) if args.project else None
+        require(not args.project or isinstance(project,dict),'Expected project object')
+        return assignment(payload,args.assignment,read(args.expect_map) if args.expect_map else None,
+                          args.revision,project)
     options={k:getattr(args,k) for k in ('mode','limit','width','size','critical','repo','support')
              if getattr(args,k) is not None}
     for name in ('project','evidence','reuse','flows'):
