@@ -565,6 +565,7 @@ def build(report, project, previous=None, *, match_plan=False, matches=None):
     for flow in array(scenario.get('flows',[])):
         require(isinstance(flow,dict),'Expected a business operation')
         operations[text(flow.get('id'))]=flow
+    questions.extend(flow_sources.declaration_questions(report))
     questions.extend(flow_sources.questions(report, operations))
     for result in array(scenario.get('results',[])):
         require(isinstance(result,dict),'Expected a scenario result')

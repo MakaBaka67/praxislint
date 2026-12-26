@@ -35,6 +35,24 @@ For Deep, Full and Exhaustive run `program --preview` with the [startup options]
 {"entries":["E2"],"source":"examples.py:8","reason":"Example only, no runtime binding"}
 ```
 
+## Адреса карты / Map sources
+
+В новом индексированном Deep, Full или Exhaustive сверьте `inventoryCheck.mapSources` в preview и экспорте. Проверяются адреса в `audit.operations[].source` и `excluded[].source` на указанной ревизии. Указывайте один адрес на поле, например `app.py:8` или `app.py:8-12`. Нумерация с единицы. Проверка использует разрешённые файлы снимка, в том числе отдельное ограниченное чтение явных ссылок при необходимости. При отдельном чтении явных ссылок поле inventoryCheck.stats.mapRead считает дополнительно прочитанные текстовые файлы. Исключения не добавляют задания или файлы в индекс трассировки. Передавайте `--repo` при preview и старте. Экспортируйте сохранённый сеанс без этого флага.
+
+В технической карте считайте строки по LF и учитывайте последнюю строку без перевода. У пустого файла ноль строк. Для диапазона используйте дефис или знак – без пробелов. Если в старом поле несколько ссылок, разделяйте их запятой или точкой с запятой. Пробел после разделителя относится к разделителю, начальный пробел первого пути — к имени. После пробела допустима короткая пометка из слов, только буквы и пробелы. Храните объяснение в reason.
+
+- `total` считает адреса, а не пути. Автоматические кандидаты без декларации остаются в `unconfirmed`. В `open` ключ `exclusion/2/source/1` означает первую ссылку второго исключения, `operation/3/source/1` — первую ссылку третьей операции в этой карте.
+- При `outside` последняя строка за границей файла. При `format` проверьте формат и допустимость пути. При `unindexed` нет доступного файла в пределах чтения. Проверьте ревизию и ограничения. Не обходите фильтры. Проверьте вручную смысл, каждую привязку и основание исключения, даже если список пуст.
+- Пробел виден в HTML и в вопросах `map-source` при подготовке бэклога. Он исключает безусловный COMPLETE. Для правки сохраните исходный сеанс, создайте отдельную карту и повторите подготовку, включая пересборку связанных сценариев. Не меняйте исходную карту при продолжении. При отсутствии поля (в том числе в старом сеансе или без снимка) эта проверка не измерена. Для многошаговых сценариев отдельно учитывайте [flowSources](flows.md).
+
+In a new indexed Deep, Full or Exhaustive run, inspect `inventoryCheck.mapSources` in preview and export. It checks `audit.operations[].source` and `excluded[].source` on the specified revision. Use one address per field such as `app.py:8` or `app.py:8-12`. Numbering starts at one. The check uses allowed snapshot files with a separate bounded read for explicit references when needed. When explicit references require a separate read, inventoryCheck.stats.mapRead counts additional text files read. Exclusions do not add assignments or trace files. Pass `--repo` at preview and startup only. Export the saved session without it.
+
+For the technical map count LF endings and a final unterminated line. Empty files have zero lines. Use a hyphen or en dash without spaces for a range. Separate multiple references in a legacy field with commas or semicolons. Space after a separator belongs to it. A leading space in the first path belongs to the name. An optional label after a space can contain only letters and spaces. Keep explanations in reason.
+
+- `total` counts addresses. Discovery candidates without a declaration stay in `unconfirmed`. In `open`, `exclusion/2/source/1` means the first address of the second exclusion. `operation/3/source/1` refers to the first address of the third operation in this map.
+- `outside` means the final line exceeds the file length. For `format`, check syntax and path restrictions. For `unindexed`, check revision, availability and limits. Respect filters. Verify meaning, bindings and exclusion rationale separately even with no open addresses.
+- Open addresses appear in HTML and as `map-source` questions in the backlog. They prevent an unconditional COMPLETE. Keep the original session, correct a separate map and repeat preparation including rebuilding associated flows. Preserve the original map for resume. If this field is absent (including old sessions or runs without a snapshot), verification is unmeasured. Check [flowSources](flows.md) separately for multi-step scenarios.
+
 ## Проход и сверка
 
 Для каждой выбранной операции проследи вызов от входа до эффекта. Сопоставь штатный исход и отказ по обе стороны границы ответственности. Проверь, что увидит вызывающий и что останется после восстановления. Применяй [профиль](profile.md) отдельно к разным обещаниям. Читай точные требования через индекс references/index.md. Перепроверь наиболее дорогие выводы на ограничивающем условии или встречном примере.

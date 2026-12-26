@@ -17,6 +17,10 @@ Deep, Full, Exhaustive · до старта сверь unconfirmed и mapReview 
 
 Deep, Full, Exhaustive · before starting, check unconfirmed and mapReview in `program --preview` against the [map](references/deep.md). Look for missed inputs even with an empty list. Repeat after edits.
 
+Для индексированного сеанса сверь также `inventoryCheck.mapSources.open` в preview и экспорте. Проверь привязки и исключения по коду. При отсутствии поля сверь адреса вручную. Передавайте `--repo` при preview и старте. Экспортируйте сохранённый сеанс без этого флага.
+
+For an indexed session, inspect `inventoryCheck.mapSources.open` in preview and export. Check bindings and exclusions against the code. If absent verify addresses manually. Pass `--repo` at preview and startup only. Export the saved session without it.
+
 При работе с локальной картой Exhaustive проверь [ссылки](references/flows.md) в flowSources.open до старта и после экспорта. Закрой пробелы только по источникам той же ревизии.
 
 **Local Exhaustive review.** Check [operation references](references/flows.md) in flowSources.open before starting and after export. Verify sources against the same revision.

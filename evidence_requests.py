@@ -166,6 +166,8 @@ HINTS = (
 
 
 def need(row):
+    if row['id'] == 'map-source':
+        return 'location'
     if row['id'].startswith('location/') and row.get('flow'):
         return 'location'
     if 'revisionNeeds' in row:
@@ -256,6 +258,9 @@ def build(data, answers=None):
     for (name, recipient, scope, area, extra), indices in groups.items():
         rows = [deepcopy(questions[i]) for i in indices]
         source, _, ask = NEEDS[name]
+        if name == 'location' and any(row['id'] == 'map-source' for row in rows):
+            ask = ('Сверьте адреса операций и исключений по разрешённому снимку той же ревизии. '
+                   'Проверьте каждый указанный элемент и повторите затронутые задания.')
         if name == 'other':
             ask = 'Уточните источник для проверки · ' + ' '.join(extra.split())[:200]
         rank = min(map(priority, rows), key=ORDER.index)

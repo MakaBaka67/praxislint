@@ -68,6 +68,10 @@ Deep, Full, Exhaustive · До старта сверьте [карту вход�
 
 Deep, Full, Exhaustive · [Review the input map](docs/deep.md) in `program --preview` before starting. Inspect unconfirmed and mapReview even if all files are available.
 
+Для индексированного сеанса сверяйте также `inventoryCheck.mapSources.open` в preview и экспорте. Смысл ссылок и основания исключений проверьте вручную. Передавайте `--repo` при preview и старте. Экспортируйте сохранённый сеанс без этого флага.
+
+For an indexed session, also inspect `inventoryCheck.mapSources.open` in preview and export. Verify meaning and exclusion reasons separately. Pass `--repo` at preview and startup only. Export the saved session without it.
+
 Для отдельной проверки регистрации команд, маршрутов и действий интерфейса доступен [map --registrations](docs/deep.md). Эксперимент читает также HTML и сохраняет базовые идентификаторы входов.
 
 Python 3.10+ со стандартной библиотекой. Команды выполняются из корня. Команды quick, map, evidence и flows с --repo читают локальный Git-снимок. Для эксперимента benchmark.trial prepare создаёт отдельный локальный репозиторий, а benchmark.window сохраняет приватный снимок для чтения. Агент или человек проверяет факты и свидетельства.

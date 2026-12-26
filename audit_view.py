@@ -200,7 +200,8 @@ def render(report):
     if 'completion' in report:
         status = {'limited':'Лимит исчерпан', 'paused':'На паузе'}.get(report['status'],status)
     addresses=report.get('flowSources',{}).get('open',[])
-    question_count=len(other['question'])+len(addresses)
+    declarations=report.get('inventoryCheck',{}).get('mapSources')
+    question_count=len(other['question'])+len(addresses)+(len(declarations['open']) if declarations else 0)
     metrics = [(f'{done} / {total}', 'Охвачено правил'), (f'{report["started"]} / {report["paths"]}', 'Путей с проверкой'),
                (len(groups), 'Задач и предложений'), (question_count, 'Открытых вопросов')]
     cards = ''.join(f'<div><b>{e(value)}</b>{label}</div>' for value, label in metrics)
@@ -231,6 +232,9 @@ def render(report):
             parts.extend(f'<p>{e(o["file"])} · {e(o["status"])} · {e(o["source"])}</p>'
                          for o in cov['observations'])
             parts.append('</details>')
+        if declarations is not None:
+            parts.append(f'<p><a href="#questions">Источники входов и исключений · требуют сверки '
+                         f'{len(declarations["open"])} из {declarations["total"]}</a></p>')
         if report['limitedEvidence']:
             parts.append('<p>Есть ограничения сбора материалов. Проверьте пропущенные источники.</p>')
     if 'flowSources' in report:
@@ -279,6 +283,13 @@ def render(report):
 
     questions, strengths = other['question'], other['strength']
     parts.append(f'<h2 id="questions">Открытые вопросы · {question_count}</h2>')
+    if declarations and declarations['open']:
+        from flow_sources import declaration_guidance
+        parts.append('<div class="block"><h3>Источники входов и исключений</h3>'
+                     '<p>Нумерация в карте с единицы. Сверьте связь с эффектом и основания исключений.</p>')
+        for row in declarations['open']:
+            parts.append(f'<p><code>{e(row["key"])}</code> · {e(declaration_guidance(row))}</p>')
+        parts.append('</div>')
     if addresses:
         parts.append('<div class="block"><h3>Ссылки на строки снимка</h3>')
         parts.append('<p>Агент сверяет основание в той же ревизии. Проверьте и исключённые фазы, '

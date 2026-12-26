@@ -6,6 +6,10 @@
 
 For Deep, Full and Exhaustive [review the map](deep.md) with `program --preview` before starting. Check unconfirmed and mapReview against the sources. Look for missing inputs and unjustified exclusions even with an empty list. Preview again after edits.
 
+Для индексированного сеанса проверь [адреса карты](deep.md) в `inventoryCheck.mapSources.open` до первого задания и в экспорте. Для старого сеанса без поля адреса нужно сверить отдельно. Передавайте `--repo` при preview и старте. Экспортируйте сохранённый сеанс без этого флага.
+
+For an indexed session, check [map sources](deep.md) under `inventoryCheck.mapSources.open` before the first assignment and on export. For older sessions without this field verify addresses separately. Pass `--repo` at preview and startup only. Export the saved session without it.
+
 ## До выдачи заданий
 
 1. Установи цель, полную ревизию, доступные материалы и реальные ограничения. При отсутствии разрешения на делегирование работай самостоятельно. Не выдавай собственный повторный просмотр за независимый. Не запускай внешние проверки или код проекта.

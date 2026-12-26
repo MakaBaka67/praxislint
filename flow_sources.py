@@ -60,6 +60,62 @@ def addresses(value, bounds):
             item = tail if tail.partition(':')[0] in bounds else JOIN.sub('', tail)
 
 
+def coordinate_issue(address, bounds):
+    """Return diagnostics without revealing paths, links or surrounding prose."""
+    if address is None:
+        return dict(reason='format')
+    path, _, end = address
+    if path not in bounds:
+        return dict(reason='unindexed')
+    if end > bounds[path]:
+        return dict(reason='outside', limit=bounds[path], end=end)
+    return None
+
+
+def declaration_addresses(value):
+    """Map declarations have explicit separators and a single unambiguous range.
+
+    Unlike a narrative scenario result, a map is prepared before the index
+    exists. Never guess a path from a note or a partial set of known files.
+    Preserve the initial filename including leading spaces. Whitespace after
+    a comma or semicolon belongs to the separator.
+    """
+    for item in re.split(r'[,;][ \t]*', value):
+        path, _, suffix = item.partition(':')
+        match = LINE.match(suffix) if evidence.safe_path(path) else None
+        if not match:
+            yield None
+            continue
+        first, last = int(match[1]), int(match[2] or match[1])
+        tail = suffix[match.end():]
+        # Accept only plain words as an optional label. A number or
+        # punctuation could complete a malformed range or a second reference.
+        if first > last or not all(c.isalpha() or c == ' ' for c in tail):
+            yield None
+        else:
+            yield path, first, last
+
+
+def declarations(plan):
+    """One source per declared operation or exclusion, independent of path count."""
+    for kind, rows in (('operation', plan['audit']['operations']), ('exclusion', plan.get('excluded', []))):
+        for number, row in enumerate(rows, 1):
+            if 'source' in row:
+                yield f'{kind}/{number}/source', row['source']
+
+
+def check_declarations(plan, bounds):
+    gaps = []
+    total = 0
+    for key, value in declarations(plan):
+        for index, address in enumerate(declaration_addresses(value), 1):
+            total += 1
+            issue = coordinate_issue(address, bounds)
+            if issue:
+                gaps.append(dict(key=f'{key}/{index}', **issue))
+    return dict(total=total, open=gaps)
+
+
 def check_map(document, bounds, results=(), checks=()):
     """Measure individual addresses, using only effective results after projection."""
     gaps = []
@@ -69,20 +125,10 @@ def check_map(document, bounds, results=(), checks=()):
         nonlocal total
         for index, address in enumerate(addresses(value, bounds), 1):
             total += 1
-            # Never copy untrusted paths, links or surrounding prose into diagnostics.
-            row = dict(flow=flow, field=field, index=index,
-                       key=f'{flow}/location/{field}/{index}')
-            if address is None:
-                row['reason'] = 'format'
-            else:
-                path, _, end = address
-                if path not in bounds:
-                    row['reason'] = 'unindexed'
-                elif end > bounds[path]:
-                    row.update(reason='outside', limit=bounds[path], end=end)
-                else:
-                    continue
-            gaps.append(row)
+            issue = coordinate_issue(address, bounds)
+            if issue:
+                gaps.append(dict(flow=flow, field=field, index=index,
+                                 key=f'{flow}/location/{field}/{index}', **issue))
 
     for flow in document['flows']:
         key = flow['id']
@@ -164,6 +210,43 @@ def affected(scenario):
             for key in issues:
                 by_issue[key].update(refs)
     return by_issue
+
+
+def declaration_guidance(row):
+    reason = row['reason']
+    if reason == 'outside':
+        why = f"Указана строка {row['end']}, в файле строк {row['limit']}."
+    elif reason == 'unindexed':
+        why = 'Не удалось прочесть файл в разрешённой части снимка. Сверьте путь и ограничения.'
+    else:
+        why = 'Нужен точный адрес вида путь:строка.'
+    return why + ' Сверьте основание на той же ревизии. После правки карты повторите запуск.'
+
+
+def declaration_questions(report):
+    inventory = report.get('inventoryCheck')
+    if inventory is None:
+        return
+    require(isinstance(inventory, dict), 'Invalid inventory check')
+    if 'mapSources' not in inventory:
+        return
+    coverage = inventory['mapSources']
+    fields(coverage, 'total open')
+    require(type(coverage['total']) is int and coverage['total'] >= len(array(coverage['open'])),
+            'Invalid source count')
+    keys = set()
+    for row in coverage['open']:
+        fields(row, 'key reason', 'limit end')
+        key = text(row['key'])
+        require(re.fullmatch(r'(operation|exclusion)/[1-9][0-9]*/source/[1-9][0-9]*', key)
+                and key not in keys and row['reason'] in ('outside', 'unindexed', 'format'),
+                'Invalid or duplicate map source')
+        keys.add(key)
+        if row['reason'] == 'outside':
+            require(type(row.get('limit')) is int and type(row.get('end')) is int
+                    and 0 <= row['limit'] < row['end'], 'Invalid map source bounds')
+        yield dict(id='map-source', key='map/'+key, scope='operation', category='question',
+                   target=key, status='UNKNOWN', paths=[], source=key, nextCheck=declaration_guidance(row))
 
 
 def questions(report, operations):

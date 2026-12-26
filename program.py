@@ -112,7 +112,8 @@ def start(plan, mode='deep', limit=None, width=None, size=None, critical=None, p
         state['round']=max(i['job']['round'] for i in history)
     if repo is not None:
         require(mode in ('deep','full','exhaustive'),'Inventory requires deep, full or exhaustive')
-        state['inventoryCheck']=survey.collect(repo,plan['audit']['revision'],audit.mapped_paths(plan).values())
+        state['inventoryCheck']=survey.collect(repo,plan['audit']['revision'],
+                                               audit.mapped_paths(plan).values(),plan=plan)
     queue, keys = queues(plan,mode,size,critical or [],limit,reuse is not None,
                         state.get('inventoryCheck',{}).get('shared',[]))
     state.update(format=FORMAT,mode=mode,limit=limit,queue=queue,batchSize=size,critical=keys,
@@ -827,6 +828,7 @@ def export(state,data,rules):
         inputs=state['inventoryCheck']
         materials=survey.coverage(state)
         report.update(inventoryCheck=inputs,contractCoverage=materials)
+        limited=limited or bool(inputs.get('mapSources',{}).get('open'))
         limited=limited or bool(inputs['missing'] or inputs['unresolved'] or materials['open']
                                 or any(inputs['stats'].get(k) for k in ('overLimit','binary','nonRegular')))
     limited=limited or any(inventory.get(key) for key in (

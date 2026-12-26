@@ -5,6 +5,7 @@ import re
 
 import discovery
 import evidence
+import flow_sources
 from assessment import require
 from deep_audit import RISKS
 
@@ -103,6 +104,13 @@ def inspect(paths,files,expected=()):
         if 'source' in p.get('context',{}):
             locations.append(p['context']['source'])
         for ref in dict.fromkeys(locations):
+            if ref == p.get('context',{}).get('source'):
+                declared = list(flow_sources.declaration_addresses(ref))
+                if all(declared):
+                    for name, _, _ in declared:
+                        if p['key'] not in sources[name]:
+                            sources[name].append(p['key'])
+                    continue
             name=re.split(r':\d+(?:[-–]\d+)?$|#/',ref,maxsplit=1)[0]
             if not name or not evidence.safe_path(name):
                 unresolved+=1
@@ -141,7 +149,28 @@ def inspect(paths,files,expected=()):
                 missing=[r['file'] for r in rows if not r['available']])
 
 
-def collect(repo,revision,paths):
+def source_lines(body):
+    # Git line numbers count LF and a final unterminated line. Form feed
+    # and Unicode text separators inside a comment do not start a new line.
+    return body.count('\n') + int(bool(body) and not body.endswith('\n'))
+
+
+def check_declarations(repo, revision, plan, files, covered, stats):
+    # Reuse the filtered snapshot. Read further explicit references in their
+    # own bounded window so exclusions cannot displace assignments or contracts.
+    names = {address[0] for _, value in flow_sources.declarations(plan)
+             for address in flow_sources.declaration_addresses(value) if address}
+    bounds = {name: source_lines(files[name]) for name in names if name in files}
+    missing = {name for name in names if name not in files and not covered(name)}
+    if missing:
+        extra = Counter()
+        for name, body in discovery.blobs(repo, revision, extra, select=missing.__contains__):
+            bounds[name] = source_lines(body)
+        stats['mapRead'] = extra['read']
+    return flow_sources.check_declarations(plan, bounds)
+
+
+def collect(repo,revision,paths,*,plan=None):
     stats=Counter()
     paths=list(paths)
     def select(name):
@@ -157,6 +186,9 @@ def collect(repo,revision,paths):
         for k in ('overLimit','binary','read'):
             stats[k]+=extra[k]
         result=inspect(paths,files)
+    if plan is not None:
+        result['mapSources'] = check_declarations(
+            repo, revision, plan, files, lambda name: name in needed or select(name), stats)
     return dict(result,stats=dict(stats),shared=mechanisms(paths,files))
 
 
