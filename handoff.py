@@ -50,7 +50,9 @@ def reviews(items,questions,subjects,context,content_id,due):
         if len(links)==1 and not indices:
             continue
         root=subject[0]=='root'
-        criteria=dict(zip(('boundary','mechanism') if root else ('scope','target','id'),subject[1:]))
+        names={'root':('boundary','mechanism'), 'check':('scope','target','id'),
+               'entry':('operation','label','source','id')}
+        criteria=dict(zip(names[subject[0]],subject[1:]))
         members_list=[dict(key=k,evidence=links[k]) for k in sorted(links)]
         participants=[(k,content_id([items[k][i] for i in links[k]])) for k in sorted(links)]
         identity=[subject,participants,sorted(question_id(questions[i]) for i in indices)]
@@ -114,7 +116,7 @@ def describe(group,compact=False):
         indices=', '.join(map(str,link['evidence']))
         members.append(link['key']+' evidence['+indices+']')
     members.extend('questions['+str(n)+']' for n in group['questions'])
-    title='Общая причина' if group['kind']=='root' else 'Общая проверка'
+    title={'root':'Общая причина','check':'Общая проверка','entry':'Общий вход'}[group['kind']]
     values=[group['ref'],*group['match'].values(),*members]
     if not compact:
         values.append(group['nextCheck'])

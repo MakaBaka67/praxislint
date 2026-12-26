@@ -113,7 +113,7 @@ def validate_project(project):
         seen.add(pair)
 
 
-def finding_key(project, row):
+def entry_keys(row):
     # Inventory numbers, job keys, file line numbers and prose vary between audits.
     profile = row.get('profile', {})
     require(isinstance(profile, dict), 'Expected audit profile')
@@ -126,7 +126,12 @@ def finding_key(project, row):
         source = re.sub(r'(?::\d+|#/\d+)$', '', entry.get('source', ''))
         paths.append((text(entry.get('operation')), label, source))
     require(len(paths) == len(row['paths']), 'Expected audit path descriptions')
-    identity = [project, row['scope'], row['target'], row['id'], sorted(paths)]
+    return sorted(paths)
+
+
+def finding_key(project, row):
+    paths = entry_keys(row)
+    identity = [project, row['scope'], row['target'], row['id'], paths]
     if 'guarantee' in row:
         from guarantees import identity as guarantee_identity
         fields(row['guarantee'],'operation stage condition promise source checks')
@@ -159,11 +164,21 @@ def candidates(report, project):
             from depth import location
             require(re.fullmatch('project/[a-z][a-z0-9-]{0,62}', row['id']) and row['paths']
                     and row['scope'] == 'operation', 'Expected an operation contract')
-            fields(row.get('basis'), 'promise at')
-            text(row['basis']['promise'])
-            location(row['basis']['at'])
+            if 'gapAt' in row:
+                require(row['status']=='UNKNOWN' and not row.get('decision') and
+                        not set(row).intersection(('basis','challenge','verification','quality',
+                                                   'rootCause','revisionNeeds','amendment','heldBy')),
+                        'Expected an open project question')
+                location(row['gapAt'])
+                entry_keys(row)
+                require([entry.get('key') for entry in row['profile']['entries']]==row['paths'],
+                        'Missing or inconsistent project question entries')
+            else:
+                fields(row.get('basis'), 'promise at')
+                text(row['basis']['promise'])
+                location(row['basis']['at'])
         else:
-            require('basis' not in row, 'Unexpected project contract')
+            require('basis' not in row and 'gapAt' not in row, 'Unexpected project contract')
             if 'obligation' in row:
                 obligations([row['obligation']], [row['id']])
         if 'verification' in row:
@@ -251,6 +266,11 @@ def subjects(rows):
         require(isinstance(row, dict), 'Expected evidence object')
         if row.get('category') != 'initiative':
             result.add(('check', *(text(row.get(k)) for k in ('scope', 'target', 'id'))))
+        # A local question can refer to the same contract under a second
+        # reviewer's label. Hold the task for review without merging it.
+        if row.get('id','').startswith('project/') and 'profile' in row:
+            for operation,label,source in entry_keys(row):
+                result.add(('entry',operation,label,'@'+source,row['id']))
         root = root_cause(row)
         if root:
             result.add(('root', *root))
@@ -435,6 +455,8 @@ def compare(previous, old, items, current, questions, project, revision):
     require(proofs.keys() <= absent.keys(), 'Recheck needs a previously observed, absent task')
     uncertain = subjects(questions)
     active = subjects(r for rows in current.values() for r in rows)
+    live_contracts={s[-1] for s in active | uncertain
+                    if s[0]=='check' and s[-1].startswith('project/')}
     fixed, returned, missing = [], [], []
     visible = {i['key']: i for i in items}
     hidden_absent={}
@@ -457,6 +479,12 @@ def compare(previous, old, items, current, questions, project, revision):
             affected = {tuple(map(text, array(s))) for s in array(last['subjects'])}
             require(not (active | uncertain).intersection(affected),
                     'An unresolved check conflicts with acceptance')
+            # Old snapshots of already missing tasks lack entry evidence.
+            # A different target name cannot prove that the contract differs.
+            prior_ids={s[-1] for s in affected if s and s[0]=='check'}
+            anchored={s[-1] for s in affected if len(s)==5 and s[0]=='entry'}
+            require(not (prior_ids - anchored).intersection(live_contracts),
+                    'Missing prior entry. Replay from the last report containing the task')
             pending.pop(identity,None)
             absent[name] = dict(last, fixed=proof)
             fixed.append(proof)
@@ -702,7 +730,7 @@ def observation(row):
     if 'obligation' in row:
         yield 'Обязательство', row['obligation']['promise']
         yield 'Источник обязательства', row['obligation']['source']
-    if row.get('id', '').startswith('project/'):
+    if 'basis' in row:
         yield 'Контракт проекта', row['basis']['promise'] + ' · ' + row['basis']['at']
     if 'amendment' in row:
         from revise import history

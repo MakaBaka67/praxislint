@@ -236,6 +236,9 @@ def build(data, answers=None):
             if field in row:
                 text(row[field])
         strings(row.get('paths'))
+        if 'gapAt' in row:
+            from depth import location
+            location(row['gapAt'])
         require(row.get('decision', '') in ('', 'pending', 'disputed', 'unknown', 'confirmed'),
                 'Invalid question decision')
         name = need(row)
@@ -324,7 +327,7 @@ def title(request):
 def references(request):
     for i, q in zip(request['indices'], request['questions']):
         yield ' · '.join(filter(None, [f"questions[{i}]", q.get('key'), q['id'], q['status'],
-                                      q.get('decision'), q.get('heldBy'), q['target'], *q['paths']])), q
+                                      q.get('decision'), q.get('heldBy'), q['target'], *q['paths'], q.get('gapAt')])), q
 
 
 def brief(data):

@@ -116,6 +116,10 @@ def start(plan, mode='deep', limit=None, width=None, size=None, critical=None, p
     state.update(format=FORMAT,mode=mode,limit=limit,queue=queue,batchSize=size,critical=keys,
                  project=project,sources=sources,phase='search',paused=False,
                  reused=len(state['history']),initial=len(queue),samples=[],remaining=limit)
+    # Freeze the review policy at creation. Replaying an older checkpoint
+    # must not add a challenge to an answer its reviewer never received.
+    if project is not None and mode in ('deep','full','exhaustive'):
+        state['reviewActions']=True
     if repo is not None:
         if mode=='exhaustive':
             plan_depth=depth.collect(repo,plan['audit']['revision'],audit.mapped_paths(plan),support or [])
@@ -358,10 +362,10 @@ def evaluated(state, data, rules):
             for name in audit.DETAILS.split():
                 row.pop(name,None)
     report=audit.summarize(state,rules,(rows,profiles,notes,decisions))
-    touched={p for r in rows if r['scope']=='operation' and r['status']!='N/A' for p in r['paths']}
+    touched={p for r in rows if r['scope']=='operation' and audit.attempted_check(r) for p in r['paths']}
     report['started']=len(touched)
     report['untouched']=[p for p in audit.mapped_paths(state['plan']) if p not in touched]
-    attempted={k for r in rows if r['status']!='N/A' for k in identities(r)}
+    attempted={k for r in rows if audit.attempted_check(r) for k in identities(r)}
     report['unattempted']=[g for g in report['gaps'] if identities(g)[0] not in attempted]
     if groups:
         report['guarantees']=groups
@@ -517,7 +521,7 @@ def revisit_depth(state,data):
     incomplete=set(progress['open'])
     if state.get('discoverPromises'):
         incomplete.update(invariants.review(state)['open'])
-        attempted={p for row in data[0] if row['scope']=='operation' and row['status']!='N/A'
+        attempted={p for row in data[0] if row['scope']=='operation' and audit.attempted_check(row)
                    for p in row['paths']}
         incomplete.update(paths.keys()-attempted)
     gaps=[paths[k] for k in paths if k in incomplete and k not in blind]
@@ -711,7 +715,7 @@ def path_coverage(state, report):
         if row['scope']!='operation':
             continue
         for path in row['paths']:
-            if row['status']!='N/A':
+            if audit.attempted_check(row):
                 checked[path].add(row['id'])
             if row['status'] in ('PASS','FAIL'):
                 decided[path].add(row['id'])
@@ -741,7 +745,7 @@ def export(state,data,rules):
             reasons.append(dict(reason=key,count=n))
     if state['status'] in ('limited','waiting') or state['mode']=='quick':
         reasons.append(dict(reason=state['status'] if state['mode']!='quick' else 'self-check'))
-    if state.get('discoverPromises'):
+    if state.get('discoverPromises') or state.get('reviewActions'):
         checked=[decisions.get(r['key'],{}) for r in rows if r.get('challenge')]
         report['taskQuality']=dict(total=len(checked),
             decisions=dict(Counter(v.get('decision','pending') for v in checked)),
@@ -935,7 +939,7 @@ def review_inputs(state):
     facts,_,catalog,_=pl.load()
     rules={r['id']:r for r in catalog}
     data=audit.review_data(state,rules,facts)
-    if state.get('discoverPromises'):
+    if state.get('discoverPromises') or state.get('reviewActions'):
         for row in data[0]:
             if row['category'] in audit.ACTION:
                 row['challenge']=True

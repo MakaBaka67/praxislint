@@ -173,7 +173,7 @@ def validate_results(job,reply,rows,scenario_history=None):
             fields(link,'path id','aspect')
             pair=(text(link['path']),text(link['id']),text(link['aspect']) if 'aspect' in link else None)
             require(pair==(link['path'],link['id'],link.get('aspect')) and pair[0] in allowed and pair in refs and pair not in linked
-                    and refs[pair]['status']!='N/A','Invalid scenario check reference')
+                    and audit.attempted_check(refs[pair]),'Invalid scenario check reference')
             linked.add(pair)
         require(linked,'Provide a check or a concrete nextCheck')
     require(not expected,'Every assigned scenario needs a result or a specific evidence gap')
@@ -190,7 +190,7 @@ def coverage(state,report):
         if job.get('intent')!='scenario':
             continue
         for s in reply.get('subjects',[]):
-            if s['scope']=='operation' and any(c['status']!='N/A' for c in s['checks']):
+            if s['scope']=='operation' and any(audit.attempted_check(c) for c in s['checks']):
                 traced.update((job['flow']['id'],k) for k in s['paths'])
         assigned={c['id']:c.get('paths',job['flow']['paths']) for c in job['scenarios']}
         for row in reply.get('results',[]):

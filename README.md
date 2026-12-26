@@ -122,3 +122,9 @@ Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](cat
 Пилот начните на одной обычной и одной рискованной правке. Сравните пропуски, лишние замечания и время ревью, обсудите набор принятых ID. Для постоянной блокировки выберите отдельную воспроизводимую проверку с согласованным бюджетом времени.
 
 [Лицензия Apache-2.0](LICENSE) распространяется на оригинальные материалы и код проекта. Внешние публикации принадлежат их авторам.
+
+### Проверка перед передачей · Handoff review
+
+В новой [программе](docs/program.md) Deep, Full или Exhaustive укажи --project с самого начала, чтобы все предложения прошли независимую сверку в пределах лимита. Проверяй readyForHandoff. Для неизвестного местного требования в trace оставь [отдельный вопрос](docs/audit.md) с gapAt. Продолжай сессию тем же комплектом.
+
+Start Deep, Full or Exhaustive with --project to request independent review of every proposed action within the existing limit. Check readyForHandoff. In trace, use a separate gapAt question for an unclear local requirement. Continue with the same package. Older runs retain their review policy.

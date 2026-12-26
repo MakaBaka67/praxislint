@@ -188,7 +188,7 @@ def assess(job, reply, rules, facts, *, scenario_history=None, commitments=None)
             profiles.append(((scope,target,(path,) if path else ()),levels))
         checked = set()
         for row in array(subject['checks']):
-            fields(row,'id status source','category nextCheck aspect basis exclusion '+DETAILS)
+            fields(row,'id status source','category nextCheck aspect basis gapAt exclusion '+DETAILS)
             aspect=row.get('aspect')
             if 'aspect' in row:
                 require(scope=='operation' and paths and isinstance(aspect,str) and
@@ -196,9 +196,18 @@ def assess(job, reply, rules, facts, *, scenario_history=None, commitments=None)
             key, status = text(row['id']),row['status']
             local=key.startswith('project/')
             require(key==row['id'] and (local or key in levels),f'{key}: incompatible scope {scope}')
+            gap = 'gapAt' in row
             if local:
-                require(paths and scope=='operation' and re.fullmatch('project/[a-z][a-z0-9-]{0,62}',key)
-                        and status=='FAIL' and row.get('category') in ('risk','defect'),
+                require(paths and scope=='operation' and re.fullmatch('project/[a-z][a-z0-9-]{0,62}',key),
+                        'Expected a scoped project contract')
+            if gap:
+                # A source for a question is not a promise or a proposed action.
+                fields(row,'id status source gapAt nextCheck','aspect category')
+                require(local and status=='UNKNOWN','Expected an unanswered project question')
+                text(row['source'])
+                depth.location(row['gapAt'])
+            elif local:
+                require(status=='FAIL' and row.get('category') in ('risk','defect'),
                         'Expected a scoped project contract violation')
                 fields(row.get('basis'),'promise at')
                 text(row['basis']['promise'])
@@ -249,11 +258,11 @@ def assess(job, reply, rules, facts, *, scenario_history=None, commitments=None)
             check = dict(row,path=target)
             check.pop('category',None)
             check.pop('aspect',None)
-            if local:
+            if local and not gap:
                 require('nextCheck' not in row,'A violation must have evidence')
                 text(row['source'])
                 require(row['priority'] in ('P0','P1','P2','P3'),'Invalid project priority')
-            else:
+            elif not local:
                 observations({'observations':[check]},levels,[target],'audit')
             relevant = set() if local else set(re.findall('[a-z0-9]+',' '.join(rules[key][l] for l in pl.LEVELS)))
             context = dict(facts={k:v for k,v in profile.items() if k in relevant},
@@ -270,7 +279,9 @@ def assess(job, reply, rules, facts, *, scenario_history=None, commitments=None)
             rows.append(dict(row,profile=context,category=category,scope=scope,target=target,paths=paths,
                              level=level,ceiling=level if local else levels[key]['ceiling'],profileSource=source,
                              key=f"F{job['number']}.{len(rows)+1}",decision=''))
-            if local:
+            if gap:
+                rows[-1]['source']=row['gapAt']+' · '+row['source']
+            elif local:
                 rows[-1]['challenge']=True
             else:
                 if 'obligation' in levels[key]:
@@ -476,6 +487,11 @@ def subject_key(scope,target,path):
     return (scope,path) if path else (scope,target,None)
 
 
+def attempted_check(row):
+    # Missing a local contract does not start a path or assess a guarantee.
+    return row['status']!='N/A' and 'gapAt' not in row
+
+
 def summarize(state, rules, data):
     rows, profiles, notes, decisions = data
     project(rows,decisions)
@@ -483,7 +499,7 @@ def summarize(state, rules, data):
     counts, missing = defaultdict(Counter),defaultdict(Counter)
     for r in rows:
         counts[r['id']][r['status']]+=1
-        if r['scope']=='operation' and r['status']!='N/A':
+        if r['scope']=='operation' and attempted_check(r):
             touched.update(r['paths'])
         if r['status']=='N/A' and 'exclusion' in r:
             excluded_paths.add((subject_key(r['scope'],r['target'],r['paths'][0]),r['id']))
@@ -601,6 +617,8 @@ def accept(state,reply):
             require(isinstance(subject,dict),'Expected subject')
             for check in array(subject.get('checks',[])):
                 require(isinstance(check,dict),'Expected check')
+                if 'gapAt' in check:
+                    depth.location(check['gapAt'],bounds)
                 if 'basis' in check:
                     fields(check['basis'],'promise at')
                     depth.location(check['basis']['at'],bounds)
