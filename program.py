@@ -1064,10 +1064,13 @@ def configure(actions):
     group.add_argument('--markdown',action='store_true')
     group.add_argument('--brief',action='store_true')
     parser=actions.add_parser('backlog')
-    parser.add_argument('--project',type=Path,required=True)
-    parser.add_argument('--previous',type=Path)
-    parser.add_argument('--matches',type=Path)
-    parser.add_argument('--match-plan',action='store_true')
+    parser.add_argument('--project',action=Once,type=Path,required=True)
+    parser.add_argument('--previous',action=Once,type=Path)
+    parser.add_argument('--matches',action=Once,type=Path)
+    plans=parser.add_mutually_exclusive_group()
+    plans.add_argument('--match-plan',action='store_true')
+    plans.add_argument('--plan-roadmap',action='store_true',help='Assign an advisory order without changing decisions')
+    plans.add_argument('--roadmap',type=Path,action=Once,help='Check and show advice for the exact backlog')
     output=parser.add_mutually_exclusive_group()
     for name in ('markdown','html','brief'):
         output.add_argument('--'+name,action='store_true')
@@ -1133,9 +1136,15 @@ def command(args):
         if args.matches:
             require(isinstance(matches,dict),'Expected match answers')
         result=backlog.build(payload,project,previous,matches=matches)
-        if args.brief:
-            return backlog.brief(result)
-        return backlog.markdown(result) if args.markdown else backlog.html(result) if args.html else result
+        import roadmap
+        if args.plan_roadmap:
+            require(not (args.brief or args.markdown or args.html),'Use --plan-roadmap for a JSON assignment')
+            return roadmap.assignment(result)
+        plan=roadmap.apply(result,read(args.roadmap)) if args.roadmap else None
+        for flag,render in ((args.brief,backlog.brief),(args.markdown,backlog.markdown),(args.html,backlog.html)):
+            if flag:
+                return render(result,plan=plan)
+        return plan or result
     if args.assignment is not None:
         allowed={'action','assignment','revision','expect_map','project'}
         require(all(

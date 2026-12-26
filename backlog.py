@@ -19,6 +19,7 @@ LANES = {'review': 'Пересмотреть решение', 'accepted': STATES
          'accepted-risk': STATES['accepted-risk'], 'rejected': STATES['rejected']}
 DETAILS = 'cause consequence fix acceptance'
 QUALITY = 'supported minimal testable priority rule'
+NO_QUALITY_REVIEW = 'Нет полной независимой проверки качества'
 INCOMPLETE_MERGE = 'Не все ключи для объединения найдены'
 
 
@@ -317,7 +318,7 @@ def handoff(items, questions):
         rows = item['evidence']
         blockers = []
         if not all(row.get('challenge') for row in rows):
-            blockers.append('Нет полной независимой проверки качества')
+            blockers.append(NO_QUALITY_REVIEW)
         if item['key'] in divergent:
             blockers.append('Сверьте повторы одного эффекта и согласуйте общую правку и приёмку')
         if subjects(rows) & uncertain:
@@ -886,12 +887,20 @@ def literal(value):
     return fence + ' ' + ' '.join(value.splitlines()) + ' ' + fence
 
 
-def brief(data):
+def advice(plan):
+    if plan is not None:
+        from roadmap import rows
+        yield from rows(plan)
+
+
+def brief(data,*,plan=None):
     """Stable item index for a small context. Keep the full evidence in JSON."""
+    prefix='backlog.' if plan else ''
     lines=['# PraxisLint · краткая передача', '', NOTICE, '',
-           'Используйте items из сопутствующего JSON по точному key. Перед переносом сверьте '
+           f'Используйте {prefix}items из сопутствующего JSON по точному key. Перед переносом сверьте '
            'evidence, решение владельца, связи, приёмку и совпадения в трекере. '
            'Вопросы не включайте в задачи исправления.', '']
+    lines.extend(f'- **{k}** · {literal(v)}' for k,v in advice(plan))
     lines.extend(f'- **{k}** · {literal(v)}' for k,v in context(data,compact=True))
     lines.append(f"- Предложений и инициатив · {len(data['items'])}")
     for lane,title in LANES.items():
@@ -909,13 +918,14 @@ def brief(data):
     counts=Counter(r['id'] for r in data['questions'])
     if counts:
         lines.extend(['', f"## Вопросы по правилам · {len(data['questions'])}", '',
-                      'Смотрите questions в JSON по полю id. Один ID может относиться к разным объектам.', ''])
+                      f'Смотрите {prefix}questions в JSON по полю id. Один ID может относиться к разным объектам.', ''])
         lines.extend(f'- {literal(k)} · {n}' for k,n in counts.most_common())
     return '\n'.join(lines)+'\n'
 
 
-def markdown(data):
+def markdown(data,*,plan=None):
     lines = ['# Бэклог PraxisLint', '', NOTICE, '']
+    lines.extend(f'- **{k}** · {literal(v)}' for k,v in advice(plan))
     lines.extend(f'- **{k}** · {literal(v)}' for k, v in context(data))
     lines.append(f"- Задач и инициатив · {len(data['items'])}. Вопросов · {len(data['questions'])}.")
     for title, cards in sections(data):
@@ -926,7 +936,7 @@ def markdown(data):
     return '\n'.join(lines) + '\n'
 
 
-def html(data):
+def html(data,*,plan=None):
     from audit_view import HEAD
 
     def listing(rows):
@@ -953,8 +963,10 @@ def html(data):
     page.append('<nav>')
     for n, (title, cards) in enumerate(groups):
         page.append(f'<a href="#s{n}">{title} · {len(cards)}</a>')
-    page += ['</nav></header>', f'<p class="notice">{NOTICE}</p>',
-             '<article>' + listing(context(data)) + '</article>']
+    page += ['</nav></header>', f'<p class="notice">{NOTICE}</p>']
+    if plan is not None:
+        page.append('<article><h2>С чего начать</h2>'+listing(advice(plan))+'</article>')
+    page.append('<article>' + listing(context(data)) + '</article>')
     for n, (title, cards) in enumerate(groups):
         page.append(f'<h2 id="s{n}">{title} · {len(cards)}</h2>')
         if cards[0][0] in ('UNKNOWN','PARTIAL'):
