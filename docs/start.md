@@ -30,6 +30,10 @@
 
 При доступе к полному локальному снимку задайте `repo` и `revision` как в Quick. Для `out` создайте новую закрытую папку вне проекта. Проверяйте успех каждой команды. Из навыка используйте `python3 -I scripts/runner.py` в его доверенной папке вместо `python3 praxislint.py`.
 
+Если выбрана [расширенная карта](deep.md), сохраните `--registrations` в команде map. Если карта уже подготовлена, пропустите команду map во всех примерах. Не перезаписывайте проверенную карту.
+
+For [extended discovery](deep.md), keep `--registrations` on the map command. If you already prepared the map, skip the map command in all examples. Preserve the reviewed file.
+
 ```sh
 python3 praxislint.py map "$repo" "$revision" > "$out/map.json"
 python3 praxislint.py evidence --repo "$repo" --revision "$revision" > "$out/evidence.json"

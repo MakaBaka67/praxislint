@@ -49,7 +49,7 @@ def eligible(path):
             (p.parts[:2] == ('.github','workflows') and p.suffix in {'.yml','.yaml'}))
 
 
-def blobs(repo, revision, stats, select=eligible, *, include_pages=False):
+def blobs(repo, revision, stats, select=eligible, *, include_pages=False, include_manifests=False):
     if not re.fullmatch('[0-9a-f]{40}|[0-9a-f]{64}', revision):
         raise ValueError('Expected full commit ID')
     if not repo or git(repo, 'rev-parse', '--show-prefix') != b'\n':
@@ -66,6 +66,12 @@ def blobs(repo, revision, stats, select=eligible, *, include_pages=False):
     if include_pages:
         # Extra pages cannot evict or renumber earlier candidates under a cap.
         items.sort(key=lambda item:item.lower().endswith((b'.html',b'.htm')))
+    if include_manifests:
+        import evidence
+        from manifest_commands import FILES
+        ends = {name.encode() for name in FILES}
+        # Stable sort after pages so package metadata cannot displace earlier inputs.
+        items.sort(key=lambda item: item.rpartition(b'\t')[2].rsplit(b'/',1)[-1] in ends)
     for item in items:
         if not item:
             continue
@@ -73,9 +79,14 @@ def blobs(repo, revision, stats, select=eligible, *, include_pages=False):
         mode, _, oid, length = header.split()
         path = raw.decode('utf8', 'replace')
         page = include_pages and path.lower().endswith(('.html','.htm')) and eligible(path+'.js')
+        manifest = (include_manifests and path.rsplit('/',1)[-1] in FILES
+                    and eligible(path+'.js'))
+        if manifest and (not evidence.safe_path(path) or path != path.strip()):
+            stats['registrationLimit'] += 1
+            manifest = False
         if mode not in (b'100644',b'100755'):
             stats['nonRegular'] += 1
-        elif not path.isprintable() or '\ufffd' in path or not (select(path) or page):
+        elif not path.isprintable() or '\ufffd' in path or not (select(path) or page or manifest):
             stats['filtered'] += 1
         elif int(length) > MAX_BYTES or size+int(length) > MAX_TOTAL or len(pending) >= MAX_FILES:
             stats['overLimit'] += 1
@@ -143,6 +154,7 @@ def discover(repo, revision, *, registrations=False):
     extra = {}
     if registrations:
         from registrations import sites
+        import manifest_commands
         stats['registrationsV1'] = 1
 
     def add(path, surface, group, label, source):
@@ -150,7 +162,24 @@ def discover(repo, revision, *, registrations=False):
         entries.append(dict(id=key, surface=surface, label=label, source=source))
         groups[path, surface+' '+group].append(key)
 
-    for path, body in blobs(repo, revision, stats, include_pages=registrations):
+    def remember(surface, label, source, path):
+        key = (surface, label, source)
+        if key in extra:
+            stats['registrationRepeated'] += 1
+        elif len(extra) >= MAX_ENTRIES:
+            stats['truncated'] += 1
+            return False
+        else:
+            extra[key] = path
+        return True
+
+    for path, body in blobs(repo, revision, stats, include_pages=registrations,
+                            include_manifests=registrations):
+        if registrations and path.rsplit('/',1)[-1] in manifest_commands.FILES:
+            for surface, label in manifest_commands.commands(path, body, stats):
+                if not remember(surface, label, path, path):
+                    break
+            continue
         expected = set()
         if not path.lower().endswith(('.html','.htm')):
             for surface, group, label, suffix in signals(path, body):
@@ -165,14 +194,8 @@ def discover(repo, revision, *, registrations=False):
                 source = f'{path}:{line}'
                 if surface=='command':
                     expected.discard((label,':'+str(line)))
-                key = (surface,label,source)
-                if key in extra:
-                    stats['registrationRepeated'] += 1
-                    continue
-                if len(extra)>=MAX_ENTRIES:
-                    stats['truncated'] += 1
+                if not remember(surface, label, source, path):
                     break
-                extra[key] = path
             if expected:
                 stats['registrationConflict'] += len(expected)
     seen = {(e['surface'],e['label'],e['source']) for e in entries}
@@ -196,7 +219,7 @@ def discover(repo, revision, *, registrations=False):
 
 def parser_args(parser):
     parser.add_argument('--registrations',action='store_true',
-                        help='Experimental static hints, including HTML downloads. Verify every entry.')
+                        help='Experimental static hints, including HTML downloads and package commands. Verify every entry.')
     parser.add_argument('repo')
     parser.add_argument('revision', help='Full local commit ID')
 

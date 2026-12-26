@@ -72,7 +72,9 @@ Deep, Full, Exhaustive · [Review the input map](docs/deep.md) in `program --pre
 
 For an indexed session, also inspect `inventoryCheck.mapSources.open` in preview and export. Verify meaning and exclusion reasons separately. Pass `--repo` at preview and startup only. Export the saved session without it.
 
-Для отдельной проверки регистрации команд, маршрутов и действий интерфейса доступен [map --registrations](docs/deep.md). Эксперимент читает также HTML и сохраняет базовые идентификаторы входов.
+Для отдельной проверки регистрации команд, маршрутов и действий интерфейса доступен [map --registrations](docs/deep.md). Эксперимент читает также HTML и манифесты npm, Composer, расширений VS Code и Python. Для TOML нужен Python 3.11+. Сверяйте каждую команду с обработчиком.
+
+Use [map --registrations](docs/deep.md) for additional hints from HTML, npm, Composer, VS Code and Python package manifests. TOML needs Python 3.11+. Verify each binding. Existing entry IDs stay first.
 
 Python 3.10+ со стандартной библиотекой. Команды выполняются из корня. Команды quick, map, evidence и flows с --repo читают локальный Git-снимок. Для эксперимента benchmark.trial prepare создаёт отдельный локальный репозиторий, а benchmark.window сохраняет приватный снимок для чтения. Агент или человек проверяет факты и свидетельства.
 

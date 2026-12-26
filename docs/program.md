@@ -49,6 +49,10 @@ For an indexed session, check [map sources](deep.md) under `inventoryCheck.mapSo
 
 Use the trusted review skill for a single-step Full audit. Set repo to the authorized full local Git snapshot, revision to its full commit ID and out to a new private directory outside the project. Inspect and correct the map before preview. For multi-step operations add the verified --flows file to preview and start. Keep any --project on preview, start and subsequent program checks. Use the same selected mode throughout. Check every exit status.
 
+Если выбрана [расширенная карта](deep.md), сохраните `--registrations` в команде map. Если карта уже подготовлена, пропустите команду map во всех примерах. Не перезаписывайте проверенную карту.
+
+For [extended discovery](deep.md), keep `--registrations` on the map command. If you already prepared the map, skip the map command in all examples. Preserve the reviewed file.
+
 ```sh
 python3 -I scripts/runner.py map "$repo" "$revision" > "$out/map.json"
 python3 -I scripts/runner.py evidence --repo "$repo" --revision "$revision" > "$out/evidence.json"
