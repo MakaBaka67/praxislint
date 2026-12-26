@@ -172,3 +172,7 @@ python3 -I "$runner" backlog --project project-reviewed.json --previous backlog.
 Если задача по локальному договору пропала из выборки в старой версии, в истории может не быть описания входа. При совпадении ID с открытым вопросом или замечанием другой заголовок объекта не доказывает независимость. При ошибке «Missing prior entry» пересобери последовательность бэклогов текущей версией начиная с последнего отчёта, где задача присутствовала. Сохрани предыдущие версии и решения. Без исходного отчёта оставь задачу непроверенной.
 
 For “Missing prior entry”, replay the backlog sequence with this version from the last report that included the task. If the original evidence is unavailable, keep the task unverified.
+
+Статус changed отражает изменение связанного вопроса nextCheck или состава связей. Перенос ссылки gapAt и правка только описания source сами по себе не меняют статус карточки. Сверяй свидетельства отдельно по questions. Открытый вопрос продолжает блокировать передачу.
+
+Changing only gapAt or source on a linked question leaves the task status unchanged. Compare the evidence in questions separately. An unresolved question still blocks handoff.
