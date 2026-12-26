@@ -8,6 +8,7 @@ import re
 from assessment import array, fields, obligations, require, strings, text
 from discovery import fingerprint
 import handoff as review_queue
+import continuity
 
 FORMAT = 'praxislint-backlog-1'
 STATES = {'accepted': 'Принято в работу', 'deferred': 'Отложено',
@@ -153,6 +154,8 @@ def candidates(report, project):
     findings, items, questions = {}, {}, []
     for row in array(report.get('checks')):
         require(isinstance(row, dict), 'Expected audit check')
+        require('priorSubjects' not in row and 'naturalKey' not in row,
+                'Match metadata belongs to the backlog only')
         for field in ('id', 'scope', 'target', 'status', 'category', 'source'):
             text(row.get(field))
         strings(row.get('paths'))
@@ -266,6 +269,11 @@ def subjects(rows):
         require(isinstance(row, dict), 'Expected evidence object')
         if row.get('category') != 'initiative':
             result.add(('check', *(text(row.get(k)) for k in ('scope', 'target', 'id'))))
+        for subject in array(row.get('priorSubjects',[])):
+            values=tuple(text(s) for s in array(subject))
+            require(len(values) in (4,5) and (values[0],len(values)) in (('check',4),('entry',5)),
+                    'Invalid prior subject')
+            result.add(values)
         # A local question can refer to the same contract under a second
         # reviewer's label. Hold the task for review without merging it.
         if row.get('id','').startswith('project/') and 'profile' in row:
@@ -318,6 +326,8 @@ def content_id(evidence):
         dimensions.append('obligation')
     def values(row):
         data={k:row.get(k) for k in dimensions}
+        if 'naturalKey' in row:
+            data['backlogKey']=[data['backlogKey'],key(row['naturalKey'])]
         if data.get('basis'):
             basis=data['basis']
             data['basis']=dict(basis,at=re.sub(r':\d+$','',basis['at']))
@@ -526,7 +536,7 @@ def compare(previous, old, items, current, questions, project, revision):
     return result, missing, fixed, returned
 
 
-def build(report, project, previous=None):
+def build(report, project, previous=None, *, match_plan=False, matches=None):
     """Pure projection. Only the current project supplies decisions and links."""
     validate_project(project)
     require(isinstance(report, dict), 'Expected audit export')
@@ -573,10 +583,26 @@ def build(report, project, previous=None):
         questions.append(dict(id=label,key=flow_id+'/'+label,flow=flow_id,scope='operation',
                               category='question',target=text(flow.get('name')),status='UNKNOWN',
                               paths=paths,source=text(result.get('source')),nextCheck=action))
+    match_info=None
+    if match_plan or matches is not None:
+        require(not (match_plan and matches is not None),'Select one match phase')
+        prepared=continuity.packet(report,project,previous,current,questions,subjects,key)
+        if match_plan:
+            return prepared[0]
+        questions=deepcopy(questions)
+        current,match_info=continuity.resolve(prepared,matches,current,questions,project,subjects)
+    elif previous:
+        require('matches' not in previous and 'matchDigest' not in previous,
+                'Use --match-plan and --matches to continue a matched backlog')
     decisions = unique(project.get('decisions', []))
     groups = unique(project.get('merges', []), 'into')
     binding_context=[project_id,text(report.get('revision')),text(report.get('digest'))]
     due={k for k,d in decisions.items() if review_reasons(d,project)}
+    if match_info:
+        match_info['retiredDecisions']=continuity.retired_decisions(previous,decisions)
+        if match_info['unsettled']:
+            due.update(current)
+    reconsider={v['key'] for v in (match_info or {}).get('decisions',[]) if v['decision']=='same'}
     confirmed=[g for g in groups.values() if 'confirmation' in g]
     if confirmed:
         # Validate against the original evidence. An owner decision on a
@@ -624,12 +650,21 @@ def build(report, project, previous=None):
             fields(binding,'key content')
             text(binding['key'])
             text(binding['content'])
+        if match_info and before and (before['content']!=content or reconsider.intersection(members)):
+            # Freeze the new scope before accepting any renewal, even if an
+            # older decision file happens to look like a fresh approval.
+            if binding:
+                binding=dict(binding,content='unmatched')
+            if decision:
+                decision_content='unmatched'
         if decision:
             if binding and binding['key']==fingerprint(decision):
                 decision_content=binding['content']
+            if match_info and fingerprint(decision) in match_info['retiredDecisions'].get(name,[]):
+                decision_content='unmatched'
             binding=dict(key=fingerprint(decision),content=decision_content)
         if decision and decision_content == 'unmatched':
-            reasons.append('В прошлом срезе задача отсутствовала. Сверьте решение владельца')
+            reasons.append('Сверьте решение владельца после изменения или пропуска задачи')
         elif decision and decision_content != content:
             reasons.append('Изменилось содержание задачи')
         lane = decision['status'] if decision else 'proposed'
@@ -641,14 +676,21 @@ def build(report, project, previous=None):
                     decision=decision, decisionContent=decision_content, lastDecision=binding, lane=lane, reviewReasons=reasons)
         if not before:
             item['change'] = 'new' if previous else 'baseline'
+            if match_info and name in prepared[1]:
+                item['change']='changed'
         else:
             compared = ('content', 'decision', 'links', 'lane', 'reviewReasons')
-            change = (review_queue.decision(group) != review_queue.decision(before.get('merge'))
+            change = (bool(reconsider.intersection(members))
+                      or review_queue.decision(group) != review_queue.decision(before.get('merge'))
                       or any(item[k] != before.get(k) for k in compared))
             item['change'] = 'changed' if change else 'unchanged'
         items.append(item)
     items.sort(key=lambda i: (list(LANES).index(i['lane']), i['priority'] or '—', i['key']))
     root_groups = handoff(items, questions)
+    if match_info and match_info['unsettled']:
+        for item in items:
+            item['readyForHandoff']=False
+            item['handoffBlockers'].append('Завершите сверку причин')
     unavailable=due | {i['key'] for i in items if INCOMPLETE_MERGE in i['reviewReasons']}
     reviews=review_queue.attach(items,questions,subjects,binding_context,content_id,unavailable)
     for item in items:
@@ -670,6 +712,9 @@ def build(report, project, previous=None):
                   signals=project.get('signals', []), asOf=project.get('asOf'),
                   evidence=project.get('evidence', []),
                   items=items, questions=questions, comparison=comparison, unmatched=unresolved)
+    if match_info:
+        result['matches']=match_info
+        result['matchDigest']=continuity.sealed(result)
     return deepcopy(result)
 
 
@@ -698,6 +743,10 @@ def context(data,compact=False):
         yield 'Сравнение с ревизией', diff['previous']
     if diff['catalogChanged']:
         yield 'Смена каталога', 'Сверьте правила и применимость'
+    if 'matches' in data:
+        yield from continuity.describe_review(data['matches'])
+    elif diff['previous']:
+        yield 'Сравнение по ключам', 'Перед передачей проверьте тождество причин через --match-plan и --matches.'
     for row in diff['notObserved']:
         yield 'Нет в новом срезе', row['key'] + ' · ' + row['title']
     for source, target in diff['merged'].items():

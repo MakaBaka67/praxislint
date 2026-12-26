@@ -17,6 +17,10 @@ description: PraxisLint для плана, самопроверки, PR или M
 
 При передаче ответственности или повторе действия с побочным эффектом проверь, может ли один сигнал скрывать разные исходы, требующие разных действий. Сверь эффект, решение потребителя и защиту по [примеру](references/flows.md). Для локального действия проверь его собственный контракт. Если нужны другие пути к общему результату, можно [найти кандидатов через locate](references/flows.md). Подтверди связь и эквивалентную защиту по исходникам.
 
+Если есть предыдущий бэклог, после фиксации нового аудита и до передачи задач выполни [сверку причин](references/matching.md). Для назначения praxislint-match-1 используй только раздел проверяющего.
+
+For a repeat audit, freeze the new findings first. Then [reconcile tasks](references/matching.md). Follow the reviewer instructions for a praxislint-match-1 assignment.
+
 В trace сверяй результат у получателя отдельно от сигнала об успехе. Сохрани оценку каждого обещания. Для самостоятельного вопроса о договоре проекта используй gapAt по протоколу audit.
 
 For trace, check what the consumer receives independently of the success signal. Keep each verdict separate. Follow the [audit protocol](references/audit.md) for project obligations and open questions.

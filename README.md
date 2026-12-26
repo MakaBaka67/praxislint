@@ -128,3 +128,9 @@ Version 0.2 · Apache-2.0 · Russian catalog and guides. Open [catalog.html](cat
 В новой [программе](docs/program.md) Deep, Full или Exhaustive укажи --project с самого начала, чтобы все предложения прошли независимую сверку в пределах лимита. Проверяй readyForHandoff. Для неизвестного местного требования в trace оставь [отдельный вопрос](docs/audit.md) с gapAt. Продолжай сессию тем же комплектом.
 
 Start Deep, Full or Exhaustive with --project to request independent review of every proposed action within the existing limit. Check readyForHandoff. In trace, use a separate gapAt question for an unclear local requirement. Continue with the same package. Older runs retain their review policy.
+
+### Повторный аудит · Recheck
+
+Для повторного аудита [сверь причины](docs/matching.md) после независимого поиска через backlog --previous с --match-plan, затем с --matches. Обычный --previous сравнивает только технические ключи. Переименование и новая причина на том же входе могут изменить смысл сравнения.
+
+After independent discovery, [review task identity](docs/matching.md) with backlog --previous and --match-plan, then --matches. Plain --previous compares keys only. Preserve the original files and continue with the same kit.

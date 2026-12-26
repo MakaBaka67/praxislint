@@ -998,6 +998,8 @@ def configure(actions):
     parser=actions.add_parser('backlog')
     parser.add_argument('--project',type=Path,required=True)
     parser.add_argument('--previous',type=Path)
+    parser.add_argument('--matches',type=Path)
+    parser.add_argument('--match-plan',action='store_true')
     output=parser.add_mutually_exclusive_group()
     for name in ('markdown','html','brief'):
         output.add_argument('--'+name,action='store_true')
@@ -1052,7 +1054,17 @@ def command(args):
         project=read(args.project)
         require(isinstance(payload,dict) and isinstance(project,dict)
                 and payload.get('projectId') in (None,project.get('id')), 'Wrong project')
-        result=backlog.build(payload,project,read(args.previous) if args.previous else None)
+        previous=read(args.previous) if args.previous else None
+        if args.previous:
+            require(isinstance(previous,dict),'Expected previous backlog')
+        if args.match_plan:
+            require(not (args.brief or args.markdown or args.html or args.matches),
+                    'Use --match-plan alone for a JSON assignment')
+            return backlog.build(payload,project,previous,match_plan=True)
+        matches=read(args.matches) if args.matches else None
+        if args.matches:
+            require(isinstance(matches,dict),'Expected match answers')
+        result=backlog.build(payload,project,previous,matches=matches)
         if args.brief:
             return backlog.brief(result)
         return backlog.markdown(result) if args.markdown else backlog.html(result) if args.html else result
