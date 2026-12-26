@@ -320,6 +320,8 @@ def main():
     actions.add_parser('coverage').add_argument('--html',action='store_true')
     from discovery import discover, parser_args
     parser_args(actions.add_parser('map'))
+    import quick
+    quick.configure(actions)
     explain_cmd = actions.add_parser('explain',help='Show a rule and contrasting examples')
     explain_cmd.add_argument('id')
     explain_cmd.add_argument('--plan',action='store_true',help='Explain decisions for a plan request on stdin')
@@ -336,6 +338,11 @@ def main():
             result=command(args)
             print(result if isinstance(result,str) else json.dumps(
                 result,ensure_ascii=False,indent=2,allow_nan=False))
+        elif args.action == 'quick':
+            scope = quick.prepare(args.repo, args.revision, args.base)
+            if args.report:
+                scope = quick.report(scope, strict_json(sys.stdin.read()))
+            print(json.dumps(scope, ensure_ascii=False, indent=2, allow_nan=False))
         elif args.action == 'map':
             print(json.dumps(discover(args.repo, args.revision, registrations=args.registrations), ensure_ascii=False, indent=2))
         elif args.action == 'explain':

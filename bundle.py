@@ -12,8 +12,9 @@ from praxislint import CASE_FIELDS, CASE_TITLES, guidance, ROOT, CAT, LEVELS, VE
 INIT = 'praxislint-init'
 REVIEW = 'praxislint-review'
 POLICY = 'agents/openai.yaml'
-RUNTIME = ('discovery.py','registrations.py','assessment.py','praxislint.py','deep_audit.py','waves.py','runner.py','audit.py','audit_view.py','program.py','evidence.py','backlog.py','flows.py','activity.py','lifecycle.py','guarantees.py','evidence_requests.py','survey.py','depth.py','invariants.py','recheck.py','chains.py','revise.py','locate.py','handoff.py')
+RUNTIME = ('quick.py','discovery.py','registrations.py','assessment.py','praxislint.py','deep_audit.py','waves.py','runner.py','audit.py','audit_view.py','program.py','evidence.py','backlog.py','flows.py','activity.py','lifecycle.py','guarantees.py','evidence_requests.py','survey.py','depth.py','invariants.py','recheck.py','chains.py','revise.py','locate.py','handoff.py')
 EXTRA = ('guidance.tsv','rules.tsv','sources.tsv','examples.json')
+REVIEW_GUIDES = ('quick.md','deep.md','waves.md','audit.md','program.md','evidence.md','backlog.md','flows.md','activity.md','guarantees.md','requests.md','revise.md')
 COMMON = ('profile.md', 'routing.md', 'report.md')
 TABLES = ('ids.tsv', 'facts.tsv', 'events.tsv', 'mapping.tsv','scopes.tsv')
 
@@ -87,7 +88,7 @@ def _files():
                 yield skill + '/scripts/' + name, (ROOT / name).read_bytes()
             for name in EXTRA:
                 yield skill + '/references/' + name, (CAT / name).read_bytes()
-            for name in ('deep.md','waves.md','audit.md','program.md','evidence.md','backlog.md','flows.md','activity.md','guarantees.md','requests.md','revise.md'):
+            for name in REVIEW_GUIDES:
                 yield skill + '/references/' + name, (ROOT / 'docs' / name).read_bytes()
         if skill == INIT:
             yield skill + '/' + POLICY, (base / POLICY).read_bytes()
@@ -125,7 +126,7 @@ def validate(items):
                 for n in required | {'SKILL.md', 'LICENSE'}}
     expected.add(INIT + '/' + POLICY)
     expected.update(REVIEW + '/scripts/' + name for name in RUNTIME)
-    expected.update(REVIEW + '/references/' + name for name in (*EXTRA,'deep.md','waves.md','audit.md','program.md','evidence.md','backlog.md','flows.md','activity.md','guarantees.md','requests.md','revise.md'))
+    expected.update(REVIEW + '/references/' + name for name in (*EXTRA, *REVIEW_GUIDES))
     if expected != items.keys():
         raise ValueError(f'Состав архива: {sorted(expected ^ items.keys())}')
     for skill in (INIT, REVIEW):
