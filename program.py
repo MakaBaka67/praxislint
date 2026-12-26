@@ -14,6 +14,7 @@ import evidence
 import guarantees
 import survey
 import flows as operations
+import flow_sources
 import praxislint as pl
 from assessment import require, strings
 from discovery import fingerprint
@@ -238,7 +239,10 @@ def preview(state):
     counts=Counter(t['intent'] for t in state['queue'])
     limit=state['limit']
     available=None if limit is None else limit-state['reused']
-    return dict(inventoryCheck=state.get('inventoryCheck'),findingLimit=None,
+    sources={}
+    if 'depthPlan' in state and 'flows' in state:
+        sources['flowSources']=flow_sources.check_map(state['flows'],state['depthPlan']['bounds'])
+    return dict(**sources,inventoryCheck=state.get('inventoryCheck'),findingLimit=None,
                 depth=depth.preview(state['depthPlan']) if 'depthPlan' in state else None,
                 available=available,scenarios=state.get('flows',{}).get('scenarios',0),
                 initialOverflow=0 if limit is None else max(0,state['initial']-available),
@@ -753,6 +757,8 @@ def export(state,data,rules):
     if 'flows' in state:
         details=operations.coverage(state,report)
         report['scenarioCoverage']=details
+        if 'depthPlan' in state:
+            report['flowSources']=details.pop('flowSources')
         skipped_cases=details['counts'].get('SKIPPED',0)
         if details['untraced']:
             reasons.append(dict(reason='untracedFlowPaths',count=len(details['untraced'])))
@@ -806,6 +812,7 @@ def export(state,data,rules):
     limited=limited or any(inventory.get(key) for key in (
         'registrationLimit','registrationSyntax','registrationRepeated','registrationConflict'))
     limited=limited or state.get('depthPlan',{}).get('limited',False)
+    limited=limited or bool(report.get('flowSources',{}).get('open'))
     if completion=='COMPLETE' and (limited or unconfirmed):
         completion='COMPLETE_WITH_GAPS'
     path_stats=path_coverage(state,report)

@@ -9,6 +9,7 @@ from assessment import array, fields, obligations, require, strings, text
 from discovery import fingerprint
 import handoff as review_queue
 import continuity
+import flow_sources
 
 FORMAT = 'praxislint-backlog-1'
 STATES = {'accepted': 'Принято в работу', 'deferred': 'Отложено',
@@ -435,7 +436,7 @@ def validate_acceptance(last,criteria):
             'Invalid previous acceptance')
 
 
-def compare(previous, old, items, current, questions, project, revision):
+def compare(previous, old, items, current, questions, project, revision, checks):
     """Carry unresolved absences and successful rechecks across partial snapshots."""
     history = (previous or {}).get('history', {})
     require(isinstance(history, dict), 'Invalid backlog history')
@@ -463,7 +464,11 @@ def compare(previous, old, items, current, questions, project, revision):
         pending[name,last['content']]=last
     proofs = unique(project.get('rechecks', []))
     require(proofs.keys() <= absent.keys(), 'Recheck needs a previously observed, absent task')
-    uncertain = subjects(questions)
+    # A PASS is absent from the work queue, but a disputed source on
+    # that same check still prevents accepting a previously reported fix.
+    linked = {k for q in questions if q['id'].startswith('location/') and q.get('flow')
+              for k in q.get('evidenceKeys', [])}
+    uncertain = subjects(questions) | subjects(r for r in checks if r.get('key') in linked)
     active = subjects(r for rows in current.values() for r in rows)
     live_contracts={s[-1] for s in active | uncertain
                     if s[0]=='check' and s[-1].startswith('project/')}
@@ -560,6 +565,7 @@ def build(report, project, previous=None, *, match_plan=False, matches=None):
     for flow in array(scenario.get('flows',[])):
         require(isinstance(flow,dict),'Expected a business operation')
         operations[text(flow.get('id'))]=flow
+    questions.extend(flow_sources.questions(report, operations))
     for result in array(scenario.get('results',[])):
         require(isinstance(result,dict),'Expected a scenario result')
         missing=strings(result.get('unlinked',[]))
@@ -687,6 +693,7 @@ def build(report, project, previous=None, *, match_plan=False, matches=None):
         items.append(item)
     items.sort(key=lambda i: (list(LANES).index(i['lane']), i['priority'] or '—', i['key']))
     root_groups = handoff(items, questions)
+    flow_sources.hold_unverified(items, scenario)
     if match_info and match_info['unsettled']:
         for item in items:
             item['readyForHandoff']=False
@@ -700,7 +707,8 @@ def build(report, project, previous=None, *, match_plan=False, matches=None):
                     ('reviewRefs' in before and item['reviewRefs'] != before['reviewRefs'])):
                 item['change'] = 'changed'
     revision = text(report.get('revision'))
-    history, missing, fixed, returned = compare(previous, old, items, current, questions, project, revision)
+    history, missing, fixed, returned = compare(previous, old, items, current, questions, project, revision,
+                                               report['checks'])
     comparison = dict(previous=previous['revision'] if previous else None,
                       catalogChanged=bool(previous and previous['digest'] != report.get('digest')),
                       notObserved=missing, fixed=fixed, returned=returned,

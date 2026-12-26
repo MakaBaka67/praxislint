@@ -32,25 +32,39 @@ def question_id(row):
 def reviews(items,questions,subjects,context,content_id,due):
     """Index each subject once, even when many observations share it."""
     pending=defaultdict(list)
+    address_questions=defaultdict(list)
     for index,row in enumerate(questions):
+        if row['id'].startswith('location/') and row.get('flow'):
+            for ref in row.get('evidenceKeys',[]):
+                address_questions[ref].append(index)
         for subject in subjects([row]):
             pending[subject].append(index)
     members=defaultdict(lambda:defaultdict(list))
     blocked=set(due)
     for key,rows in items.items():
         for pos,row in enumerate(rows):
-            for subject in subjects([row]):
+            related=subjects([row])
+            linked=address_questions.get(row.get('key'))
+            if linked:
+                # Bind only the cited check, never a sibling with a different
+                # aspect. A shared root must still prevent group confirmation.
+                location=('location', row['key'])
+                related.add(location)
+                for subject in related:
+                    if subject[0] in ('root', 'location'):
+                        pending[subject].extend(linked)
+            for subject in related:
                 if subject[0]=='root' or subject in pending:
                     members[subject][key].append(pos)
                 if subject in pending:
                     blocked.add(key)
     groups=[]
     for subject,links in sorted(members.items()):
-        indices=pending.get(subject,[])
+        indices=sorted(set(pending.get(subject,[])))
         if len(links)==1 and not indices:
             continue
         root=subject[0]=='root'
-        names={'root':('boundary','mechanism'), 'check':('scope','target','id'),
+        names={'location':('key',),'root':('boundary','mechanism'), 'check':('scope','target','id'),
                'entry':('operation','label','source','id')}
         criteria=dict(zip(names[subject[0]],subject[1:]))
         members_list=[dict(key=k,evidence=links[k]) for k in sorted(links)]
@@ -116,7 +130,7 @@ def describe(group,compact=False):
         indices=', '.join(map(str,link['evidence']))
         members.append(link['key']+' evidence['+indices+']')
     members.extend('questions['+str(n)+']' for n in group['questions'])
-    title={'root':'Общая причина','check':'Общая проверка','entry':'Общий вход'}[group['kind']]
+    title={'location':'Ссылка проверки','root':'Общая причина','check':'Общая проверка','entry':'Общий вход'}[group['kind']]
     values=[group['ref'],*group['match'].values(),*members]
     if not compact:
         values.append(group['nextCheck'])

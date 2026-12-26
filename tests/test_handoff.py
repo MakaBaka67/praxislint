@@ -307,3 +307,59 @@ class Handoff(unittest.TestCase):
                 self.assertIn(single['key'],[i['key'] for i in partial['comparison']['notObserved']])
                 verified=run('v6',partial,rechecks=[check(single,'v6')])
                 self.assertEqual(verified['comparison']['fixed'][0]['key'],single['key'])
+
+class AddressReview(unittest.TestCase):
+    def test_source_issue_withholds_merge_and_invalidates_prior_confirmation(self):
+        checks = (reviewed(key='F2.1'), custom(key='F2.2'))
+        doc = report(*checks)
+        original = backlog.build(doc, project())
+        group, = original['handoffReviews']
+        merge = confirmed(group)
+        issue = dict(flow='print', field='check/F2.1', index=1, key='print/location/check/F2.1/1',
+                     reason='outside', limit=6, end=22)
+        doc['flowSources'] = dict(total=7, open=[issue])
+        doc['scenarioCoverage'] = dict(flows=[dict(id='print', name='Print', paths=['E2'])],
+                                       results=[dict(refs=['F2.1'], sourceIssues=[issue['key']])])
+        held = backlog.build(doc, project())
+        root, = [row for row in held['handoffReviews'] if row['kind']=='root']
+        self.assertEqual(root['questions'], [0])
+        self.assertNotIn('mergeToken', root)
+        self.assertFalse(any(row['readyForHandoff'] for row in held['items']))
+        with self.assertRaisesRegex(ValueError, 'Stale or incomplete'):
+            backlog.build(doc, project(merges=[merge]))
+
+    def test_open_source_on_pass_prevents_accepting_a_fix(self):
+        from test_backlog_p4 import check
+        before = run('v1', None, reviewed())
+        proof = check(before['items'][0])
+        passed = dict(id='DEV-001', target='worker', scope='operation', key='F2.1',
+                      category='observation', paths=['E2'], source='demo.py:8', status='PASS')
+        data = dict(report(passed), revision='v3')
+        self.assertTrue(backlog.build(data, project(rechecks=[proof]), before)['comparison']['fixed'])
+        issue = dict(flow='print', field='stage/1', index=1, key='print/location/stage/1/1',
+                     reason='unindexed')
+        data['flowSources'] = dict(total=7, open=[issue])
+        data['scenarioCoverage'] = dict(flows=[dict(id='print', name='Print', paths=['E2'])],
+                                        results=[dict(refs=['F2.1'], sourceIssues=[issue['key']])])
+        with self.assertRaisesRegex(ValueError, 'unresolved check'):
+            backlog.build(data, project(rechecks=[proof]), before)
+        self.assertTrue(backlog.build(data, project(), before)['comparison']['notObserved'])
+        passed['target'] = 'other'
+        self.assertTrue(backlog.build(data, project(rechecks=[proof]), before)['comparison']['fixed'])
+
+    def test_location_review_is_specific_to_the_affected_aspect(self):
+        first = reviewed(key='F1.1', aspect='first')
+        del first['rootCause']
+        second = dict(first, key='F1.2', aspect='second', cause='separate')
+        data = report(first, second)
+        issue = dict(flow='print', field='check/F1.1', index=1, key='print/location/check/F1.1/1',
+                     reason='format')
+        data['flowSources'] = dict(total=7, open=[issue])
+        data['scenarioCoverage'] = dict(flows=[dict(id='print', name='Print', paths=['E2'])],
+                                        results=[dict(refs=['F1.1'], sourceIssues=[issue['key']])])
+        board = backlog.build(data, project())
+        self.assertEqual(len(board['items']), 2)
+        for item in board['items']:
+            held = item['evidence'][0]['key'] == 'F1.1'
+            self.assertEqual(bool(item['reviewRefs']), held)
+            self.assertEqual(item['readyForHandoff'], not held)

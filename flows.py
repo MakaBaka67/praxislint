@@ -6,6 +6,7 @@ import re
 
 import audit
 import lifecycle
+import flow_sources
 import invariants
 from assessment import array, fields, require, strings, text
 from discovery import fingerprint
@@ -218,13 +219,20 @@ def coverage(state,report):
             if 'cycle' in case:
                 result=dict(result,paths=case['paths'],stage=case['stage'])
             results.append(dict(result,flow=flow['id'],case=case['id'],question=case['question']))
+    measured={}
+    issues=[]
+    if 'depthPlan' in state:
+        coverage=flow_sources.check_map(document,state['depthPlan']['bounds'],results,report['checks'])
+        measured['flowSources']=coverage
+        issues=coverage['open']
+        flow_sources.annotate(results,issues)
     counts=Counter(r['status'] for r in results)
-    cycles=[c for f in document['flows'] for c in lifecycle.summary(f,[r for r in results if r['flow']==f['id']])]
-    return dict(**({'cycles':cycles} if cycles else {}),results=results,untraced=untraced,counts=dict(counts),total=len(results),open=sum(r['open'] for r in results),
+    cycles=[c for f in document['flows'] for c in lifecycle.summary(f,[r for r in results if r['flow']==f['id']],issues)]
+    return dict(**measured,**({'cycles':cycles} if cycles else {}),results=results,untraced=untraced,counts=dict(counts),total=len(results),open=sum(r['open'] for r in results),
                 flows=document['flows'],unassigned=document['unassigned'],shared=document['shared'])
 
 
-def section(data):
+def section(data, issues=()):
     grouped=defaultdict(list)
     for r in data.get('results',[]):
         grouped[r['flow']].append(r)
@@ -234,7 +242,7 @@ def section(data):
     if 'total' in data:
         html.append(f'<p>Сценариев · {data["total"]} · Незакрытых · {data["open"]}</p>')
     for flow in data['flows']:
-        html.append(f'<article><span class="tag">{escape(flow["risk"])}</span>'
+        html.append(f'<article id="flow-{escape(flow["id"])}"><span class="tag">{escape(flow["risk"])}</span>'
                     f'<h3>{escape(flow["name"])}</h3><p>{escape(flow["effect"])}</p>'
                     f'<p>{escape(flow["reason"])}</p><small>{escape(flow["source"])}</small>'
                     f'<p>Входы · {escape(", ".join(flow["paths"]))}</p><ol>')
@@ -243,7 +251,7 @@ def section(data):
         html.append('</ol>')
         for item in flow.get('evidence',[]):
             html.append(f'<p>{escape(item["kind"])} · <code>{escape(item["at"])}</code></p>')
-        html.append(lifecycle.section(flow,grouped[flow['id']]))
+        html.append(lifecycle.section(flow,grouped[flow['id']],issues))
         missed=[v['path'] for v in data.get('untraced',[]) if v['flow']==flow['id']]
         if missed:
             html.append('<p class="notice">Без проверки операции · '+escape(', '.join(missed))+'</p>')
@@ -252,6 +260,8 @@ def section(data):
         for r in grouped[flow['id']]:
             label=escape(r['case'])+' · '+r['status']+(' · есть вопросы' if r['status']=='FAIL' and r['open'] else '')
             html.append(f'<details class="row"><summary>{escape(label)} · {escape(r["question"])}</summary>')
+            for key in r.get('sourceIssues',[]):
+                html.append('<p class="notice">Проверьте ссылку · '+escape(key)+'</p>')
             for field,title in [('fault','Отказ'),('persisted','Состояние'),('observed','Результат'),
                                 ('recovery','Восстановление'),('counterexample','Контрпример'),
                                 ('source','Основание'),('nextCheck','Что выяснить')]:

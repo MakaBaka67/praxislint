@@ -11,12 +11,19 @@
 3. Сформируй массив операций сам. Признаки traits выбирай только по подтверждённому механизму. Они управляют вопросами, факты каталога устанавливаются отдельно. Укажи непроверенные кандидаты явно. При отсутствии доказанной операции сохрани черновик и укажи причину. Не угадывай связь по имени обработчика.
 4. Из доверенной копии запускай команды ниже с приватными файлами в out. В комплекте навыка замени python3 praxislint.py на python3 -I scripts/runner.py. Не перезаписывай входные файлы.
 
+В одном вызове `flows` выбери максимум один из параметров `--repo`, `--operations` и `--invariants`. Для локального снимка начни с черновика с подсказками. Задай repo как путь к разрешённому корню Git, out как отдельный закрытый каталог с картой map.json. Без снимка опусти `--repo "$repo"`.
+
 ```sh
-python3 praxislint.py flows < "$out/map.json" > "$out/draft.json"
+python3 praxislint.py flows --repo "$repo" < "$out/map.json" > "$out/draft.json"
+```
+
+Сверь черновик и составь selected.json по примеру ниже. Подставь свои ID и адреса. Для ручного списка проверь каждую ссылку на обещание и этап в самом снимке. Успешная сборка не гарантирует, что указанная строка существует. Передай в stdin ту же исходную карту map.json. Для карточек гарантий замени `--operations "$out/selected.json"` на `--invariants "$out/cards.json"` в формате из раздела «Автоматическая проверка гарантий». В команде program верни `--repo "$repo"` для контроля глубины по локальному снимку. Без снимка опусти этот параметр и укажи ограничение.
+
+```sh
 python3 praxislint.py flows --operations "$out/selected.json" < "$out/map.json" > "$out/flows.json"
 python3 praxislint.py flows --operations "$out/selected.json" --html < "$out/map.json" > "$out/flows.html"
-python3 praxislint.py program --mode exhaustive --flows "$out/flows.json" --preview < "$out/map.json"
-python3 praxislint.py program --mode exhaustive --flows "$out/flows.json" < "$out/map.json" > "$out/start.json"
+python3 praxislint.py program --mode exhaustive --repo "$repo" --flows "$out/flows.json" --preview < "$out/map.json"
+python3 praxislint.py program --mode exhaustive --repo "$repo" --flows "$out/flows.json" < "$out/map.json" > "$out/start.json"
 ```
 
 Пример selected.json для вымышленной операции
@@ -28,6 +35,24 @@ python3 praxislint.py program --mode exhaustive --flows "$out/flows.json" < "$ou
 Начинай id со строчной латинской буквы, используй только строчные латинские буквы, цифры и дефис. Допустимы high, medium и low. Признаки effect, remote, retry, concurrent, queue, stream, durable, destructive, batch, handoff, artifact, scheduled обозначают эффект, внешний вызов, повтор, параллелизм, очередь фоновых задач, поток, сохранение, разрушительное действие, пакет, передачу, файл или иной читаемый артефакт и плановый запуск. Различай ожидание свободного слота и фоновую очередь. При необходимости увеличь --batch-size до охвата одной операции. По умолчанию предел 12 входов.
 
 Для завершённого состояния program добавь карту через program --flows с сохранённым состоянием на stdin. Если карта уже есть, передай полный список операций с новыми в конце. Сохрани прежние операции без изменений и в прежнем порядке. Повторно назначаются только новые операции и недостающие проверки. Для исправления прежней карты используй исходное состояние до её добавления. Требуется идентичная карта и каталог. Бюджет включает старую работу. При необходимости согласуй расширение через --extend. Обзорные ответы сохраняются. Исполнитель сценария не получает предыдущих выводов. Дополнительный проход выполняет сценарии, недостающие независимые разборы критических входов, одну проверку оставшихся известных пробелов выбранных входов и сверку выводов. Exhaustive включает в эту проверку также оставшиеся пропуски по другим входам карты. Обзоры направлений заново не запускаются. Укажи отдельно новые известные пропуски. Статус отражает всю сессию.
+
+## Сверка ссылок с локальным индексом
+
+В Exhaustive с локальным снимком до старта проверь `flowSources.open` в preview. Для каждой операции проверь обещание, все этапы и основания исключений в cycles. Проверь само место регистрации и условие вызова. Границы строк ничего не говорят о смысле доказательства.
+
+- Начинай source с относительного пути и номера строки от единицы. Допустимы `src/tasks.py:6`, `src/tasks.py:3–6`, `src/tasks.py:3-6, docs/Run book.md:1 возвращается код 2`. Для ясности отделяй пояснение пробелом. Перечисляй каждый адрес полностью. Перед пояснением запятая начинает новый адрес. Для меток со значением ставь пробел после двоеточия. Без пробела запись вроде `status:200` похожа на файл со строкой. У карточки гарантии, at и gapAt по-прежнему требуется ровно один адрес без диапазона и пояснений.
+- После ответа сверь источники результатов и связанных проверок, включая адреса в сравнении с контрактом. У отдельного вопроса nextCheck ещё нет результата. Для него после получения материала используй `program --revisit-scenarios`. Описывай границу поиска прямо в comparison, если там нет ссылки.
+- В `flowSources` поле total считает адреса, open содержит нерешённые вопросы. Ключ `batch-export/location/stage/2/1` означает первую ссылку второго этапа. Нумерация с единицы. Для case указан сценарий, для check — ключ проверки из отчёта, для cycle — цикл и фаза. Одна проверка может затронуть несколько результатов. Смотри их sourceIssues.
+- При outside сравни end с limit. При unindexed проверь ревизию и фильтры. Только при наличии разрешения добавь дополнительный файл через --support к старту и предпросмотру. При format проверь синтаксис. Если есть лишь внешний документ или нет доступа, оставь пробел. Не выдавай придуманную ссылку и не обходи ограничения.
+- Исправь карту до подключения. После начала проверки используй сохранение до неверного ответа или добавления операции. Для исходной карты либо нового индекса нужен новый старт. Не редактируй историю. Проверь связанное задание заново, сравни экспорт и вопросы на той же ревизии. У связанного результата нет замены через --revisit-scenarios.
+
+## English · Local operation review
+
+Run the commands above in a trusted distribution. In a skill replace `python3 praxislint.py` with `python3 -I scripts/runner.py`. Keep the reviewed map on stdin. Use just one input per flows invocation. Draft with --repo, then compile selected operations with --operations or promise cards with --invariants. Pass the compiled JSON to both program commands. For an authorized file with an unusual suffix add `--support "manual/sample.ext"` to preview and start. Substitute the actual path from the same commit. The examples folder and sensitive names such as key.md remain excluded.
+
+Check `flowSources.open` in the indexed Exhaustive preview before starting. Cite each promise, stage and excluded phase. Begin source with a relative file and one-based line or range, for example `api.py:1-4, docs/Run book.md:2 returns 3 items`. A comma before any prose starts a new address. Separate labels from numbers in notes with a space, as in `status: 200`. Use one plain file:line for strict at and gapAt fields. On export check result and linked check sources too. Verify meaning separately. A valid position alone does not prove a claim.
+
+For `stage/2/1`, inspect the first address of the second stage. For outside compare end to limit. For format check the address syntax. For unindexed verify the commit, permissions and index limits. Keep external or unavailable evidence open. Return to a checkpoint before the affected reply or attachment. Start again for a changed initial map or index. Never edit prior results. Use --revisit-scenarios only for standalone questions without linked checks. Re-export the same revision and compare sourceIssues and backlog questions.
 
 ## Другие пути к тому же результату
 

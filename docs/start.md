@@ -52,6 +52,8 @@ python3 praxislint.py program --revision "$revision" --html < "$out/02.json" > "
 
 Для итогового отчёта подставьте последнюю проверенную сессию. Сверьте status, completion, blockers, pathCoverage, contractCoverage и gaps, перечислите остаток. При `stopped` и `INCOMPLETE` очередь остановлена, полнота не достигнута. Храните исходные ответы и сессию для продолжения.
 
+Для исчерпывающей проверки многошаговой операции сверь [карту и ссылки](flows.md). Исправь пропуски в flowSources.open перед стартом, если источник доступен.
+
 ## English
 
 1. Extract the trusted source ZIP to a new directory outside the project. Use Python 3.10+ with the standard library. Run `python3 praxislint.py check` from the distribution root. Look for OK, rule count and digest. The reviewer reads the contract and code, checks the evidence and writes findings. The CLI never calls a model.
@@ -59,3 +61,5 @@ python3 praxislint.py program --revision "$revision" --html < "$out/02.json" > "
 3. For a first PR, follow [Quick](quick.md) manually or ask the review skill to check only new issues against the agreed base. Confirm the result on a concrete scenario. You can finish here.
 4. For team adoption, use an explicit init request. Preserve existing and nested instructions, environment rules and approvals. Save original bytes privately. Preview a minimal patch in the narrowest applicable file. Leave conflicts unresolved for the owner. Apply only with explicit permission and unchanged inputs. Repeat for an empty patch. To update, test a fresh copy alongside the old one. To remove, review the inverse patch and remove only verified additions. Preserve user edits and other skills. Check against the originals.
 5. For a full project report use Full. Choose Exhaustive for exhaustive coverage of the agreed map and revisits. Use the commands under [Full](#full) with a full local snapshot, an authorized repository root, full commit ID and fresh private output folder. Inspect the map, correct missing entries, preview and answer one job at a time. Use a new checkpoint per reply. Export the latest checkpoint. Without delegation, work alone and record unavailable independent reviews. A stopped session can still be incomplete. The detailed catalog and job protocols are in Russian.
+
+For [multi-step operations](flows.md), use the same checked map on stdin each time. First draft with `flows --repo "$repo"`. Then compile with `flows --operations "$out/selected.json"` or `flows --invariants "$out/cards.json"` alone. Check every manual operation and stage reference against the snapshot, even if compilation succeeds. Use the compiled file with `program --mode exhaustive --repo "$repo" --flows "$out/flows.json"`. For an authorized file with an unusual extension, add e.g. `--support manual/sample.ext` to both preview and start. Use a real path from that commit. Path exclusions (including examples and key.md) and size limits still apply. Record inaccessible evidence as a gap.

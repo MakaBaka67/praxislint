@@ -12,7 +12,7 @@ from praxislint import CASE_FIELDS, CASE_TITLES, guidance, ROOT, CAT, LEVELS, VE
 INIT = 'praxislint-init'
 REVIEW = 'praxislint-review'
 POLICY = 'agents/openai.yaml'
-RUNTIME = ('quick.py','discovery.py','registrations.py','assessment.py','praxislint.py','deep_audit.py','waves.py','runner.py','audit.py','audit_view.py','program.py','evidence.py','backlog.py','flows.py','activity.py','lifecycle.py','guarantees.py','evidence_requests.py','survey.py','depth.py','invariants.py','recheck.py','chains.py','revise.py','locate.py','handoff.py','continuity.py')
+RUNTIME = ('quick.py','discovery.py','registrations.py','assessment.py','praxislint.py','deep_audit.py','waves.py','runner.py','audit.py','audit_view.py','program.py','evidence.py','backlog.py','flows.py','flow_sources.py','activity.py','lifecycle.py','guarantees.py','evidence_requests.py','survey.py','depth.py','invariants.py','recheck.py','chains.py','revise.py','locate.py','handoff.py','continuity.py')
 EXTRA = ('guidance.tsv','rules.tsv','sources.tsv','examples.json')
 REVIEW_GUIDES = ('quick.md','deep.md','waves.md','audit.md','program.md','evidence.md','backlog.md','flows.md','activity.md','guarantees.md','requests.md','revise.md','matching.md')
 COMMON = ('profile.md', 'routing.md', 'report.md')

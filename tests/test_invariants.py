@@ -93,12 +93,26 @@ class Invariants(unittest.TestCase):
         bad['results'][1]['fault']=bad['results'][0]['fault']
         with self.assertRaises(ValueError):
             audit.validate_reply(j,bad)
+        # The old fixture cites two files outside this commit. Neither an
+        # accepted result nor a valid job envelope can resolve those links.
+        pending = program(program(s,[a]),report=True)
+        self.assertEqual(pending['scenarioCoverage']['open'],len(a['results']))
+        self.assertEqual({r['reason'] for r in pending['flowSources']['open']},{'unindexed'})
+        for result in a['results']:
+            result['source']='routes.py:2–3, daemon.py:1'
+        a['subjects'][0]['checks'][0]['source']='routes.py:3 observable return'
+        contract = program(program(s,[a]), report=True)
+        self.assertEqual(contract['scenarioCoverage']['open'],1)
+        self.assertEqual({r['field'] for r in contract['flowSources']['open']},
+                         {'comparison/code','comparison/docs','comparison/test'})
+        a['results'][0]['comparison']=dict(code='routes.py:3',docs='no published guide',test='daemon.py:2')
         s=program(s,[a])
         r=program(s,report=True)
         self.assertEqual(r['invariantCoverage']['assigned'],['E1'])
         self.assertEqual(r['invariantCoverage']['open'],['E2'])
         self.assertEqual(r['scenarioCoverage']['open'],0)
-        self.assertIn('test.ts:4',audit_view.render(r))
+        self.assertIn('test.ts:4',audit_view.render(contract))
+        self.assertIn('no published guide',audit_view.render(r))
         self.assertTrue(any(job['intent']=='independent' for job in s['jobs']))
 
     def test_small_scope_unknown_and_critical(self):

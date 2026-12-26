@@ -107,13 +107,15 @@ def evidence(rows):
     return ''.join(parts)
 
 
-def task_card(rows, leading):
+def task_card(rows, leading, blocked=False):
     first = rows[0]
     ids = ' · '.join(dict.fromkeys(e(row['id']) for row in rows))
     anchor = ' id="first"' if leading else ''
     parts = [f'<article class="action"{anchor}>{tag(first["priority"])} <code>{ids}</code> '
              f'· {scope(first["scope"])} · {e(first["target"])}'
              f'<h4>{e(first["cause"])}</h4><p>{e(first["consequence"])}</p>']
+    if blocked:
+        parts.append('<p class="notice">Уточните ссылки в <a href="#questions">вопросах</a> до передачи задачи.</p>')
     for key, title in [('fix', 'Что изменить'), ('acceptance', 'Приёмка')]:
         values = dict.fromkeys(e(row[key]) for row in rows)
         items = ''.join(f'<li>{value}</li>' for value in values)
@@ -186,6 +188,10 @@ def render(report):
         rows.sort(key=lambda r: r['priority'])
         tasks[key[0]].append(rows)
     ranked = sorted((rows[0] for rows in groups.values()), key=lambda r: r['priority'])
+    from flow_sources import affected
+    unresolved={ref for refs in affected(report.get('scenarioCoverage',{})).values() for ref in refs}
+    blocked={rows[0].get('key') for rows in groups.values() if any(row.get('key') in unresolved for row in rows)}
+    first=next((r for r in ranked if r.get('key') not in blocked), None)
     priority = Counter(r['priority'] for r in ranked)
     done = sum(a['reviewed'] for a in report['areas'])
     total = sum(a['total'] for a in report['areas'])
@@ -193,8 +199,10 @@ def render(report):
     status = 'Ожидаются ответы' if report['status'] == 'waiting' else 'Выдача заданий завершена'
     if 'completion' in report:
         status = {'limited':'Лимит исчерпан', 'paused':'На паузе'}.get(report['status'],status)
+    addresses=report.get('flowSources',{}).get('open',[])
+    question_count=len(other['question'])+len(addresses)
     metrics = [(f'{done} / {total}', 'Охвачено правил'), (f'{report["started"]} / {report["paths"]}', 'Путей с проверкой'),
-               (len(groups), 'Задач и предложений'), (len(other['question']), 'Открытых вопросов')]
+               (len(groups), 'Задач и предложений'), (question_count, 'Открытых вопросов')]
     cards = ''.join(f'<div><b>{e(value)}</b>{label}</div>' for value, label in metrics)
     parts = [HEAD, f'<header><b>PraxisLint · TL;DR</b><h1>Углублённый аудит</h1>'
              f'<p>Ревизия · {e(report["revision"])}</p><div class="metrics">{cards}</div>',
@@ -225,6 +233,10 @@ def render(report):
             parts.append('</details>')
         if report['limitedEvidence']:
             parts.append('<p>Есть ограничения сбора материалов. Проверьте пропущенные источники.</p>')
+    if 'flowSources' in report:
+        from flow_sources import guidance
+        refs=report['flowSources']
+        parts.append(f'<p><a href="#questions">Адреса операций · требуют сверки {len(addresses)} из {refs["total"]}</a></p>')
     if report.get('byKind'):
         final=sum(x['decided'] for x in report['byKind'].values())
         reviewed=sum(x.get('overview',False) for x in report['areas'])
@@ -239,10 +251,11 @@ def render(report):
         sc=report['scenarioCoverage']
         parts.append(f'<p><a href="#scenarios">Сценарии отказа · {sc["total"]}</a>'
                      f' · Открыты · {sc["open"]} · Без разбора входа · {len(sc["untraced"])}</p>')
-    if ranked:
-        first = ranked[0]
+    if first is not None:
         parts.append(f'<p><a href="#first">Первый приоритет · {e(first["priority"])} · {e(first["id"])}</a><br>'
                      f'{e(first["cause"])} → {e(first["consequence"])}</p>')
+    elif ranked:
+        parts.append('<p>Сначала <a href="#questions">уточните ссылки</a> затронутых задач.</p>')
     else:
         parts.append('<p>По текущим свидетельствам задач для планирования нет.</p>')
     parts.extend(['</header><nav aria-label="Разделы"><a href="#tasks">Задачи</a>'
@@ -262,10 +275,18 @@ def render(report):
             if category == 'opportunity':
                 parts.append('<p>Добровольные улучшения для уже выполненных требований.</p>')
             for rows in sorted(tasks[category], key=lambda group: group[0]['priority']):
-                parts.append(task_card(rows, rows[0] is ranked[0]))
+                parts.append(task_card(rows, rows[0] is first, rows[0].get('key') in blocked))
 
     questions, strengths = other['question'], other['strength']
-    parts.append(f'<h2 id="questions">Открытые вопросы · {len(questions)}</h2>')
+    parts.append(f'<h2 id="questions">Открытые вопросы · {question_count}</h2>')
+    if addresses:
+        parts.append('<div class="block"><h3>Ссылки на строки снимка</h3>')
+        parts.append('<p>Агент сверяет основание в той же ревизии. Проверьте и исключённые фазы, '
+                     'даже если все сценарии закрыты. Допустимый номер строки не подтверждает смысл.</p>')
+        for row in addresses:
+            parts.append(f'<p><a href="#flow-{e(row["flow"])}"><code>{e(row["key"])}</code></a>'
+                         f' · {e(guidance(row))}</p>')
+        parts.append('</div>')
     if questions:
         parts.append('<p>Уточните основания до постановки задач.</p>')
         by_area=defaultdict(list)
@@ -311,8 +332,8 @@ def render(report):
         parts.append(guarantees.section(report['guarantees'],report['guaranteeCoverage']))
     if 'scenarioCoverage' in report:
         from flows import section
-        parts.append(section(report['scenarioCoverage']))
-    parts.extend([coverage(report), '<h2 id="next">Следующие шаги</h2><div class="block>',
+        parts.append(section(report['scenarioCoverage'],report.get('flowSources',{}).get('open',[])))
+    parts.extend([coverage(report), '<h2 id="next">Следующие шаги</h2><div class="block">',
                   f'<p>{status} · Задания {e(report["used"])} / {e(report["limit"] if report["limit"] is not None else "без лимита")} · '
                   f'В работе {e(report["waiting"])} · Остаток {e(report["remaining"] if report["remaining"] is not None else "∞")}</p>'])
     if 'completion' in report:
@@ -333,10 +354,10 @@ def render(report):
     parts.append('<ol><li>Сверьте границы выборки с фактическими точками входа.</li>')
     if report['waiting']:
         parts.append('<li>Соберите оставшиеся ответы и обновите отчёт.</li>')
-    if ranked:
+    if first is not None:
         parts.append('<li>Обсудите <a href="#first">приоритетную задачу</a> с владельцем. '
                      'После изменения проверьте критерии приёмки.</li>')
-    if questions:
+    if question_count:
         parts.append('<li>Соберите недостающие свидетельства по <a href="#questions">вопросам</a>.</li>')
     if done < total or gaps or report['untouched'] or report['unavailable']:
         parts.append('<li>Выберите самый рискованный пропуск в <a href="#coverage">покрытии</a>. '

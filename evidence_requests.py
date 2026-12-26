@@ -23,6 +23,7 @@ SURFACES = {'http', 'worker', 'entry', 'command', 'delivery', 'screen', 'script'
 # Each family asks for one shared artifact or matrix with separate results per path.
 # Rule IDs are fallbacks for terse nextCheck prose, never the grouping key.
 NEEDS = {
+    'location': ('repository', '', 'Сверьте адреса операций по индексу той же ревизии. Проверьте каждый указанный элемент и повторите затронутые задания.'),
     'revision': ('review', '', 'По каждому подтверждённому наблюдению проверьте отмеченные критерии. '
                                'Передайте новую формулировку на независимую сверку.'),
     'dispute': ('review', '', 'Сопоставьте обе позиции и их источники на тех же путях. Отметьте, где вывод остаётся спорным.'),
@@ -165,6 +166,8 @@ HINTS = (
 
 
 def need(row):
+    if row['id'].startswith('location/') and row.get('flow'):
+        return 'location'
     if 'revisionNeeds' in row:
         require(row.get('status') == 'UNKNOWN' and row.get('challenge') is True,
                 'Expected a challenged unresolved observation')
@@ -208,7 +211,7 @@ def context(row, name):
         operation = text(entry.get('operation', row['target']))
         surface = operation.split()[0]
         surfaces.add(surface if surface in SURFACES else operation)
-    if name in ('other', 'verify', 'dispute', 'revision'):
+    if name in ('location', 'other', 'verify', 'dispute', 'revision'):
         return [row['target'], *sorted(row['paths'])]
     if row['scope'] != 'operation':
         return [row['target']]

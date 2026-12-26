@@ -58,7 +58,12 @@ def cycles(flow):
         require(active,'A lifecycle needs at least one applicable step')
 
 
-def summary(flow, results):
+def excluded_issues(issues, flow, cycle, phase):
+    field = 'cycle/'+cycle['id']+'/'+phase
+    return [r['key'] for r in issues if r['flow']==flow['id'] and r['field']==field]
+
+
+def summary(flow, results, issues=()):
     by_case={r['case']:r for r in results}
     for cycle in flow.get('cycles',[]):
         steps=[]
@@ -66,7 +71,12 @@ def summary(flow, results):
             case=cycle['id']+'/'+phase
             step=cycle['steps'][phase]
             if 'excluded' in step:
-                steps.append(dict(phase=phase,status='N/A',**step))
+                keys = excluded_issues(issues, flow, cycle, phase)
+                if keys:
+                    steps.append(dict(phase=phase,status='UNKNOWN',reportedStatus='N/A',
+                                      open=True,sourceIssues=keys,**step))
+                else:
+                    steps.append(dict(phase=phase,status='N/A',**step))
             else:
                 row=by_case[case]
                 steps.append(dict(case=case,phase=phase,status=row['status'],open=row['open'],
@@ -74,7 +84,7 @@ def summary(flow, results):
         yield dict(flow=flow['id'],id=cycle['id'],kind=cycle['kind'],name=cycle['name'],steps=steps)
 
 
-def section(flow,results):
+def section(flow,results,issues=()):
     status={r['case']:r['status']+(' · есть вопросы' if r['open'] and r['status']=='FAIL' else '') for r in results}
     parts=[]
     for cycle in flow.get('cycles',[]):
@@ -84,6 +94,9 @@ def section(flow,results):
             label=('N/A · '+step['excluded']+' · '+step['source'] if 'excluded' in step
                    else step['stage']+' · '+', '.join(step['paths']))
             key=cycle['id']+'/'+phase
+            keys = excluded_issues(issues, flow, cycle, phase)
+            if keys:
+                label='UNKNOWN · Проверьте основание исключения · '+', '.join(keys)
             if key in status:
                 label=status[key]+' · '+label
             parts.append('<li>'+escape(phase+' · '+label)+'</li>')
