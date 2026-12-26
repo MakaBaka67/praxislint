@@ -13,6 +13,10 @@ description: PraxisLint для плана, самопроверки, PR или M
 
 Для одной темы и Standard достаточно ручной проверки по выбранным границам. Для Deep, Full и Exhaustive проверь [доступность источников и распределение работы](references/program.md). Для назначения с lens следуй указанному направлению. Сохраняй все обоснованные замечания, даже если в краткий отчёт попадает только часть.
 
+Deep, Full, Exhaustive · до старта сверь unconfirmed и mapReview в `program --preview` по [карте](references/deep.md). Проверь пропуски даже при пустом списке. Повтори после правок.
+
+Deep, Full, Exhaustive · before starting, check unconfirmed and mapReview in `program --preview` against the [map](references/deep.md). Look for missed inputs even with an empty list. Repeat after edits.
+
 При работе с локальной картой Exhaustive проверь [ссылки](references/flows.md) в flowSources.open до старта и после экспорта. Закрой пробелы только по источникам той же ревизии.
 
 **Local Exhaustive review.** Check [operation references](references/flows.md) in flowSources.open before starting and after export. Verify sources against the same revision.

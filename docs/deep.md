@@ -8,6 +8,33 @@
 2. Сгруппируй входы по операции с наблюдаемым исходом. Раздели варианты с разными обещаниями или владельцами. Укажи компонент, действие, входные ID, эффект, точки передачи, источник и риск с причиной. Добавь отсутствующие операции по коду. Сохрани каждый исходный ID один раз, в том числе у отложенных. Для ложного кандидата укажи основание исключения. Не выводи в отчёт длинный реестр однотипных маршрутов.
 3. Ранжируй по последствиям, охвату и возможности восстановления. Неизвестный риск выясни отдельно. Сначала возьми наиболее дорогой отказ. Следующий проход начни с ещё не охваченного семейства операций. Зарезервируй время на проверку выводов. Выбор одного варианта не закрывает группу.
 
+## Проверка карты перед стартом / Map review
+
+В Deep, Full и Exhaustive выполни `program --preview` с [параметрами запуска](program.md). Поле `unconfirmed` перечисляет ключи путей, где у операции нет заявления проверяющего об источнике. Ссылка из автопоиска или доступность файла в inventoryCheck этого не заменяет. Пустой список не доказывает точность или полноту. Один источник операции снимает пометку со всех её путей. Этот список не проверяет номера строк, смысл ссылок или причины исключений. Проверь их отдельно. При `mapReview.empty=true` в карте нет путей, даже если все кандидаты исключены. `excludedEntries` считает исключённые ID.
+
+1. Независимо ищи пропуски по контрактам и реальным точкам вызова. Сверь каждый путь с привязкой и эффектом. Для подтверждённой операции добавь в её объект в `audit.operations` четыре поля из примера ниже. Укажи один адрес вида путь:строка в снимке, наблюдаемый исход, риск (high, medium, low или unknown) и его основание. Раздели разные эффекты. Не копируй пример в карту проекта.
+2. Для пропуска создай отдельную операцию с `entries: []`, непустым `paths` с собственным именем пути вне E+цифры и теми же четырьмя полями. Ложный ID убери из entries и paths, удали опустевшую операцию и добавь запись в верхний массив `excluded`, как во втором примере. Сохрани inventory и inventoryDigest без изменений.
+3. При сомнениях оставь автоматического кандидата с непустым entries без этих четырёх полей. Если пропуск ещё не доказан, зафиксируй его как открытый вопрос вне карты. Операция с пустым entries требует подтверждения. После правок проверь привязки и пересобери связанные [сценарии](flows.md), затем повтори preview до выдачи заданий. Зафиксируй остаток при частичном старте. После старта сохрани исходную карту для продолжения.
+
+For Deep, Full and Exhaustive run `program --preview` with the [startup options](program.md). The same `unconfirmed` path keys appear on export when a reviewer has supplied no operation source. A discovery address or readable file in inventoryCheck does not count. An empty list proves neither truth nor completeness. One operation source clears the flag for every path in that operation. Check line numbers, meaning and exclusion reasons separately. `mapReview.empty` means there are no paths, including after excluding all candidates. `excludedEntries` counts excluded IDs.
+
+1. Independently search for missed inputs using contracts and call sites. Check the binding and effect of every path. For each verified operation in `audit.operations`, add the four fields illustrated below using one path:line address in the snapshot, observable outcome, risk (high, medium, low or unknown) and rationale. Separate distinct effects. Use actual evidence.
+2. Add a missed operation with `entries: []`, a nonempty `paths` list with a custom name outside E+digits and the same four fields. Remove false IDs from entries and paths, delete any now empty operation and append an exclusion to the top-level `excluded` array as in the second example. Preserve inventory and inventoryDigest.
+3. Leave all four fields absent for uncertain automatic candidates with nonempty entries. Keep possible omissions as open questions outside the map until verified. Operations with empty entries require confirmation. After edits recheck bindings, rebuild associated [flows](flows.md) and preview again before assigning work. Disclose gaps if proceeding with partial coverage. Preserve the starting map for resume.
+
+Один элемент audit.operations / One audit.operations item
+
+```json
+{"component":"reader","operation":"show","entries":["E1"],"paths":["E1"],
+ "source":"tool.py:32","effect":"Print the selected row","risk":"low","reason":"Local read only"}
+```
+
+Один элемент excluded / One excluded item
+
+```json
+{"entries":["E2"],"source":"examples.py:8","reason":"Example only, no runtime binding"}
+```
+
 ## Проход и сверка
 
 Для каждой выбранной операции проследи вызов от входа до эффекта. Сопоставь штатный исход и отказ по обе стороны границы ответственности. Проверь, что увидит вызывающий и что останется после восстановления. Применяй [профиль](profile.md) отдельно к разным обещаниям. Читай точные требования через индекс references/index.md. Перепроверь наиболее дорогие выводы на ограничивающем условии или встречном примере.

@@ -35,10 +35,19 @@ python3 praxislint.py map "$repo" "$revision" > "$out/map.json"
 python3 praxislint.py evidence --repo "$repo" --revision "$revision" > "$out/evidence.json"
 ```
 
+Deep, Full, Exhaustive · перед стартом проверьте unconfirmed и mapReview в preview. У подтверждённой операции в audit.operations заполните source, effect, risk и reason по исходникам. Повторите preview после правок.
+
+Deep, Full, Exhaustive · check unconfirmed and mapReview in preview before starting. For verified operations in audit.operations supply source, effect, risk and reason from the snapshot. [Check for missing inputs](deep.md) and repeat preview after edits.
+
 Сверьте [карту](deep.md) с реальными входами, добавьте пропущенные пути. Для ссылки на файл используйте один адрес вроде `README.md:12`. Не соединяйте несколько адресов запятой в строке пути. Проверьте в preview поля missing и unresolved.
 
 ```sh
 python3 praxislint.py program --mode full --revision "$revision" --repo "$repo" --evidence "$out/evidence.json" --width 1 --preview < "$out/map.json"
+```
+
+Сверьте карту и повторите preview после правок. Review the map and preview again after edits.
+
+```sh
 python3 praxislint.py program --mode full --revision "$revision" --repo "$repo" --evidence "$out/evidence.json" --width 1 < "$out/map.json" > "$out/01.json"
 ```
 

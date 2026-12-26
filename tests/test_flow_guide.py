@@ -38,14 +38,14 @@ class FlowGuide(unittest.TestCase):
         self.assertEqual([suffix for _, suffix in steps],
                          [f' > "$out/{name}"' if name else '' for name in expected])
         with tempfile.TemporaryDirectory() as out:
-            def run(step, *extra, ok=True):
+            def run(step, *extra, ok=True, error=None):
                 args = [v.replace('$repo', self.root).replace('$out', out)
                         for v in shlex.split(steps[step][0])]
                 result = subprocess.run([sys.executable, 'praxislint.py', *args, *extra],
                                         input=json.dumps(plan), text=True, capture_output=True)
                 self.assertEqual(result.returncode == 0, ok, result.stderr)
                 if not ok:
-                    self.assertIn('Invalid supporting file' if step==3 else 'not allowed with argument',
+                    self.assertIn(error or ('Invalid supporting file' if step==3 else 'not allowed with argument'),
                                   result.stderr)
                 return result.stdout
 
@@ -73,3 +73,15 @@ class FlowGuide(unittest.TestCase):
             for name in blocked:
                 run(3, '--support', name, ok=False)
             run(1, '--repo', self.root, ok=False)
+
+            op = next(row for row in plan['audit']['operations'] if row['component']=='routes.py')
+            key = op['entries'][0]
+            self.assertIn(key, json.loads(run(3))['unconfirmed'])
+            op.update(source='routes.py:1', effect='call save and return 1', risk='unknown',
+                      reason='save implementation absent')
+            run(3, ok=False, error='Wrong map or stale business operation index')
+            Path(out, 'flows.json').write_text(run(1))
+            preview = json.loads(run(3))
+            self.assertEqual(preview['unconfirmed'], ['E1'])
+            self.assertNotIn(key, preview['unconfirmed'])
+            self.assertTrue(json.loads(run(4))['jobs'])

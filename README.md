@@ -64,6 +64,10 @@ python3 -m benchmark.trial prepare parcel "$out/study"
 
 ## Запуск из доверенной копии
 
+Deep, Full, Exhaustive · До старта сверьте [карту входов](docs/deep.md) в `program --preview`. Проверьте unconfirmed и mapReview, даже если все файлы доступны.
+
+Deep, Full, Exhaustive · [Review the input map](docs/deep.md) in `program --preview` before starting. Inspect unconfirmed and mapReview even if all files are available.
+
 Для отдельной проверки регистрации команд, маршрутов и действий интерфейса доступен [map --registrations](docs/deep.md). Эксперимент читает также HTML и сохраняет базовые идентификаторы входов.
 
 Python 3.10+ со стандартной библиотекой. Команды выполняются из корня. Команды quick, map, evidence и flows с --repo читают локальный Git-снимок. Для эксперимента benchmark.trial prepare создаёт отдельный локальный репозиторий, а benchmark.window сохраняет приватный снимок для чтения. Агент или человек проверяет факты и свидетельства.

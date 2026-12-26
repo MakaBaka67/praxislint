@@ -236,6 +236,13 @@ def add_promises(state):
     return tasks
 
 
+def unconfirmed_paths(paths):
+    # Discovery supplies a path address. Only the operation carries a
+    # reviewer's declaration, whose accuracy still needs independent review.
+    return [path['key'] for path in paths.values()
+            if not path.get('context',{}).get('source')]
+
+
 def preview(state):
     counts=Counter(t['intent'] for t in state['queue'])
     limit=state['limit']
@@ -243,13 +250,26 @@ def preview(state):
     sources={}
     if 'depthPlan' in state and 'flows' in state:
         sources['flowSources']=flow_sources.check_map(state['flows'],state['depthPlan']['bounds'])
+    plan=state['plan']
+    paths=audit.mapped_paths(plan)
+    if state['mode'] in ('deep','full','exhaustive'):
+        sources['unconfirmed']=unconfirmed_paths(paths)
+        sources['mapReview']=dict(
+            empty=not paths,
+            excludedEntries=sum(len(item['entries']) for item in plan.get('excluded',[])),
+            guidance='Check for missed inputs even if unconfirmed is empty. Verify every path, '
+                     'source line and exclusion before declaring source, effect, risk and reason '
+                     'on audit.operations. Keep doubts open.',
+            guidanceRu='Ищите пропуски даже при пустом unconfirmed. Перед заполнением source, effect, '
+                       'risk и reason в audit.operations сверьте каждый путь, строку и исключение. '
+                       'Сохраните открытые вопросы.')
     return dict(**sources,inventoryCheck=state.get('inventoryCheck'),findingLimit=None,
                 depth=depth.preview(state['depthPlan']) if 'depthPlan' in state else None,
                 available=available,scenarios=state.get('flows',{}).get('scenarios',0),
                 initialOverflow=0 if limit is None else max(0,state['initial']-available),
                 initialWaves=(state['initial']+state['width']-1)//state['width'],
                 mode=state['mode'],revision=state['plan']['audit']['revision'],
-                paths=len(audit.mapped_paths(state['plan'])),critical=state['critical'],
+                paths=len(paths),critical=state['critical'],
                 reused=state['reused'],initial=dict(counts),initialTotal=state['initial'],
                 width=state['width'],limit=state['limit'],batchSize=state['batchSize'],
                 additional='coverage follow-up and verification depend on evidence')
@@ -792,8 +812,7 @@ def export(state,data,rules):
                 else 'COMPLETE')
     # A mapped candidate still requires human confirmation that it is a real input.
     inventory=state['plan']['inventory'].get('stats',{})
-    unconfirmed=[p['key'] for p in audit.mapped_paths(state['plan']).values()
-                 if not p.get('context',{}).get('source')]
+    unconfirmed=unconfirmed_paths(audit.mapped_paths(state['plan']))
     sources=(state['sources'] or {}).get('stats',{})
     history=(state['sources'] or {}).get('history')
     stats=None

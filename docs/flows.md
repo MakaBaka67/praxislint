@@ -23,6 +23,13 @@ python3 praxislint.py flows --repo "$repo" < "$out/map.json" > "$out/draft.json"
 python3 praxislint.py flows --operations "$out/selected.json" < "$out/map.json" > "$out/flows.json"
 python3 praxislint.py flows --operations "$out/selected.json" --html < "$out/map.json" > "$out/flows.html"
 python3 praxislint.py program --mode exhaustive --repo "$repo" --flows "$out/flows.json" --preview < "$out/map.json"
+```
+
+Сверь unconfirmed и mapReview с [картой](deep.md). При изменении карты проверь заново ID и адреса, обнови выборку и пересобери flows в новых файлах. Прежний индекс привязан к старой карте. Повтори preview перед стартом.
+
+Check unconfirmed and mapReview against the [map](deep.md). After any map edit, recheck IDs and addresses, update your selection and rebuild flows into fresh files. The previous index is tied to the old map. Preview again before starting.
+
+```sh
 python3 praxislint.py program --mode exhaustive --repo "$repo" --flows "$out/flows.json" < "$out/map.json" > "$out/start.json"
 ```
 

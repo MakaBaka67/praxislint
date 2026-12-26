@@ -6,7 +6,15 @@
 
 ```sh
 python3 praxislint.py evidence --repo "$repo" --revision "$revision" --base "$base" > "$out/evidence.json"
-python3 praxislint.py program --mode exhaustive --evidence "$out/evidence.json" < "$out/map.json" > "$out/start.json"
+python3 praxislint.py program --mode exhaustive --revision "$revision" --repo "$repo" --evidence "$out/evidence.json" --preview < "$out/map.json"
+```
+
+Сверьте [карту](deep.md) по unconfirmed и mapReview. Повторите preview после правок. Для нескольких шагов учтите [сценарии](flows.md) в обеих командах программы.
+
+Check unconfirmed and mapReview against the [map](deep.md). Preview again after edits. For multiple steps include [flows](flows.md) in both program commands.
+
+```sh
+python3 praxislint.py program --mode exhaustive --revision "$revision" --repo "$repo" --evidence "$out/evidence.json" < "$out/map.json" > "$out/start.json"
 ```
 
 ## Как использовать подсказки
