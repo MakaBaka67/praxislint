@@ -128,6 +128,27 @@ def missing(row):
     return f'Без PASS или FAIL · MUST {e(row["missingMust"])} · SHOULD {e(row["missingShould"])}'
 
 
+def mandate_section(sheet):
+    parts = ['<h2 id="mandates">Обязательные проверки</h2>']
+    if sheet['reviewed']:
+        parts.append(f'<p>Сверка источников · {e(sheet["review"])}</p>')
+    else:
+        parts.append('<p class="notice">Сверьте карту и поздние требования после последнего ответа '
+                     'через <code>program --mandates</code>.</p>')
+    for item in sheet['items']:
+        origin = 'Исходная проверка' if item['origin'] == 'initial' else 'Добавлено по ходу аудита'
+        parts.append(f'<article><h3>{e(item["id"])} · {e(item["target"])} {tag(item["status"])}</h3>'
+                     f'<p class="meta">{origin} · {e(item["source"])}</p><code>{e(item["command"])}</code>')
+        if 'goals' in item:
+            parts.append('<p><b>Цели</b> · ' + ' · '.join(map(e, item['goals'])) + '</p>')
+        for key, label in [('stop', 'Условия остановки'), ('static', 'Статический разбор'),
+                           ('result', 'Результат'), ('external', 'Нужное свидетельство')]:
+            if key in item:
+                parts.append(f'<p><b>{label}</b> · {e(item[key])}</p>')
+        parts.append('</article>')
+    return ''.join(parts)
+
+
 def coverage(report):
     rules = defaultdict(list)
     gaps = defaultdict(list)
@@ -221,6 +242,11 @@ def render(report):
         parts.append(f'<p>Входы без PASS или FAIL · {len(report["noDecision"])}'
                      f' · Только одно правило · {len(report["singleCheck"])}'
                      f' · Кандидаты автоматической карты · {len(report["unconfirmed"])}</p>')
+        if 'mandates' in report:
+            sheet = report['mandates']
+            review = 'сверено' if sheet['reviewed'] else 'требуется сверка'
+            parts.append(f'<p><a href="#mandates">Обязательные проверки · {len(sheet["items"])}</a>'
+                         f' · {review} · Без проверки {e(sheet["open"])} · Неизвестно {e(sheet["uncertain"])}</p>')
         if 'expected' in report:
             ledger = report['expected']
             parts.append(f'<details><summary>Ожидаемые проверки · {ledger["total"]} · '
@@ -331,6 +357,19 @@ def render(report):
             parts.append(f'<details class="block"><summary>{title} · {len(other[key])}</summary>'
                          f'{evidence(other[key])}</details>')
 
+    if report.get('causeIndex'):
+        parts.append('<details class="block"><summary>Причины до отбора · '
+                     f'{len(report["causeIndex"])}</summary>'
+                     '<p>Авторские наблюдения. Передачу проверяйте по бэклогу.</p>')
+        for row in report['checks']:
+            entry = report['causeIndex'].get(row['key'])
+            if entry:
+                parts.append(f'<p><code>{e(entry["ref"])}</code> · {e(row["target"])} · '
+                             f'{e(row["source"])} · {e(entry["cause"])} · {e(entry["consequence"])} · '
+                             f'{e(DECISIONS.get(row.get("decision"), "Нет независимого решения"))}</p>')
+        parts.append('</details>')
+    if 'mandates' in report:
+        parts.append(mandate_section(report['mandates']))
     if 'taskQuality' in report:
         stats=report['taskQuality']
         parts.append(f'<p>Независимая проверка задач · подтверждено '

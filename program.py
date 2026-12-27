@@ -69,7 +69,7 @@ def traces(ordered,required,size,shared):
 
 
 def start(plan, mode='deep', limit=None, width=None, size=None, critical=None, project=None,
-          sources=None, reuse=None, repo=None, support=None):
+          sources=None, reuse=None, repo=None, support=None, mandates=None):
     require(isinstance(mode,str) and mode in LIMITS,'Unknown mode')
     require(support is None or (repo is not None and mode=='exhaustive' and isinstance(support,list)),
             'Use --support with exhaustive and --repo')
@@ -145,6 +145,7 @@ def start(plan, mode='deep', limit=None, width=None, size=None, critical=None, p
             queue.extend(dict(role='practice',intent='materials',areas=['API'],contracts=part)
                          for part in chunks(links,size))
             state['initial']=len(queue)
+    expected.set_mandates(state, mandates)
     return state
 
 
@@ -271,6 +272,8 @@ def preview(state):
                        'Сохраните открытые вопросы.')
     if state.get('objectCoverage'):
         sources['expected'] = expected.ledger(state)
+    if 'mandates' in state:
+        sources['mandates'] = expected.mandate_coverage(state)
     return dict(**sources,inventoryCheck=state.get('inventoryCheck'),findingLimit=None,
                 depth=depth.preview(state['depthPlan']) if 'depthPlan' in state else None,
                 available=available,scenarios=state.get('flows',{}).get('scenarios',0),
@@ -774,6 +777,35 @@ def path_coverage(state, report):
             for k,p in paths.items()]
 
 
+def cause_ref(report, row, claim):
+    """Stable through independent review and a bounded edit, local to this check."""
+    anchor = [report[k] for k in ('projectId', 'revision', 'digest')]
+    anchor.extend(row[k] for k in ('key', 'scope', 'target', 'paths', 'id', 'source'))
+    anchor.extend(claim[k] for k in ('cause', 'consequence'))
+    return row['key'] + '@' + fingerprint(anchor)[:20]
+
+
+def cause_index(report, rows):
+    """Keep the author’s observations separate from the projected checks.
+
+    A pending draft is useful to a solo reviewer. Never republish a disputed
+    fix as a proposal, even if the independent objection is being edited.
+    """
+    checks = {r['key']: r for r in report['checks']}
+    index = {}
+    for claim in rows:
+        if claim['category'] not in audit.ACTION:
+            continue
+        key = claim['key']
+        row = checks[key]
+        entry = dict(ref=cause_ref(report, row, claim), cause=claim['cause'],
+                     consequence=claim['consequence'])
+        if row.get('decision') == 'pending' and not row.get('heldBy'):
+            entry['draft'] = {k: claim[k] for k in ('priority', 'fix', 'acceptance')}
+        index[key] = entry
+    return index
+
+
 def export(state,data,rules):
     report=evaluated(state,data,rules)
     report['unavailable']=[i['reply']['unavailable'] for i in unresolved(state)]
@@ -831,6 +863,13 @@ def export(state,data,rules):
         uncertain=uncertain or bool(details['open'] or unassigned)
     if report.get('expected',{}).get('open'):
         reasons.append(dict(reason='unstartedObjects',count=report['expected']['open']))
+    if 'mandates' in state:
+        sheet = report['mandates'] = expected.mandate_coverage(state)
+        if not sheet['reviewed']:
+            reasons.append(dict(reason='mandateReview'))
+        if sheet['open']:
+            reasons.append(dict(reason='openMandates', count=sheet['open']))
+        uncertain = uncertain or sheet['uncertain']
     completion=('PAUSED' if state['paused'] else 'INCOMPLETE' if reasons else
                 'COMPLETE_WITH_GAPS' if uncertain or report['gaps'] or not report['paths']
                 else 'COMPLETE')
@@ -872,6 +911,8 @@ def export(state,data,rules):
                   projectId=(state['project'] or {}).get('id'),
                   sourceStats=(state['sources'] or {}).get('stats'),
                   excluded=state['plan'].get('excluded',[]))
+    report['causeIndex'] = cause_index(report, rows)
+    report['causeDigest'] = fingerprint(report['causeIndex'])
     return report
 
 
@@ -934,9 +975,17 @@ def remember_legacy_paths(state,report):
         state['boundPartitions']=paths
 
 
-def program(payload,replies=(),*,pause=False,resume=False,extend=None,report=False,expected_revision=None,
+def program(payload,replies=(),*,pause=False,resume=False,extend=None,report=False,expected_revision=None,mandates=None,
             expected_map=None,estimate=False,retry=False,flows=None,conflicts=False,bind=None,revisit=False,questions=False,**options):
     check_context(payload,expected_revision,expected_map,options)
+    if mandates is not None and isinstance(payload,dict) and 'format' in payload:
+        require(not (pause or resume or replies or report or estimate or options or retry or conflicts
+                     or bind is not None or revisit or questions or flows is not None or extend is not None),
+                'Reconcile mandates alone on the latest checkpoint')
+        state=checked_session(payload)
+        expected.set_mandates(state, mandates, payload['seal'])
+        state['seal']=fingerprint(state)
+        return state
     if revisit or questions:
         require(not (revisit and questions),'Select one recovery phase')
         require(isinstance(payload,dict) and payload.get('format')==FORMAT
@@ -975,7 +1024,7 @@ def program(payload,replies=(),*,pause=False,resume=False,extend=None,report=Fal
     require(not (pause and resume),'Use either pause or resume')
     if 'format' not in payload:
         require(not (replies or report or resume or retry or extend is not None),'Start a session first')
-        state=start(payload,**options)
+        state=start(payload,mandates=mandates,**options)
         if flows is not None:
             attach_flows(state,flows,False)
         if estimate:
@@ -1043,6 +1092,8 @@ def configure(actions):
                         help='Print one outstanding job. Requires --revision, --expect-map and any attached --project')
     parser.add_argument('--mode',choices=LIMITS)
     parser.add_argument('--solo',action=Once,type=Path,help='Compact current-wave search replies from one reviewer')
+    parser.add_argument('--mandates',action=Once,type=Path,
+                        help='Register required checks at startup or reconcile them on a saved session')
     parser.add_argument('--expect-map',action=Once,type=Path,help='Compare the current map and its policy with a saved session')
     parser.add_argument('--revision',action=Once,help='Check the intended snapshot and any attached --project before continuing')
     parser.add_argument('--repo')
@@ -1180,7 +1231,7 @@ def command(args):
                           args.revision,project)
     options={k:getattr(args,k) for k in ('mode','limit','width','size','critical','repo','support')
              if getattr(args,k) is not None}
-    for name in ('project','evidence','reuse','flows'):
+    for name in ('project','evidence','reuse','flows','mandates'):
         path=getattr(args,name)
         if path:
             obj=read(path)

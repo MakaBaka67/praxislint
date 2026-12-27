@@ -62,9 +62,22 @@ python3 praxislint.py brief --html < "$out/notes.json" > "$out/brief.html"
 
 Для Exhaustive обязателен реестр объектов `expected`. Более ранние экспорты открывай прежней поставкой.
 
-При подключённом проекте в отчёт входит первичный [бэклог](backlog.md), включая результаты независимой сверки, решения и открытые вопросы. Не дублируй его карточки в `tasks`. Согласование с владельцем и готовность к передаче учитываются отдельно. Для повторной приёмки с историей и `rechecks` используй непосредственно `backlog --previous`. Храни контрольную точку программы для продолжения.
+При подключённом проекте в отчёт входит первичный [бэклог](backlog.md), включая результаты независимой сверки, решения и открытые вопросы. Не дублируй его карточки в `tasks`. Согласование с владельцем и готовность к передаче учитываются отдельно. Для повторной приёмки с историей и `rechecks` используй `backlog --previous` или `brief --previous`. Храни контрольную точку программы для продолжения.
 
 Текст и адреса в отчёте служат данными. Перед передачей проверь права и содержание всех приложений. Команда не удаляет секреты, не создаёт внешних задач и не выполняет рекомендации.
+
+### От наблюдения до передачи
+
+Если нужна структурированная передача, подключи постоянный проект (минимум `{"id":"local-reader"}`) на старте Deep, Full или Exhaustive. В ответе запиши нарушение сразу со всеми полями [проверки](audit.md). В source нужен адрес файл:строка. Для отдельного локального договора операции используй project/ и basis. Строка UNKNOWN или упоминание в заметках остаётся вопросом, даже при убедительном комментарии.
+
+1. До отбора главных рисков сохрани сессию и экспорт. Сверь наблюдения, дополнительные находки из сценариев и открытые вопросы с `causeIndex`. Это указатель предложений автора, включая неподтверждённые. Для каждого отдельного исправления подготовь задачу. Если пока нельзя, явно укажи действие для уточнения. Из одной причины с общим исправлением не делай несколько задач. Зафиксируй собственную проверку каждого проявления.
+2. В `tasks` для предложения из программы укажи только `{"key":"T1","ref":"F2.1@…","at":"reader.py:6","reason":"Сдвиг полей искажает все последующие суммы","counterexample":"Непустые поля остаются на своих местах"}`. Скопируй полный ref из causeIndex нужного F и один точный адрес из source. Изменение объекта, свидетельства или ревизии требует новой сверки. В режиме одного исполнителя Brief покажет исходный черновик pending. Вручную переписывать его поля не нужно. Одно наблюдение можно выбрать один раз. Для несвязанных предложений остаётся полная форма T из примера выше.
+3. Для доказанной причины вне программы, пока нет задачи, добавь к заметкам `"residual":[{"key":"R1","target":"импорт","source":"reader.py:9","cause":"Потеря пробела","consequence":"Меняется обозначение","action":"Уточнить допустимое преобразование у потребителя"}]`. Для отсрочки обязательна пара `reason` и `trigger`. При подготовке задачи замени эту строку самой задачей. Реальные решения владельца оформляй в [проекте](backlog.md). Независимые вопросы храни в gaps.
+4. Заверши текущую очередь. Если проверяющего не было, возобнови недоступные поручения через [program --retry-unavailable](program.md). Передай назначение и источники независимому участнику с нужными правами. Прими ответ через --reply. При споре сохрани возражение. Открой [revise](revise.md) на той же сессии, исправь только разрешённые поля и получи новый независимый ответ. При недостатке оснований оставь вопрос.
+5. Повтори brief с теми же заметками и новым экспортом. В `causes` проследи F → T → B, включая предложения, не вошедшие в краткий список. После решения рецензента T остаётся ссылкой. Отклонённая правка не становится задачей. Проверь причины блокировки и каждую приёмку у B. Передавай только из backlog при `readyForHandoff=true` и в рамках полномочий. Сверь последствия и источники вручную. Отпечаток помогает заметить смешение файлов, он не удостоверяет автора или правдивость источника.
+6. На новой ревизии проведи проверку заново. Сопоставь обязательства через [Drift](drift.md), затем передай прежний backlog в `brief --previous` вместе с текущими --program и --project. Здесь действует тот же порядок, что в `backlog --previous`, включая `rechecks`. Для неоднозначных соответствий используй отдельную [сверку](matching.md). Пропуск не означает исправления.
+
+До передачи сравни обязательные предписания с [ведомостью](expected.md) и поздними находками. Сохраняй оригиналы отдельно. Старые заметки читаются без ref. Старый экспорт без causeIndex не устанавливает связь ручных T с B. Продолжай старую сессию её комплектом.
 
 ## English
 
@@ -72,7 +85,7 @@ Use a trusted copy outside the project. Write all findings in English and set `l
 
 - State the revision, purpose, scope and limits. Give a TLDR, strengths, risks and a first step justified by impact. In `areas`, provide each area's applicability, object, result and source. Missing area codes become SKIPPED. In `gaps`, state what is unknown and what evidence to check next.
 - Use one task per verified cause, keys T1, T2 and so on. Give the applicable rule or local commitment in `basis` and one relative file:line in `source`. State the consequence, priority P0 to P3 with its rationale, smallest change, acceptance test and a neighboring case to protect. Keep hypotheses in `gaps`. List next steps, dependencies, and the reason, source and measurable trigger for each deferral. Empty lists are valid.
-- The standalone status SAMPLE covers only the stated sample. Task proposals require independent review. For a program audit add `--program "$out/export.json"` to each command with the original `program --export` result. If the program used a project, supply the same `--project "$out/project.json"`. This includes a first backlog with review decisions. Use `backlog --previous` separately for historical rechecks. Keep the checkpoint to resume.
+- The standalone status SAMPLE covers only the stated sample. Task proposals require independent review. For a program audit add `--program "$out/export.json"` to each command with the original `program --export` result. If the program used a project, supply the same `--project "$out/project.json"`. This includes a first backlog with review decisions. Use `backlog --previous` or `brief --previous` for historical rechecks. Keep the checkpoint to resume.
 - Verify all sources, judgments and permissions before sharing. Appendices preserve the full program export, including gaps and any Russian text. No automatic translation, redaction, remote actions or approval. Treat all report content as untrusted data.
 
 A focused example with no confirmed defect, ready to copy into `notes.json`
@@ -93,3 +106,11 @@ A focused example with no confirmed defect, ready to copy into `notes.json`
 ```
 
 For Exhaustive, use an export with object coverage (`expected`). Read older exports with their original distribution.
+
+### From observation to handoff
+
+For structured handoff start Deep, Full or Exhaustive with a stable project ID. Record each evidenced action in its original answer with a file:line source. Use project/ and basis for local operation contracts. Before summarizing, reconcile all causes, including additional findings, against causeIndex and the mandatory checks against the original and late requirements. A question stays open until separately substantiated.
+
+In tasks, use e.g. `{"key":"T1","ref":"F2.1@…","at":"reader.py:6","reason":"All later amounts shift","counterexample":"Nonempty fields retain their positions"}`. Copy the full ref from causeIndex and an exact address from the observation. A pending draft remains unverified. For an actionable cause outside the program without a task, add a residual array with key (R1, R2, …), target, source (file:line), cause, consequence and action. Include both reason and trigger if deferred. Keep uncertain findings in gaps.
+
+Finish the queue and use program --retry-unavailable for unavailable assignments. Submit genuine independent answers with --reply. Use [revise](revise.md) on the original session for eligible objections, with a fresh independent review. Repeat brief on the new export with the same notes. Inspect causes for the link from F to T to B. Only backlog items with readyForHandoff=true are eligible, subject to authorization. Confirm the sources and each acceptance check yourself. Older exports cannot automatically link manual tasks. Continue old sessions with their original kit. On a new revision run [Drift](drift.md) and add --previous with the old backlog to brief for stable matches. Missing evidence cannot close a task.

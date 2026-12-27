@@ -3,8 +3,11 @@ from collections import Counter, defaultdict
 from copy import deepcopy
 
 import audit
+import depth
+import evidence
 import praxislint as pl
 from assessment import PRECEDENCE, array, fields, match, obligations, require, strings, text
+from discovery import fingerprint
 
 
 def targets(plan):
@@ -98,6 +101,104 @@ def outstanding(ledger):
                 if 'obligation' in cell:
                     gap['obligation'] = cell['obligation']
                 yield gap
+
+
+MANDATE = 'id source target command'
+MANDATE_FIELDS = {
+    'UNSTARTED': '', 'SKIPPED': 'result', 'N/A': 'result',
+    'UNKNOWN': 'result goals stop static external', 'CHECKED': 'result goals stop static',
+}
+
+
+def mandate_rows(items, previous=(), origin=None, bounds=None):
+    """One requirement per object. The coordinator owns the substantive conclusions."""
+    prior = {row['id']: row for row in previous}
+    result, seen = {}, set()
+    for item in array(items):
+        require(isinstance(item, dict), 'Expected a mandatory check')
+        status = item.get('status', 'UNSTARTED')
+        require(isinstance(status, str) and status in MANDATE_FIELDS, 'Invalid mandate status')
+        fields(item, MANDATE + ' ' + MANDATE_FIELDS[status], 'origin status')
+        ref = tuple(text(item[k]) for k in MANDATE.split())
+        key, _, _, command = ref
+        require(key not in result and ref[1:] not in seen and key == item['id'],
+                'Duplicate or invalid mandate')
+        seen.add(ref[1:])
+        depth.location(item['source'], bounds)
+        old = prior.pop(key, None)
+        if old:
+            require(all(old[k] == item[k] for k in MANDATE.split()),
+                    'Keep mandate identity. Record a new requirement separately')
+            require(status != 'UNSTARTED' or old['status'] == 'UNSTARTED',
+                    'A previously recorded result cannot be unstarted')
+        found = old['origin'] if old else origin or item.get('origin')
+        require(found in ('initial', 'late') and item.get('origin', found) == found,
+                'Invalid mandate origin')
+        row = dict(deepcopy(item), origin=found, status=status)
+        if status != 'UNSTARTED':
+            text(row['result'])
+        if status in ('UNKNOWN', 'CHECKED'):
+            require(strings(row['goals']), 'List the goals of the required check')
+            text(row['stop'])
+            require(text(row['static']) != command, 'Explain what the command covers')
+        if status == 'UNKNOWN':
+            text(row['external'])
+        result[key] = row
+    require(not prior, 'Include every previously registered mandate')
+    return list(result.values())
+
+
+def set_mandates(state, document, seal=None):
+    """Attach a baseline or reconcile all known requirements at an exact checkpoint."""
+    if document is None:
+        kinds = {'documentation', 'instructions', 'ci', 'process'}
+        sources = (state['sources'] or {}).get('sources', [])
+        if state['mode'] != 'quick' and (any(s['kind'] in kinds for s in sources) or
+                any(kinds & evidence.path_kinds(p) for p in state.get('depthPlan', {}).get('bounds', {}))):
+            state['mandates'] = dict(items=[])
+        return
+    require(state['mode'] != 'quick', 'Quick covers the diff and its direct effects only')
+    fields(document, 'revision items' if seal is None else 'revision items seal',
+           '' if seal is None else 'review')
+    require(document['revision'] == state['plan']['audit']['revision'], 'Wrong mandate revision')
+    if seal is not None:
+        require(document['seal'] == seal, 'Stale mandate review')
+    rows = mandate_rows(document['items'], state.get('mandates', {}).get('items', []),
+                        'initial' if seal is None else 'late', state.get('depthPlan', {}).get('bounds'))
+    state['mandates'] = dict(items=rows)
+    if 'review' in document:
+        state['mandates'].update(review=text(document['review']), reviewedAt=review_point(state))
+
+
+def review_point(state):
+    # History is append-only. A later answer, scenario map or reconciliation needs a fresh review.
+    return fingerprint([len(state['history']), state.get('flows'), state.get('guarantees')])
+
+
+def mandate_summary(rows, review):
+    counts = Counter(r['status'] for r in rows)
+    return dict(items=rows, counts=dict(counts), review=review, reviewed=review is not None,
+                open=counts['UNSTARTED'] + counts['SKIPPED'], uncertain=counts['UNKNOWN'])
+
+
+def mandate_coverage(state):
+    sheet = state['mandates']
+    review = sheet.get('review') if sheet.get('reviewedAt') == review_point(state) else None
+    return mandate_summary(sheet['items'], review)
+
+
+def validate_mandates(report):
+    if 'mandates' not in report:
+        return
+    sheet = report['mandates']
+    fields(sheet, 'items counts review reviewed open uncertain')
+    rows = mandate_rows(sheet['items'])
+    review = None if sheet['review'] is None else text(sheet['review'])
+    require(fingerprint(sheet) == fingerprint(mandate_summary(rows, review)), 'Invalid mandate totals')
+    if sheet['open'] or not sheet['reviewed']:
+        require(report['completion'] in ('PAUSED', 'INCOMPLETE'), 'Outstanding mandatory checks')
+    if sheet['uncertain']:
+        require(report['completion'] != 'COMPLETE', 'Missing external evidence')
 
 
 def solo(state, packet):

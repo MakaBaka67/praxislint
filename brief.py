@@ -18,7 +18,7 @@ STATUS = ('PAUSED', 'INCOMPLETE', 'COMPLETE_WITH_GAPS', 'COMPLETE')
 
 
 def validate_notes(notes, codes):
-    fields(notes, 'format lang revision scope limits tldr keep risks first areas gaps tasks roadmap')
+    fields(notes, 'format lang revision scope limits tldr keep risks first areas gaps tasks roadmap', 'residual')
     require(notes['format'] == NOTES, 'Expected ' + NOTES)
     require(notes['lang'] in ('ru', 'en'), 'Use ru or en for lang')
     for field in ('revision', 'scope', 'limits', 'tldr', 'first'):
@@ -32,12 +32,15 @@ def validate_notes(notes, codes):
         text(finding)
     keys = set()
     for task in array(notes['tasks']):
-        fields(task, TASK)
+        fields(task, 'key ref at reason counterexample' if isinstance(task, dict) and 'ref' in task else TASK)
         for value in task.values():
             text(value)
         key = task['key']
         require(re.fullmatch('T[1-9][0-9]*', key) and key not in keys, 'Expected unique T1, T2, ...')
         keys.add(key)
+        if 'ref' in task:
+            location(task['at'])
+            continue
         require(task['priority'] in ('P0', 'P1', 'P2', 'P3'), 'Expected P0 to P3')
         location(task['source'])
     roadmap = notes['roadmap']
@@ -49,7 +52,121 @@ def validate_notes(notes, codes):
             text(value)
 
 
-def attach(data, report, project, rules, codes):
+def reconcile(data):
+    """Derive the disposition from checks and backlog, never from a writer's flag."""
+    import program
+    from discovery import fingerprint
+
+    report = data.get('program', {})
+    board = data.get('backlog', {})
+    evidence = {}
+    for item in board.get('items', []):
+        for row in item['evidence']:
+            if row['category'] != 'initiative':
+                key = text(row.get('key'))
+                require(key not in evidence, 'Ambiguous backlog reference')
+                evidence[key] = item
+    checks = {}
+    for row in report.get('checks', []):
+        require(isinstance(row, dict), 'Expected check')
+        key = text(row.get('key'))
+        require(key not in checks, 'Repeated check reference')
+        checks[key] = row
+    index = report.get('causeIndex', {})
+    require(isinstance(index, dict) and index.keys() <= checks.keys(), 'Invalid cause index')
+    if 'causeIndex' in report or 'causeDigest' in report:
+        require('causeIndex' in report and report.get('causeDigest') == fingerprint(index),
+                'Changed cause index. Export again')
+        required = {k for k, r in checks.items()
+                    if 'cause' in r or r.get('challenge') or r.get('heldBy')}
+        require((evidence.keys() | required) <= index.keys(), 'Missing action observation')
+    aliases = {}
+    standalone = []
+    for task in data['tasks']:
+        if 'ref' in task:
+            ref = task['ref']
+            require(ref not in aliases, 'Repeated proposal')
+            aliases[ref] = task
+        else:
+            standalone.append(dict(task, readyForHandoff=False))
+    data['tasks'] = standalone
+    causes = []
+    seen = set()
+
+    def remember(row):
+        key = tuple(text(row[k]) for k in ('target', 'cause', 'consequence'))
+        require(key not in seen, 'Repeated cause. Use one task or distinguish the objects and effects')
+        seen.add(key)
+
+    for key, claim in index.items():
+        row = checks[key]
+        fields(claim, 'ref cause consequence', 'draft')
+        for name in ('cause', 'consequence'):
+            text(claim[name])
+            require(row.get(name, claim[name]) == claim[name], 'Cause mismatch')
+        require(all(k in row for k in ('scope', 'target', 'paths', 'id', 'source'))
+                and claim['ref'] == program.cause_ref(report, row, claim), 'Changed observation')
+        task = aliases.pop(claim['ref'], None)
+        link = {k: row[k] for k in ('key', 'scope', 'target', 'paths', 'id', 'source')}
+        link.update(ref=claim['ref'], cause=claim['cause'], consequence=claim['consequence'],
+                    review=row.get('decision') or 'unchecked')
+        if task:
+            require(re.search(r'(?<![\w./-])' + re.escape(task['at']) + r'(?![0-9])',
+                              text(row['source'])), 'Address absent from this observation')
+            link.update(proposal=task['key'], reason=task['reason'], at=task['at'])
+        if 'draft' in claim:
+            draft = claim['draft']
+            fields(draft, 'priority fix acceptance')
+            require(row.get('decision') == 'pending' and row.get('category') == 'question'
+                    and not row.get('heldBy') and draft['priority'] in ('P0','P1','P2','P3'),
+                    'Unexpected pending proposal')
+            text(draft['fix'])
+            text(draft['acceptance'])
+            if task:
+                basis = row.get('basis') or row.get('obligation')
+                standalone.append(dict(task, **draft, target=row['target'], source=task['at'],
+                                       basis=row['id'] + (' · ' + compact(basis) if basis else ''),
+                                       cause=claim['cause'], consequence=claim['consequence'],
+                                       readyForHandoff=False))
+        if key in evidence:
+            item = evidence[key]
+            link.update(backlogKey=item['key'], state='ready' if item['readyForHandoff'] else 'held',
+                        blockers=item['handoffBlockers'], acceptance=row['acceptance'])
+        elif row.get('category') == 'question':
+            link.update(state='clarify' if row.get('decision') == 'disputed' else 'open',
+                        action=text(row.get('nextCheck')))
+        else:
+            link.update(state='no-project', action='program --project')
+        causes.append(link)
+        # Several checks can legitimately support the same root cause.
+        seen.add(tuple(text(link[k]) for k in ('target', 'cause', 'consequence')))
+    require(not aliases, 'Unknown or stale proposal reference. Check the object and revision')
+    picked = set()
+    residual_keys = set()
+    for task in standalone:
+        if 'ref' in task:
+            identity = tuple(text(task[k]) for k in ('target', 'cause', 'consequence'))
+            require(identity not in picked, 'Duplicate proposal for the same effect')
+            picked.add(identity)
+        else:
+            remember(task)
+            causes.append(dict(key=task['key'], target=task['target'], source=task['source'],
+                               cause=task['cause'], consequence=task['consequence'], state='proposal'))
+    for row in array(data.pop('residual', [])):
+        fields(row, 'key target source cause consequence action', 'reason trigger')
+        for value in row.values():
+            text(value)
+        location(row['source'])
+        require(re.fullmatch('R[1-9][0-9]*', row['key']) and row['key'] not in residual_keys,
+                'Expected unique R1, R2, ...')
+        residual_keys.add(row['key'])
+        remember(row)
+        require(('trigger' in row) == ('reason' in row), 'A deferral needs both reason and trigger')
+        causes.append(dict(row, state='deferred' if 'trigger' in row else 'open'))
+    data['causes'] = causes
+
+
+def attach(data, report, project, rules, codes, previous):
     require(isinstance(report, dict) and report.get('format') == 'praxislint-report-1'
             and report.get('mode') in ('quick', 'standard', 'deep', 'full', 'exhaustive')
             and report.get('completion') in STATUS, 'Expected program --export')
@@ -86,25 +203,28 @@ def attach(data, report, project, rules, codes):
                 'Supply the original --project for this program')
         # Let the existing review gate handle disputed claims, open questions and merges.
         try:
-            data['backlog'] = backlog.build(report, project)
+            data['backlog'] = backlog.build(report, project, previous)
         except (AttributeError, KeyError, TypeError, IndexError) as exc:
             raise ValueError('Malformed program or project') from exc
+    if 'mandates' in report:
+        from expected import validate_mandates
+        validate_mandates(report)
     data.update(program=deepcopy(report), completion=report['completion'])
 
 
-def build(notes, report=None, project=None):
+def build(notes, report=None, project=None, previous=None):
     rules = pl.load()[2]
     codes = list(dict.fromkeys(r['id'].split('-')[0] for r in rules))
     validate_notes(notes, codes)
     data = deepcopy(notes)
     data.update(format=FORMAT, digest=pl.digest(), completion='SAMPLE',
                 areas={code: notes['areas'].get(code, 'SKIPPED') for code in codes})
-    for task in data['tasks']:
-        task['readyForHandoff'] = False
+    require(previous is None or project is not None, 'Use --previous with --project')
     if report is not None:
-        attach(data, report, project, rules, codes)
+        attach(data, report, project, rules, codes, previous)
     else:
         require(project is None, 'Use --project only with --program')
+    reconcile(data)
     return data
 
 
@@ -135,6 +255,33 @@ def sections(data):
     yield label('Главные риски', 'Main risks'), listing(data['risks'])
     yield label('Направления в выборке', 'Sample by area'), list(data['areas'].items())
     yield label('Пробелы и следующие проверки', 'Gaps and next checks'), listing(data['gaps'])
+    if data['causes']:
+        rows = []
+        for cause in data['causes']:
+            link = [cause['key'], cause.get('proposal'), cause.get('backlogKey'), cause['state']]
+            detail = [cause.get('id'), cause['target'], compact(cause['paths']) if cause.get('paths') else '',
+                      cause['source'], cause['cause'], cause['consequence'], cause.get('review'),
+                      cause.get('reason'), cause.get('trigger'), cause.get('action'),
+                      *cause.get('blockers', [])]
+            rows.append((' → '.join(filter(None, link)), ' · '.join(filter(None, detail))))
+        yield label('Причины и передача', 'Causes and handoff'), rows
+    if report and 'causeIndex' not in report:
+        yield label('Прежний экспорт', 'Legacy export'), [('', label(
+            'Нет индекса причин. Сверьте исходные ответы с вопросами в прежней поставке.',
+            'No cause index. Check original replies against questions in the original kit.'))]
+    if report and report.get('missingVerdicts'):
+        yield label('Продолжить сверку', 'Resume review'), [('', label(
+            'Завершите текущую очередь. Для недоступных поручений используйте program --retry-unavailable, затем --reply с независимым ответом.',
+            'Finish the queue. Retry unavailable jobs with program --retry-unavailable, then --reply with independent evidence.'))]
+    if report and any(row.get('revisionNeeds') for row in report['checks']):
+        yield label('Вернуть на уточнение', 'Return for clarification'), [('', label(
+            'Откройте revise на исходной сессии. Для исправленной задачи нужна новая независимая сверка.',
+            'Run revise on the original session. Edited tasks require fresh independent review.'))]
+    if report and 'mandates' in report:
+        register = report['mandates']
+        yield label('Обязательные проверки', 'Mandatory checks'), [
+            ('reviewed', compact(register['reviewed'])), ('review', register.get('review') or '—'),
+            *((entry['id'], compact(entry)) for entry in register['items'])]
     yield label('Предложения', 'Proposals'), [
         ('', label('Требуется независимая проверка. Решение остаётся за владельцем.',
                    'Independent review required. The owner decides whether to proceed.')),
@@ -171,13 +318,15 @@ def sections(data):
         yield label('Покрытие программы', 'Program coverage'), coverage
     if 'backlog' in data:
         board = data['backlog']
+        if board['comparison']['previous']:
+            yield label('Повторная приёмка', 'Rechecks'), [('comparison', compact(board['comparison']))]
         for item in board['items']:
             card = [('readyForHandoff', compact(item['readyForHandoff'])),
                     ('lane', item['lane']), ('decision', compact(item['decision']))]
             card.extend(('handoffBlockers', reason) for reason in item['handoffBlockers'])
             for observation in item['evidence']:
                 card.extend((k, observation[k]) for k in (
-                    'id', 'target', 'source', 'priority', 'cause', 'consequence', 'fix',
+                    'key', 'id', 'target', 'source', 'priority', 'cause', 'consequence', 'fix',
                     'acceptance', 'verification', 'counterexample') if k in observation)
             yield item['key'], card
         yield label('Открытые вопросы программы', 'Open program questions'), listing([
@@ -196,7 +345,7 @@ def markdown(data):
     for title, pairs in sections(data):
         lines.extend(['## ' + title, ''])
         for key, value in pairs:
-            lines.append('- ' + ('**' + key + '** · ' if key else '') + backlog.literal(value))
+            lines.append('- ' + ('**' + backlog.literal(key) + '** · ' if key else '') + backlog.literal(value))
         lines.append('')
     for name, raw in appendices(data):
         fence = '`' * max(3, 1 + max(map(len, re.findall('`+', raw)), default=0))
@@ -229,9 +378,11 @@ def html(data):
 
 
 def configure(actions):
+    from program import Once
     cli = actions.add_parser('brief', help='Render engineering notes and optional program coverage')
-    cli.add_argument('--program', type=Path, help='JSON from program --export')
-    cli.add_argument('--project', type=Path, help='Original project JSON for that program')
+    cli.add_argument('--program', type=Path, action=Once, help='JSON from program --export')
+    cli.add_argument('--project', type=Path, action=Once, help='Original project JSON for that program')
+    cli.add_argument('--previous', type=Path, action=Once, help='Previous backlog for this project')
     output = cli.add_mutually_exclusive_group()
     output.add_argument('--html', action='store_true')
     output.add_argument('--markdown', action='store_true')
@@ -245,5 +396,5 @@ def command(args):
         require(isinstance(value, dict), 'Expected a JSON object')
         return value
 
-    data = build(pl.strict_json(sys.stdin.read()), read(args.program), read(args.project))
+    data = build(pl.strict_json(sys.stdin.read()), read(args.program), read(args.project), read(args.previous))
     return html(data) if args.html else markdown(data) if args.markdown else data
