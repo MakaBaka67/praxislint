@@ -140,3 +140,60 @@ class RequestsTest(unittest.TestCase):
                 er.build(data,dict(answer,materials=[dict(materials[0],indices=indices)]))
         with self.assertRaises(ValueError):
             er.build(dict(data,questions=data['questions'][::-1]),answer)
+
+class BriefAddresses(unittest.TestCase):
+    def test_missing_and_received_in_same_request(self):
+        data = snapshot(*[question('TST-001', 'CI') for i in range(8)])
+        initial = er.build(data)
+        answer = dict(snapshot=initial['snapshot'], materials=[
+            dict(indices=[0, 4, 6, 7], source='private-ref', environment='test'),
+            dict(indices=[0], source='other-ref', environment='lab')])
+        result = er.build(data, answer)
+        req, = result['requests']
+        rendered = er.brief(result)
+        self.assertIn('На сверку · questions[0,4,6–7]', rendered)
+        self.assertIn('Без материала · questions[1–3,5]', rendered)
+        self.assertEqual(rendered.count(req['ask']), 1)
+        self.assertNotIn('private-ref', rendered)
+        self.assertEqual(req['questions'], data['questions'])
+        self.assertEqual(req['key'], initial['requests'][0]['key'])
+        self.assertEqual(result['snapshot'], initial['snapshot'])
+
+    def test_all_received_do_not_repeat_request(self):
+        data = snapshot(question('TST-001', 'CI'))
+        result = er.build(data, dict(snapshot=er.build(data)['snapshot'], materials=[
+            dict(indices=[0], source='ref', environment='test')]))
+        rendered = er.brief(result)
+        self.assertIn('На сверку · questions[0]', rendered)
+        self.assertNotIn(result['requests'][0]['ask'], rendered)
+        self.assertNotIn('Без материала · questions', rendered)
+        self.assertIn('questions[0]', er.html(result))
+
+    def test_unknown_check_keeps_internal_note_separate(self):
+        note = 'PRIVATE_NOTE <em>draft</em>'
+        data = snapshot(question('custom/evidence', note))
+        result = er.build(data)
+        request, = result['requests']
+        self.assertEqual(request['evidence'], 'other')
+        self.assertNotIn('PRIVATE_NOTE', request['ask'])
+        self.assertNotIn('PRIVATE_NOTE', er.brief(result))
+        self.assertNotIn('PRIVATE_NOTE', str(result['summary']))
+        self.assertEqual(request['questions'][0]['nextCheck'], note)
+        self.assertIn('PRIVATE_NOTE', er.markdown(result))
+        self.assertIn('&lt;em&gt;', er.html(result))
+        self.assertNotIn('<em>draft', er.html(result))
+
+    def test_detailed_action_only_addresses_open_indices(self):
+        data = snapshot(question('TST-001', 'CI'), question('TST-001', 'CI'))
+        initial = er.build(data)
+        req, = initial['requests']
+        for indices in ([0], [0, 1]):
+            result = er.build(data, dict(snapshot=initial['snapshot'], materials=[
+                dict(indices=indices, source='ref', environment='test')]))
+            for view in (er.html, er.markdown):
+                text = view(result)
+                if indices == [0]:
+                    self.assertIn('Без материала · questions[1] · '+req['ask'], text)
+                else:
+                    self.assertNotIn(req['ask'], text)
+                    self.assertIn('Сверьте полученные материалы', text)

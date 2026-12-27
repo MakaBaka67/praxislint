@@ -262,7 +262,7 @@ def build(data, answers=None):
             ask = ('Сверьте адреса операций и исключений по разрешённому снимку той же ревизии. '
                    'Проверьте каждый указанный элемент и повторите затронутые задания.')
         if name == 'other':
-            ask = 'Уточните источник для проверки · ' + ' '.join(extra.split())[:200]
+            ask = 'Сверьте исходный вопрос и уточните, какое свидетельство требуется.'
         rank = min(map(priority, rows), key=ORDER.index)
         key = 'R-' + fingerprint([snapshot, name, recipient, scope, area, extra])[:16]
         requests.append(dict(key=key, priority=rank, sourceType=source, recipient=recipient,
@@ -338,15 +338,46 @@ def references(request):
                                       q.get('decision'), q.get('heldBy'), q['target'], *q['paths'], q.get('gapAt')])), q
 
 
+def addresses(indices):
+    """Inclusive ranges in the original snapshot, independent of sorted request order."""
+    spans = []
+    for index in sorted(indices):
+        if spans and index == spans[-1][1] + 1:
+            spans[-1][1] = index
+        else:
+            spans.append([index, index])
+    return 'questions[' + ','.join(str(a) if a == b else f'{a}–{b}' for a, b in spans) + ']'
+
+
+def collection_steps(group, by_key):
+    """A reference calls for local review. Only unanswered indices need collection."""
+    received = []
+    pending = defaultdict(list)
+    for key in group['requests']:
+        request = by_key[key]
+        received.extend(row['index'] for row in request['materials'])
+        if request['awaiting']:
+            pending[request['ask']].extend(request['awaiting'])
+    if received:
+        yield 'На сверку · ' + addresses(received)
+    for ask, indices in pending.items():
+        yield 'Без материала · ' + addresses(indices) + ' · ' + ask
+
+
+INDEX = 'Индексы questions исходного списка с нуля. Диапазоны включают обе границы.'
+
+
 def brief(data):
     lines=['# Сбор свидетельств', '', literal(summary(data)), '', NOTICE, '',
            'Сначала сверьте уже доступные материалы. Запрашивайте только недостающие сведения.',
            '', 'Срез · '+literal(data['snapshot'])]
+    by_key = {r['key']: r for r in data['requests']}
+    if data['summary']:
+        lines.extend(['', INDEX])
     for group in data['summary']:
-        if not group['awaiting']:
-            continue
-        lines.extend(['', '## '+audience(group)+' · без материала '+str(group['awaiting']), ''])
-        lines.extend('- '+literal(ask) for ask in group['needs'])
+        status = 'без материала '+str(group['awaiting']) if group['awaiting'] else 'материалы на сверку'
+        lines.extend(['', '## '+audience(group)+' · '+status, ''])
+        lines.extend('- '+literal(step) for step in collection_steps(group, by_key))
     return '\n'.join(lines)+'\n'
 
 
@@ -356,6 +387,14 @@ def materials(request):
             yield f"questions[{row['index']}] · {ref['environment']} · {ref['source']}"
 
 
+def current_step(request):
+    if not request['awaiting']:
+        return 'Сверьте полученные материалы с каждым исходным вопросом.'
+    if request['materials']:
+        return 'Без материала · ' + addresses(request['awaiting']) + ' · ' + request['ask']
+    return request['ask']
+
+
 def markdown(data):
     lines = ['# Запросы свидетельств', '', literal(summary(data)), '', NOTICE]
     if data['summary']:
@@ -363,7 +402,7 @@ def markdown(data):
     for group in data['summary']:
         lines.append(f"- {counts(group)} · первый запрос {literal(group['first'])}")
     for request in data['requests']:
-        lines += ['', '## ' + literal(title(request)), '', literal(request['ask']), '']
+        lines += ['', '## ' + literal(title(request)), '', literal(current_step(request)), '']
         lines.extend('- На сверку · '+literal(ref) for ref in materials(request))
         for ref, q in references(request):
             lines.append('- ' + literal(ref) + ' — ' + literal(q['nextCheck']))
@@ -375,17 +414,18 @@ def html(data):
             '<header><h1>Запросы свидетельств</h1>', escape(summary(data)), '</header>',
             f'<p class="notice">{NOTICE}</p>']
     if data['summary']:
-        page.append('<h2>С чего начать</h2><article>')
+        by_key = {r['key']: r for r in data['requests']}
+        page.append('<h2>С чего начать</h2><article><p>'+INDEX+'</p>')
         for group in data['summary']:
             page.append(f'<details class="row"><summary>{escape(counts(group))} · '
                         f'Без материала {group["awaiting"]}</summary>')
-            page.extend('<p>'+escape(ask)+'</p>' for ask in group['needs'])
+            page.extend('<p>'+escape(step)+'</p>' for step in collection_steps(group, by_key))
             page.append('<nav>'+''.join(f'<a href="#{key}">{n}</a>'
                        for n,key in enumerate(group['requests'],1))+'</nav></details>')
         page.append('</article>')
     for request in data['requests']:
         page += [f'<article id="{escape(request["key"])}"><div class="meta">', escape(title(request)), '</div>',
-                 '<h3>', escape(request['ask']), '</h3><details><summary>',
+                 '<h3>', escape(current_step(request)), '</h3><details><summary>',
                  f"Вопросов · {len(request['indices'])} · ", escape(', '.join(request['rules'])), '</summary>']
         for ref in materials(request):
             page.append('<p>Материал на сверку · '+escape(ref)+'</p>')
