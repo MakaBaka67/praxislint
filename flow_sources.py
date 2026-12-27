@@ -10,6 +10,8 @@ import evidence
 # coordinates. Never fall back to a basename or a path suffix in that explanation.
 LINE = re.compile(r'([1-9][0-9]{0,7})(?:[-–]([1-9][0-9]{0,7}))?(?=$|\s|[.](?:\s|$))')
 JOIN = re.compile(r'^(?:и|and)\s+')
+# Only a delimiter can consume leading spaces. The first path is literal.
+SEPARATOR = re.compile(r'[,;]\s*')
 # A bare filename can be a valid address. Times and duration labels in
 # trailing prose are not file coordinates. Keep malformed paths visible too.
 CITATION = re.compile(
@@ -31,8 +33,7 @@ def looks_like_address(item, bounds, *, prose=False):
 def addresses(value, bounds):
     """Yield a range or None per item. Commas in a trailing note are prose."""
     note = False
-    for part in re.split('[,;]', value):
-        item = part.strip()
+    for item in SEPARATOR.split(value):
         if note and not looks_like_address(item, bounds):
             continue
         note = False
@@ -152,8 +153,8 @@ def check_map(document, bounds, results=(), checks=()):
         # Comparison notes can describe a search boundary without citing
         # a file. Check explicit addresses without requiring a made-up one.
         for kind, note in result.get('comparison', {}).items():
-            if any(looks_like_address(part.strip(), bounds, prose=True)
-                   for part in re.split('[,;]', note)):
+            if any(looks_like_address(part, bounds, prose=True)
+                   for part in SEPARATOR.split(note)):
                 check(key, 'comparison/'+kind, note)
         for ref in result['refs']:
             if (key, ref) not in seen:

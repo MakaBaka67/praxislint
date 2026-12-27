@@ -58,6 +58,10 @@ python3 praxislint.py brief --html < "$out/notes.json" > "$out/brief.html"
 
 ### Статус и передача
 
+Когда важны пробелы и границы строк, проверь исходный JSON. В текстовых полях Markdown переводы строк, возвраты каретки и табуляции показаны как `\n`, `\r` и `\t`. Обратная косая черта удваивается. Для сравнения нескольких пробелов открой HTML или исходный файл.
+
+Входы из `map` — кандидаты. Счётчик `inventory.stats.unsupportedPathEntries` отмечает входы с путями вне допустимого набора, например с `[id]` или `@`. Такие пути требуется проверить вручную. Не сокращай путь до похожего имени. Укажи пробел в gaps и точный разрешённый адрес в отдельной приватной заметке. Не объявляй проверку завершённой и не подставляй другую строку в T.
+
 На входе `praxislint-notes-1`, на выходе `praxislint-brief-1`. Для отдельной выборки в JSON выводятся статус SAMPLE и `sampleWarning`. В HTML и Markdown предупреждение видно в разделе TLDR.
 
 Оформленные вручную карточки T… имеют `readyForHandoff=false`. Передай их на независимую проверку вместе с основаниями. Самостоятельно менять флаг нельзя. CLI проверяет форму. Смысл, независимость проверки, доступность источника и верность приоритета проверяют люди или агенты.
@@ -118,6 +122,10 @@ A focused example with no confirmed defect, ready to copy into `notes.json`
 For Exhaustive, use an export with object coverage (`expected`). Read older exports with their original distribution.
 
 ### From observation to handoff
+
+Check the original JSON for significant whitespace. Markdown shows line breaks, carriage returns and tabs as `\n`, `\r` and `\t` and doubles backslashes. Use HTML or the source file to compare repeated spaces.
+
+A map entry can be outside the supported path grammar. Check `inventory.stats.unsupportedPathEntries`, for example with `[id]` or `@` in a path. Review the full address manually in a private note, keep the gap visible and never substitute a similar path to create a proposal.
 
 For structured handoff start Deep, Full or Exhaustive with a stable project ID. Record each evidenced action in its original answer with a file:line source. Use project/ and basis for local operation contracts. Before summarizing, reconcile all causes, including additional findings, against causeIndex and the mandatory checks against the original and late requirements. A question stays open until separately substantiated.
 

@@ -112,6 +112,17 @@ class BriefBinding(unittest.TestCase):
         self.assertEqual([row['source'] for row in data['tasks']], ['client:4', 'worker:4'])
         self.assertFalse(any(task['readyForHandoff'] for task in data['tasks']))
 
+    def test_equivalent_sets_of_lines_in_draft_proposals(self):
+        first = dict(action(), source='client:4–6')
+        for other, same in [('client:4, client:5-6', True), ('client:4, client:6', False)]:
+            second = dict(first, id=custom()['id'], basis=custom()['basis'], source=other)
+            notes, report = self.select(self.pending([first, second]), 'client:4', 'client:6')
+            if same:
+                with self.assertRaisesRegex(ValueError, 'Duplicate proposal'):
+                    brief.build(notes, report, self.project)
+            else:
+                self.assertEqual(len(brief.build(notes, report, self.project)['tasks']), 2)
+
     def test_choosing_different_lines_is_not_a_second_proposal(self):
         first = dict(action(), source='client:4–6, guide:2 · seen once')
         duplicate = dict(first, id=custom()['id'], basis=custom()['basis'],

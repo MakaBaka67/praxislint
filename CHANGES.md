@@ -4,6 +4,8 @@
 
 ## Изменения
 
+- При неоднозначном входе сверьте исходную карту до переноса решения или подтверждения исправления. После противоречия на той же ревизии [Drift](docs/drift.md) требует нового основания. Поздние обязательства попадают в ведомость Exhaustive даже при неизвестной применимости. Приостановленная правка удерживает свой дубль. В Markdown переносы строк внутри полей показаны как `\n`.
+
 - Новое решение владельца по задаче B требует сверки объекта. Запишите `scope` из `ownerScope` только после подтверждения. См. [переход со старых данных](docs/backlog.md). Одинаковая работа по разным правилам удерживается до независимой сверки. Проверьте каждое проявление после объединения.
 - [Brief](docs/brief.md) проверяет полный адрес и сохраняет прежнюю причину при позднем обязательстве. Для старого `ref` повторите экспорт и выберите новую ссылку после сверки компонента и основания. Перепроверьте условия и все зарегистрированные цели [обязательств](docs/expected.md).
 
@@ -45,6 +47,8 @@ python3 praxislint.py program --export < "$out/paused.json" > "$out/partial.json
 Для запуска нужен синтаксис Python 3.10+, для чтения снимка нужен Git с --no-lazy-fetch. Испытания ограничены локальной средой macOS. Поддержка всех версий Python, ОС, оболочек, средств установки и автоматического запуска агентами не установлена. Сборка из доверенного Git-репозитория командой `python3 release.py /path/to/new-directory` берёт только последний локальный коммит, игнорирует незакоммиченные правки и создаёт два архива с SHA256SUMS.
 
 ## English
+
+Resolve ambiguous inputs before carrying decisions or accepting repairs. Drift needs a fresh baseline after conflicting results for the same revision. Exhaustive tracks late obligations even when applicability is uncertain. A suspended remedy also holds its duplicate. Markdown shows line breaks within fields as `\n`.
 
 Re-export old program states on copies. Verify the component, contract and full source address before choosing a new task reference. A late obligation can suspend an observation while preserving its history. Identical work across rules requires independent review. For new owner decisions on B items, record `scope` from the reviewed item's `ownerScope` only after explicit approval. Check `lane`, `reviewReasons` and `readyForHandoff` before using the result.
 

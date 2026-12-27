@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 
 import backlog
+import continuity
 import flow_sources
 import guarantees
 import praxislint as pl
@@ -55,13 +56,9 @@ def subjects(row, project_id):
         fields(group, 'operation stage condition promise source checks')
         subject['guarantee'] = list(guarantees.identity(group))
     for entry in entries or [None]:
-        scoped = dict(row, paths=[entry['key']] if entry else [],
-                      profile=dict(entries=[entry] if entry else []))
         obj = dict(subject)
         if entry:
-            operation, label, source = backlog.entry_keys(scoped)[0]
-            component = text(entry['component']) if 'component' in entry else None
-            obj['entry'] = dict(component=component, operation=operation, label=label, source=source)
+            obj['entry'] = continuity.entry_address(entry)
         yield identity(project_id, obj), obj, entry and entry['key']
 
 
@@ -119,11 +116,13 @@ def uncertainty(row, observation):
         return 'unknown'
 
 
-def snapshot(report, project_id):
+def snapshot(report, project_id, ambiguous=None):
     require(isinstance(report, dict) and report.get('format', 'praxislint-report-1') ==
             'praxislint-report-1', 'Expected audit or program export')
     require(report.get('projectId') in (None, project_id), 'Wrong project')
     validate_projection(report)
+    if ambiguous is None:
+        ambiguous = continuity.ambiguities(report)
     revision, digest = text(report.get('revision')), text(report.get('digest'))
     scenario = report.get('scenarioCoverage', {})
     require(isinstance(scenario, dict), 'Invalid scenario coverage')
@@ -141,9 +140,8 @@ def snapshot(report, project_id):
             record = records.setdefault(key, dict(subject=obj, revision=revision, digest=digest,
                                                    evidence=[], status=observation['status']))
             proofs = record['evidence']
-            if path and not obj['entry']['component']:
-                record['reason'] = 'identity_unknown'
-            elif proofs and proofs[0].get('path') != path:
+            if path and (not obj['entry']['component'] or fingerprint(obj['entry']) in ambiguous
+                         or (proofs and proofs[0].get('path') != path)):
                 record['reason'] = 'identity_unknown'
             elif proofs and any(proofs[0].get(k) != observation.get(k)
                                 for k in ('status', 'level', 'basis', 'obligation')):
@@ -182,7 +180,7 @@ def history(previous, project_id):
     if previous.get('format') != FORMAT:
         revision, _, records = snapshot(previous, project_id)
         return revision, records
-    fields(previous, 'format projectId revision previousRevision digest counts items seal')
+    fields(previous, 'format projectId revision previousRevision digest counts items seal', 'ambiguousEntries')
     require(previous['projectId'] == project_id, 'Wrong project')
     require(previous['seal'] == fingerprint({k:v for k,v in previous.items() if k != 'seal'}),
             'Drift snapshot changed. Rebuild from the original reports')
@@ -199,9 +197,13 @@ def history(previous, project_id):
             validate_record(before, key, project_id)
         # Carry a conclusive reference through any number of gaps. It is
         # never presented as an observation of a later revision.
-        if item['transition'] == 'same_revision_conflict':
+        if current.get('reason') == 'identity_unknown':
+            records[key] = current
+        elif item['transition'] == 'same_revision_conflict' or (
+                current.get('reason') == 'conflict' and before and before['revision'] == current['revision']):
             records[key] = dict(current, status='UNKNOWN', reason='conflict')
-        elif current['status'] in UNRESOLVED and before and before['status'] in DECIDED:
+        elif current['status'] in UNRESOLVED and before and (
+                before['status'] in DECIDED or before.get('reason') == 'identity_unknown'):
             records[key] = before
         else:
             records[key] = current
@@ -241,7 +243,14 @@ def build(report, project, previous=None):
     backlog.validate_project(project)
     project_id = project['id']
     previous_revision, old = history(previous, project_id)
-    revision, digest, new = snapshot(report, project_id)
+    require(isinstance(report, dict), 'Expected audit or program export')
+    ambiguous = continuity.ambiguities(report)
+    if previous:
+        ambiguous.update(strings(previous.get('ambiguousEntries', [])))
+    # Before this field existed the collision was recorded only as a reason.
+    ambiguous.update(fingerprint(r['subject']['entry']) for r in old.values()
+                     if r.get('reason') == 'identity_unknown' and 'entry' in r['subject'])
+    revision, digest, new = snapshot(report, project_id, ambiguous)
     items = []
     for key in sorted(old.keys() | new.keys()):
         before, current = old.get(key), new.get(key)
@@ -253,4 +262,6 @@ def build(report, project, previous=None):
     result = dict(format=FORMAT, projectId=project_id, previousRevision=previous_revision,
                   revision=revision, digest=digest, items=items,
                   counts=dict(Counter(item['transition'] for item in items)))
+    if ambiguous:
+        result['ambiguousEntries'] = sorted(ambiguous)
     return dict(result, seal=fingerprint(result))

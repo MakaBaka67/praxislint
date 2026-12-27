@@ -1,0 +1,141 @@
+"""Intersecting conditions are holds even when one observation becomes a question."""
+import json
+import unittest
+
+import backlog
+import brief
+from program import program
+from test_backlog_p4 import run
+from test_clarification import custom, verify
+from test_contract_path import action
+from test_handoff import confirmed
+from test_late_causes import PROMISE
+from test_program import answer
+from test_waves import plan
+from test_work_identity import pair
+
+
+PROJECT = dict(id='overlap')
+
+
+class Intersections(unittest.TestCase):
+    def test_outstanding_sibling(self):
+        for shared in (False, True):
+            for conflict in (False, True):
+                with self.subTest(shared=shared, conflict=conflict):
+                    state = program(plan(1), width=8, project=PROJECT, critical=['E1'])
+                    other = custom(**dict(action(), id='project/boundary'))
+                    while state['jobs']:
+                        replies = []
+                        for job in state['jobs']:
+                            reply = answer(job)
+                            if job['intent'] == 'independent' and not state['history']:
+                                reply = dict(token=job['token'], unavailable='busy')
+                            elif job['intent'] == 'trace':
+                                reply['subjects'][0]['checks'] = [action(), other]
+                            elif job['role'] == 'trace':
+                                reply['subjects'] = []
+                            elif job['role'] == 'verify':
+                                reply = verify(job)
+                                if not shared:
+                                    for item in reply['verdicts']:
+                                        item.pop('rootCause', None)
+                            replies.append(reply)
+                        state = program(state, replies)
+                    before = backlog.build(program(state, report=True), PROJECT)
+                    self.assertEqual(len(before['items']), 2)
+                    self.assertFalse(any(i['readyForHandoff'] for i in before['items']))
+                    state = program(state, retry=True)
+                    job, = state['jobs']
+                    reply = answer(job)
+                    subject, = reply['subjects']
+                    if conflict:
+                        subject['checks'] = [dict(id='DEV-001', status='PASS', source='control.py:4')]
+                    else:
+                        subject.update(obligations=[PROMISE], checks=[])
+                    after = program(program(state, [reply]), report=True)
+                    board = backlog.build(after, PROJECT, before)
+                    self.assertFalse(any(i['readyForHandoff'] for i in board['items']))
+                    self.assertEqual(len(after['causeIndex']), 2)
+                    self.assertFalse(board['comparison']['fixed'])
+
+    def test_adjacent_and_overlapping_ranges(self):
+        a, b = pair()
+        a['source'] = 'lib.py:2-4'
+        for address in ('lib.py:3–4, lib.py:2', 'lib.py:2–3; lib.py:3-4',
+                        'lib.py:2–4 · lib.py:3', 'lib.py:2–4, lib.py:4'):
+            with self.subTest(address=address):
+                board = run('x', None, a, dict(b, source=address))
+                self.assertFalse(any(i['readyForHandoff'] for i in board['items']))
+        separate = run('x', None, a, dict(b, source='lib.py:2, lib.py:4'))
+        self.assertTrue(all(i['readyForHandoff'] for i in separate['items']))
+
+    def test_same_review_new_merge_token(self):
+        a, b = pair()
+        old = run('v1', None, a, b)
+        x, y = [dict(row, source='worker.py:57') for row in (a, b)]
+        new = run('v2', old, x, y)
+        self.assertEqual({i['change'] for i in new['items']}, {'unchanged'})
+        with self.assertRaises(ValueError):
+            run('v2', old, x, y, merges=[confirmed(old['handoffReviews'][0])])
+
+    def test_critical_whitespace_survives_the_human_views(self):
+        notes=json.loads((brief.pl.ROOT/'examples/brief.json').read_text())
+        sample='before [red blue] after [red\nblue]'
+        notes['tasks'][0]['acceptance']=sample
+        data=brief.build(notes)
+        self.assertNotEqual(backlog.literal(sample), backlog.literal(sample.replace('\n',' ')))
+        self.assertNotEqual(backlog.literal(sample), backlog.literal(sample.replace('\n',r'\n')))
+        self.assertIn(r'red\nblue',brief.markdown(data))
+        self.assertIn(sample, brief.html(data))
+        self.assertIn('p{white-space:pre-wrap',brief.html(data))
+
+    def test_shared_source_does_not_change_filename(self):
+        import expected
+        state = dict(jobs=[dict(token='one',role='trace',intent='trace')])
+        def project(at):
+            item = dict(ids=['DEV-001'],status='PASS',source=at,shared='visible status')
+            packet = dict(replies=[dict(token='one',subjects=[dict(checks=[item])])])
+            return expected.solo(state, packet)[0]['subjects'][0]['checks'][0]['source']
+        for name in ('check.py:4',' check.py:4'):
+            self.assertEqual(project(name), name+' · visible status')
+
+    def test_distinct_repairs_keep_their_own_check(self):
+        import audit_view
+        from test_audit_view import finding, fixture
+        report=fixture()
+        report['checks']=[dict(finding(),key='F1.1',fix='first edit',acceptance='first test'),
+                          dict(finding(),key='F1.2',fix='second edit',acceptance='second test')]
+        page=audit_view.render(report)
+        self.assertLess(page.index('first edit'),page.index('first test'))
+        self.assertLess(page.index('first test'),page.index('second edit'))
+        self.assertLess(page.index('second edit'),page.index('second test'))
+
+    def test_later_bound_observation_does_not_borrow_or_lose_its_verdict(self):
+        state = program(plan(1),width=8,critical=['E1'])
+        replies=[]
+        for job in state['jobs']:
+            reply=answer(job)
+            if job['intent']=='independent':
+                reply['subjects'][0].update(obligations=[PROMISE])
+            replies.append(reply)
+        report=program(program(state,replies),report=True)
+        old,bound=sorted(report['checks'],key=lambda row:bool(row.get('obligation')))
+        self.assertIn('pendingObligations',old)
+        self.assertNotIn('pendingObligations',bound)
+        self.assertEqual(old['status'],'UNKNOWN')
+        self.assertEqual(bound['obligation'],PROMISE)
+
+    def test_legacy_export_cannot_release_a_related_task(self):
+        from test_handoff import open_check
+        first, other = pair()
+        for reason in (dict(relatedChecks=['F9.1']), dict(pendingObligations=[PROMISE])):
+            question = open_check(reportedStatus='FAIL', **reason)
+            result = run('v1',None,question,other)
+            item, = result['items']
+            self.assertFalse(item['readyForHandoff'])
+            self.assertTrue(item['reviewRefs'])
+            self.assertTrue(item['handoffBlockers'])
+            self.assertFalse(any(r.get('mergeToken') for r in result['handoffReviews']))
+            separate = run('v1',None,question,dict(other,target='formatter'))
+            self.assertTrue(separate['items'][0]['readyForHandoff'])

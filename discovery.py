@@ -29,6 +29,7 @@ MAX_FILES = 5000
 MAX_ENTRIES = 4000
 SKIP = {'node_modules','vendor','dist','build','target','fixtures','tests','test',
         '__tests__','examples','testdata','generated','.venv','.git'}
+EVIDENCE_EXCLUDE = SKIP - {'test', 'tests', '__tests__'}
 SOURCES = {'.py','.go','.js','.ts','.jsx','.tsx','.rs','.java','.rb','.kt'}
 ROUTE = re.compile(
     r"""(?m)^[ \t]*@?([\w.]+)\.(get|post|put|patch|delete|head|options)\(\s*["'`]((?:/[\w./:~{}*<>-]*)?)["'`]""",
@@ -36,6 +37,13 @@ ROUTE = re.compile(
 FUNCTION = re.compile(r'(?m)^(?:async )?def ([a-zA-Z]\w*)\(')
 COMMAND = re.compile(r"""(?m)^[ \t]*(?:(?:[A-Za-z_]\w*[ \t]*=[ \t]*)?[\w.]+\.add_parser\(|Use:\s*)\s*["']([\w-]+)""")
 LABEL = re.compile(r'[\w. /:-]{1,100}')
+
+
+def candidate_path(path):
+    """Shared evidence path grammar, also available in standalone discovery."""
+    return (0 < len(path) <= 320 and path.isprintable()
+            and re.fullmatch(r'[\w. /+()-]+', path)
+            and not set(path.lower().split('/')) & (EVIDENCE_EXCLUDE | {'', '.', '..'}))
 
 
 def fingerprint(inventory):
@@ -177,6 +185,9 @@ def discover(repo, revision, *, registrations=False):
         if sensitive(label) or sensitive(group):
             stats['redacted'] += 1
             return
+        # Sensitive paths were already removed when reading the blobs.
+        if not candidate_path(path) or path != path.lstrip():
+            stats['unsupportedPathEntries'] += 1
         key = 'E'+str(len(entries)+1)
         entries.append(dict(id=key, surface=surface, label=label, source=source))
         groups[path, surface+' '+group].append(key)

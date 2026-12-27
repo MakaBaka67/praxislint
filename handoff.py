@@ -1,5 +1,8 @@
 """Trace handoff holds to precise evidence without making semantic decisions."""
 from collections import defaultdict
+import re
+
+import flow_sources
 
 from assessment import fields, require, text
 from discovery import fingerprint
@@ -36,17 +39,45 @@ def question_id(row):
                         if isinstance(guarantee,dict) else None])
 
 
+def _citations(source):
+    # Use the scenario grammar without a snapshot or a list of guessed filenames.
+    # Only restart after an explicit separator, never inside a malformed path.
+    text(source)
+    for part in re.split(r'[,;·\n][ \t]*', source):
+        # Leading whitespace could be part of the filename. A spaced range
+        # could be mistaken for a single line followed by prose.
+        if part[:1].isspace() or re.search(r':[0-9]+\s+[-–—]\s*[0-9]', part):
+            continue
+        for address in flow_sources.addresses(part, {}):
+            if address is None:
+                break
+            yield address
+
+
+def cited_addresses(source):
+    """Compare sets of lines without expanding large ranges."""
+    merged = []
+    for name, first, last in sorted(_citations(source)):
+        if merged and merged[-1][0] == name and first <= merged[-1][2] + 1:
+            _, start, end = merged[-1]
+            merged[-1] = name, start, max(last, end)
+        else:
+            merged.append((name, first, last))
+    return tuple(merged)
+
+
 def same_work(row):
     """A second rule does not create a second implementation task."""
-    from flow_sources import addresses
     fields = ('scope', 'target', 'cause', 'consequence', 'fix', 'acceptance')
     entries = row.get('profile', {}).get('entries', [])
     components = sorted(fingerprint([e.get('key'), e.get('component')]) for e in entries)
-    source = text(row['source'])
-    citations = list(addresses(source, {}))
-    location = sorted(set(citations)) if citations and all(citations) else source
+    location = cited_addresses(row['source']) or row['source']
     return ('work', text(row['target']),
             fingerprint([[text(row[k]) for k in fields], sorted(row['paths']), components, location]))
+
+
+def legacy_subject(row):
+    return ('legacy', row['scope'], row['target'], tuple(sorted(row['paths'])))
 
 
 def reviews(items,questions,subjects,context,content_id,due):
@@ -54,6 +85,12 @@ def reviews(items,questions,subjects,context,content_id,due):
     pending=defaultdict(list)
     address_questions=defaultdict(list)
     for index,row in enumerate(questions):
+        # A legacy conflict could remove the only copy of the remedy before
+        # duplicate detection. The original state is needed to disambiguate.
+        if ('withheldWork' not in row and
+                (row.get('reportedAction') or row.get('reportedStatus') == 'FAIL' or row.get('challenge')) and
+                (row.get('pendingObligations') or row.get('relatedChecks') or row.get('applicabilitySources'))):
+            pending[legacy_subject(row)].append(index)
         if row['id'].startswith('location/') and row.get('flow'):
             for ref in row.get('evidenceKeys',[]):
                 address_questions[ref].append(index)
@@ -66,6 +103,8 @@ def reviews(items,questions,subjects,context,content_id,due):
             related=subjects([row])
             if row['category'] != 'initiative':
                 members[same_work(row)][key].append(pos)
+                if legacy_subject(row) in pending:
+                    related.add(legacy_subject(row))
             linked=address_questions.get(row.get('key'))
             if linked:
                 # Bind only the cited check, never a sibling with a different
@@ -93,14 +132,19 @@ def reviews(items,questions,subjects,context,content_id,due):
             if roots[0] and all(r == roots[0] for r in roots):
                 continue
         names={'location':('key',),'root':('boundary','mechanism'), 'check':('scope','target','id'),
-               'work':('target',),
+               'work':('target',), 'legacy':('scope','target'),
                'entry':('operation','label','source','id')}
         criteria=dict(zip(names[subject[0]],subject[1:]))
         members_list=[dict(key=k,evidence=links[k]) for k in sorted(links)]
         participants=[(k,content_id([items[k][i] for i in links[k]])) for k in sorted(links)]
-        identity=[subject,participants,sorted(question_id(questions[i]) for i in indices)]
+        # Exact addresses distinguish the work today. History tracks the
+        # participants, including separate groups over the same pair of cards.
+        stable = (subject[:2], members_list) if work else subject
+        identity=[stable,participants,sorted(question_id(questions[i]) for i in indices)]
         ref='R-'+fingerprint(identity)[:24]
-        if work:
+        if subject[0]=='legacy':
+            action='Повторите экспорт из исходной сессии и сверьте приостановленную правку.'
+        elif work:
             action='Сверьте одинаковые правки и приёмку по всем указанным правилам до передачи.'
         elif root:
             action='Сверьте условие, эффект и общую правку. Проверьте приёмку каждого проявления.'
@@ -142,6 +186,9 @@ def attach(items,questions,subjects,context,content_id,due):
             if group['kind'] == 'work':
                 item['readyForHandoff'] = False
                 item['handoffBlockers'].append('Совпадают правка и приёмка · ' + group['ref'])
+            if group['kind'] == 'legacy':
+                item['readyForHandoff'] = False
+                item['handoffBlockers'].append(group['nextCheck'])
             if item['merge'] or item['key'] in due:
                 group.pop('mergeToken',None)
     return groups
@@ -165,7 +212,7 @@ def describe(group,compact=False):
         members.append(link['key']+' evidence['+indices+']')
     members.extend('questions['+str(n)+']' for n in group['questions'])
     title={'location':'Ссылка проверки','root':'Общая причина','check':'Общая проверка',
-           'entry':'Общий вход','work':'Повтор правки'}[group['kind']]
+           'entry':'Общий вход','work':'Повтор правки','legacy':'Прежний экспорт'}[group['kind']]
     values=[group['ref'],*group['match'].values(),*members]
     if not compact:
         values.append(group['nextCheck'])

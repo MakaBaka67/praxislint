@@ -9,7 +9,7 @@ import discovery
 MAX_PER_KIND = 24
 MAX_COMMITS = 32
 MAX_CHANGES = 128
-EXCLUDE = discovery.SKIP - {'test', 'tests', '__tests__'}
+EXCLUDE = discovery.EVIDENCE_EXCLUDE
 DOCUMENTS = {'.md', '.mdx', '.rst', '.txt', '.adoc', '.puml', '.plantuml', '.mmd', '.dsl'}
 
 # Each match names a place to look, including when the text denies a property.
@@ -34,9 +34,7 @@ HINTS = {
 
 def _candidate_path(path):
     """Filter the tree before discovery counts and redacts sensitive paths."""
-    return (0 < len(path) <= 320 and path.isprintable()
-            and re.fullmatch(r'[\w. /+()-]+', path)
-            and not set(path.lower().split('/')) & (EXCLUDE | {'', '.', '..'}))
+    return discovery.candidate_path(path)
 
 
 def safe_path(path):

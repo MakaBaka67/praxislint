@@ -8,7 +8,7 @@ import sys
 
 from assessment import array, fields, require, strings, text
 import backlog
-import flow_sources
+from handoff import cited_addresses
 from depth import location
 import praxislint as pl
 
@@ -51,21 +51,6 @@ def validate_notes(notes, codes):
         fields(step, 'action reason source trigger')
         for value in step.values():
             text(value)
-
-
-def cited_addresses(source):
-    # Use the scenario grammar without a snapshot or a list of guessed filenames.
-    # Only restart after an explicit separator, never inside a malformed path.
-    text(source)
-    for part in re.split(r'[,;·\n][ \t]*', source):
-        # Leading whitespace could be part of the filename. A spaced range
-        # could be mistaken for a single line followed by prose.
-        if part[:1].isspace() or re.search(r':[0-9]+\s+[-–—]\s*[0-9]', part):
-            continue
-        for address in flow_sources.addresses(part, {}):
-            if address is None:
-                break
-            yield address
 
 
 def proposal_identity(row, link, addresses):
@@ -163,7 +148,7 @@ def reconcile(data):
             if 'independentReview' in row:
                 link['priorReview'] = deepcopy(row['independentReview'])
         if task:
-            addresses = frozenset(cited_addresses(row['source']))
+            addresses = cited_addresses(row['source'])
             path, _, number = task['at'].rpartition(':')
             require(any(path == name and first <= int(number) <= last for name, first, last in addresses),
                     'Address absent from this observation')
@@ -439,7 +424,7 @@ def html(data):
         '<title>PraxisLint</title><style>body{max-width:52rem;margin:auto;padding:1rem;'
         'font:1rem/1.55 system-ui;color:#152b39;overflow-wrap:anywhere}h2{font-size:1.25rem;'
         'border-top:1px solid #b8cccf;padding-top:1rem}a{color:#005c76}nav{display:flex;'
-        'flex-wrap:wrap;gap:.35rem 1rem}p{margin:.5rem 0}b{color:#30576b}'
+        'flex-wrap:wrap;gap:.35rem 1rem}p{white-space:pre-wrap;margin:.5rem 0}b{color:#30576b}'
         'pre{white-space:pre-wrap}summary{cursor:pointer;padding:1rem 0}</style>',
         '<body><h1>PraxisLint</h1><nav>']
     parts.extend(f'<a href="#s{i}">{escape(title)}</a>' for i, (title, _) in enumerate(body))

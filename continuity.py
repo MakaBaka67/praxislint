@@ -1,8 +1,8 @@
 """Review identity across two frozen observations. No inference from text similarity."""
-from collections import defaultdict
+from collections import Counter, defaultdict
 import re
 
-from assessment import array, fields, require, text
+from assessment import array, fields, require, strings, text
 from discovery import fingerprint
 
 
@@ -37,12 +37,115 @@ def identified(entry):
                 (isinstance(path, str) and path.strip() and not re.fullmatch(r'E[0-9]+', path)))
 
 
-def owner_scope(project, digest, rows, *, aligned=False):
+def entry_address(entry):
+    """The portable address used by Drift and by the original finding key."""
+    require(isinstance(entry, dict) and isinstance(entry.get('source', ''), str),
+            'Expected audit path')
+    return dict(component=text(entry['component']) if 'component' in entry else None,
+                operation=text(entry.get('operation')), label=text(entry.get('label') or entry.get('path')),
+                source=re.sub(r'(?::\d+|#/\d+)$', '', entry.get('source', '')))
+
+
+def entries(row):
+    require(isinstance(row, dict), 'Expected audit check')
+    profile = row.get('profile', {})
+    require(isinstance(profile, dict), 'Expected audit profile')
+    values = array(profile.get('entries', []))
+    require(all(isinstance(e, dict) for e in values), 'Expected audit inputs')
+    return values
+
+
+def collisions(inputs):
+    """Multiple checks of one local input are not a collision."""
+    seen, ambiguous = {}, set()
+    for entry in inputs:
+        if not identified(entry):
+            continue
+        signature = fingerprint(entry_address(entry))
+        key = entry.get('key')
+        if not isinstance(key, str) or not key.strip() or seen.setdefault(signature, key) != key:
+            ambiguous.add(signature)
+    return ambiguous
+
+
+def ambiguities(report):
+    # Older exports lack the map hints. Inspect *all* observations before
+    # removing passes, exclusions and findings from other rules or targets.
+    inputs = (e for row in array(report.get('checks')) for e in entries(row))
+    return collisions(inputs).union(strings(report.get('ambiguousEntries', [])))
+
+
+def input_addresses(rows):
+    return {fingerprint(entry_address(e)) for row in rows for e in entries(row) if identified(e)}
+
+
+def guarantee_binding(peers, counts):
+    """A group must identify exactly its members, including those outside a card."""
+    refs = strings(peers[0]['guarantee']['checks'])
+    keys = [peer.get('key') for peer in peers]
+    if set(keys) != set(refs) or any(counts[k] != 1 for k in keys):
+        return dict(identityIncomplete=True)
+    members = []
+    for peer in peers:
+        inputs = entries(peer)
+        if (peer.get('identityIncomplete') or [e.get('key') for e in inputs] != peer.get('paths')
+                or not all(map(identified, inputs))):
+            return dict(identityIncomplete=True)
+        subject = {k:peer.get(k) for k in ('scope', 'target', 'id', 'aspect', 'flow', 'status',
+                                           'category', 'cause', 'consequence')}
+        members.append(fingerprint([subject, location(peer.get('source')),
+                                    sorted(map(entry_identity, inputs))]))
+    if len(members) == 1:
+        return {}
+    return dict(guaranteeMembers=dict(identity=fingerprint(sorted(members)),
+                                      inputs=sorted(input_addresses(peers))))
+
+
+def bind_checks(rows, ambiguous):
+    """Keep original links in evidence and bind each group before filtering."""
+    prepared = []
+    groups = defaultdict(list)
+    counts = Counter()
+    for row in rows:
+        require('identityIncomplete' not in row and 'guaranteeMembers' not in row,
+                'Match metadata belongs to the backlog only')
+        if ambiguous and input_addresses([row]) & ambiguous:
+            row = dict(row, identityIncomplete=True)
+        if 'key' in row:
+            counts[text(row['key'])] += 1
+        name = None
+        if 'guarantee' in row:
+            group = row['guarantee']
+            fields(group, 'operation stage condition promise source checks')
+            name = fingerprint(dict(group, checks=sorted(strings(group['checks']))))
+            groups[name].append(row)
+        prepared.append((name, row))
+    bindings = {name:guarantee_binding(peers, counts) for name, peers in groups.items()}
+    for name, row in prepared:
+        yield dict(row, **bindings[name]) if name else row
+
+
+def stable_links(row):
+    if 'guarantee' in row:
+        group = row['guarantee']
+        require(isinstance(group, dict), 'Expected guarantee')
+        # The row itself proves a single self-reference, even on an old
+        # baseline. Larger groups need the resolved membership in evidence.
+        if group.get('checks') == [row.get('key')] or 'guaranteeMembers' in row:
+            return dict(row, guarantee=dict(group, checks=[]))
+    return row
+
+
+def owner_scope(project, digest, rows, *, aligned=False, numbered=False):
     """Bind a decision to all members, inputs and grounds, apart from local numbering."""
     claims = []
     seen = {}
     for row in rows:
         require(isinstance(row, dict), 'Expected owner evidence')
+        if row.get('identityIncomplete'):
+            return None
+        if not numbered:
+            row = stable_links(row)
         data = {k:v for k,v in row.items() if k not in ('key','paths','priorSubjects')}
         profile = row.get('profile', {})
         require(isinstance(profile, dict), 'Expected owner profile')
@@ -91,6 +194,8 @@ def describe(row):
     names = ('scope target id aspect category status source cause consequence fix acceptance '
              'verification counterexample nextCheck gapAt priority level ceiling profileSource').split()
     out = {k:text(row[k]) for k in names if k in row}
+    if row.get('identityIncomplete'):
+        out['identityIncomplete'] = True
     for name,keys in [('basis','promise at'),('rootCause','boundary mechanism'),
                       ('guarantee','operation stage condition promise source'),
                       ('obligation','promise source')]:
@@ -98,6 +203,8 @@ def describe(row):
             item=row[name]
             require(isinstance(item,dict),'Invalid observation context')
             out[name]={k:text(item[k]) for k in keys.split() if k in item}
+            if name == 'guarantee' and len(array(item.get('checks', []))) > 1:
+                out[name]['checks'] = strings(item['checks'])
     profile=row.get('profile',{})
     require(isinstance(profile,dict),'Invalid observation profile')
     entries=[]
@@ -111,8 +218,10 @@ def describe(row):
     return out
 
 
-def observation(rows):
+def observation(rows, *, numbered=False):
     metadata={'key','naturalKey','backlogKey','priorSubjects'}
+    if not numbered:
+        rows = map(stable_links, rows)
     return fingerprint(sorted(fingerprint({k:v for k,v in row.items() if k not in metadata})
                               for row in rows))
 
@@ -147,9 +256,10 @@ def prior_records(previous,subjects,key):
     records={name:record(name,rows,subjects,previous['revision']) for name,rows in visible.items()}
     if prior is not None:
         for name, current in records.items():
-            require(name in prior and current['exact']==prior[name].get('exact'),
+            require(name in prior and prior[name].get('exact') in
+                    (current['exact'], observation(visible[name], numbered=True)),
                     'Missing or changed matching record')
-            prior[name] = dict(prior[name], evidence=current['evidence'])
+            prior[name] = dict(prior[name], exact=current['exact'], evidence=current['evidence'])
         return prior
     for last in array(previous.get('history',{}).get('absent',[])):
         for member in last.get('members',[last]):

@@ -1,8 +1,10 @@
 """Compile evidenced promises into neutral failure questions, independent of stack."""
-from collections import defaultdict
+from collections import Counter, defaultdict
 from html import escape
+import re
 
 import depth
+import flow_sources
 from assessment import array, fields, require, strings, text
 from discovery import fingerprint
 
@@ -58,17 +60,38 @@ def validate(card,paths,traits,bounds=None,questions=None):
     depth.location(card['at'],bounds)
 
 
+def entry_source(path, unit_sizes):
+    """A declaration can locate one registration, never an entire group."""
+    source = path.get('source')
+    declared = path.get('context', {}).get('source')
+    if not source:
+        return declared or path['path']
+    if not declared or ':' in source or unit_sizes[path['unit']] != 1:
+        return source
+    # Discovery emits bare filenames and zero-based command catalog pointers.
+    name = re.sub(r'(?<=\.json)#/(?:0|[1-9][0-9]*)\Z', '', source)
+    addresses = list(flow_sources.declaration_addresses(declared))
+    if len(addresses) == 1 and addresses[0] and addresses[0][0] == name:
+        return declared
+    return source
+
+
 def operation(card,paths,critical):
     """Build one flow per promise. A shared entry can have several promises."""
     evidence=sorted(card['evidence'],key=lambda row:(row['kind'],row['at']))
-    sources=[p.get('source') or p.get('context',{}).get('source') or p['path']
-             for p in (paths[key] for key in card['paths'])]
+    unit_sizes=Counter(p['unit'] for p in paths.values())
+    sources=sorted(entry_source(paths[key], unit_sizes) for key in card['paths'])
+    # A space after a comma belongs to the separator. Give such paths their
+    # own stage if more than one would need the first position.
+    if not any(s.startswith(' ') for s in sources[1:]):
+        sources=[', '.join(sources)]
+    stages=[dict(name='Вход' if i==1 else f'Вход {i}', source=s)
+            for i,s in enumerate(sources,1)]
+    stages.append(dict(name='Результат',source=card['at']))
     high=any(k in critical or paths[k]['risk']=='high' for k in card['paths'])
     flow=dict(paths=sorted(card['paths']),name=card['promise'],effect=card['effect'],
               source=card['at'],traits=sorted(card['traits']),reason=card['reason'],
-              risk='high' if high else card['risk'],evidence=evidence,
-              stages=[dict(name='Вход',source=', '.join(sorted(sources))),
-                      dict(name='Результат',source=card['at'])])
+              risk='high' if high else card['risk'],evidence=evidence,stages=stages)
     flow['id']='inv-'+fingerprint(flow)[:20]
     return flow
 

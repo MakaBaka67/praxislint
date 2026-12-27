@@ -120,18 +120,8 @@ def validate_project(project):
 
 def entry_keys(row):
     # Inventory numbers, job keys, file line numbers and prose vary between audits.
-    profile = row.get('profile', {})
-    require(isinstance(profile, dict), 'Expected audit profile')
-    entries = array(profile.get('entries', []))
-    paths = []
-    for entry in entries:
-        require(isinstance(entry, dict) and isinstance(entry.get('source', ''), str),
-                'Expected audit path')
-        if 'component' in entry:
-            text(entry['component'])
-        label = text(entry.get('label') or entry.get('path'))
-        source = re.sub(r'(?::\d+|#/\d+)$', '', entry.get('source', ''))
-        paths.append((text(entry.get('operation')), label, source))
+    paths = [(e['operation'], e['label'], e['source'])
+             for e in map(continuity.entry_address, continuity.entries(row))]
     require(len(paths) == len(row['paths']), 'Expected audit path descriptions')
     return sorted(paths)
 
@@ -153,6 +143,11 @@ def finding_key(project, row):
 
 
 def root_cause(row):
+    if row.get('pendingObligations') and 'independentReview' in row:
+        # A past review may connect an open question to another action.
+        # It cannot supply a current verdict.
+        row = row['independentReview']
+        require(isinstance(row, dict), 'Expected historical review')
     if 'rootCause' in row:
         root = row['rootCause']
         fields(root, 'boundary mechanism')
@@ -160,9 +155,11 @@ def root_cause(row):
         return text(root['boundary']), text(root['mechanism'])
 
 
-def candidates(report, project):
+def candidates(report, project, ambiguous=None):
     findings, items, questions = {}, {}, []
-    for row in array(report.get('checks')):
+    if ambiguous is None:
+        ambiguous = continuity.ambiguities(report)
+    for row in continuity.bind_checks(report['checks'], ambiguous):
         require(isinstance(row, dict), 'Expected audit check')
         require('priorSubjects' not in row and 'naturalKey' not in row,
                 'Match metadata belongs to the backlog only')
@@ -333,6 +330,8 @@ def handoff(items, questions):
         blockers = []
         if not all(row.get('challenge') for row in rows):
             blockers.append(NO_QUALITY_REVIEW)
+        elif any(row.get('identityIncomplete') for row in rows):
+            blockers.append('Уточните входы и состав проверок гарантии')
         if item['key'] in divergent:
             blockers.append('Сверьте повторы одного эффекта и согласуйте общую правку и приёмку')
         if subjects(rows) & uncertain:
@@ -361,6 +360,8 @@ def content_id(evidence, *, legacy=False):
         dimensions.extend(['rootCause','basis'])
     if any('obligation' in e for e in evidence):
         dimensions.append('obligation')
+    if any('guaranteeMembers' in e for e in evidence):
+        dimensions.append('guaranteeMembers')
     def values(row):
         data={k:row.get(k) for k in dimensions}
         if 'naturalKey' in row:
@@ -437,6 +438,14 @@ def snapshot(item, revision):
     entry = dict(key=item['key'], title=item['title'], content=item['content'], revision=revision,
                  criteria=[list(pair) for pair in criteria],
                  subjects=[list(pair) for pair in sorted(subjects(rows))])
+    inputs = continuity.input_addresses(rows)
+    for row in rows:
+        if 'guaranteeMembers' in row:
+            fields(row['guaranteeMembers'], 'identity inputs')
+            inputs.update(strings(row['guaranteeMembers']['inputs']))
+    entry['inputs'] = sorted(inputs)
+    if any(row.get('identityIncomplete') for row in rows):
+        entry['identityIncomplete'] = True
     if item.get('merge'):
         grouped=defaultdict(list)
         for row in rows:
@@ -530,7 +539,7 @@ def validate_acceptance(last,criteria):
             'Invalid previous acceptance')
 
 
-def compare(previous, old, items, current, questions, project, revision, checks):
+def compare(previous, old, items, current, questions, project, revision, checks, ambiguous=()):
     """Carry unresolved absences and successful rechecks across partial snapshots."""
     history = (previous or {}).get('history', {})
     require(isinstance(history, dict), 'Invalid backlog history')
@@ -541,7 +550,7 @@ def compare(previous, old, items, current, questions, project, revision, checks)
     # recurrence when its original unit of work becomes visible again.
     pending={}
     for last in array(history.get('mergedReturns',[])):
-        fields(last,'key content title revision subjects criteria fixed','members decisionHash')
+        fields(last,'key content title revision subjects criteria fixed','members decisionHash inputs')
         identity=key(last['key']),text(last['content'])
         require(identity not in pending,'Duplicate pending acceptance')
         validate_acceptance(last,criteria_of(last))
@@ -570,7 +579,8 @@ def compare(previous, old, items, current, questions, project, revision, checks)
     visible = {i['key']: i for i in items}
     hidden_absent={}
     for name, last in sorted(list(absent.items())):
-        fields(last, 'key title content revision criteria subjects', 'fixed decisionHash members')
+        fields(last, 'key title content revision criteria subjects',
+               'fixed decisionHash members inputs identityIncomplete')
         for field in ('title', 'content', 'revision'):
             text(last[field])
         criteria=criteria_of(last)
@@ -580,6 +590,11 @@ def compare(previous, old, items, current, questions, project, revision, checks)
         identity=name,last['content']
         if name in proofs:
             proof = proofs[name]
+            if ambiguous and 'inputs' not in last and any(k.startswith('B-') for k in members):
+                raise ValueError('Missing prior inputs. Replay from the last observed backlog')
+            require(not last.get('identityIncomplete') and
+                    not set(strings(last.get('inputs', []))).intersection(ambiguous),
+                    'Ambiguous input or guarantee. Reconcile before acceptance')
             require(name not in current and not members.intersection(current) and 'fixed' not in last,
                     'Recheck conflicts with a finding or a prior acceptance')
             require(proof['revision'] == revision and text(last['revision']) != revision
@@ -628,6 +643,8 @@ def compare(previous, old, items, current, questions, project, revision, checks)
             events.append(dict(event='returned',**event))
     hidden=merged_decisions(history,current,old,visible,hidden_absent)
     result=dict(absent=list(absent.values()), events=events)
+    if ambiguous:
+        result['ambiguousEntries'] = sorted(ambiguous)
     if pending:
         result['mergedReturns']=[pending[k] for k in sorted(pending)]
     if hidden:
@@ -646,7 +663,17 @@ def build(report, project, previous=None, *, match_plan=False, matches=None):
     from revise import validate_projection
     validate_projection(report)
     old = previous_items(previous, project_id)
-    current, questions = candidates(report, project)
+    ambiguous = continuity.ambiguities(report)
+    if previous:
+        history = previous.get('history', {})
+        require(isinstance(history, dict), 'Invalid backlog history')
+        ambiguous.update(strings(history.get('ambiguousEntries', [])))
+        # Older boards may still show distinct local inputs in different
+        # cards or questions, even though the original passes are unavailable.
+        prior = [r for item in old.values() for r in array(item.get('evidence'))]
+        prior.extend(array(previous.get('questions', [])))
+        ambiguous.update(continuity.collisions(e for r in prior for e in continuity.entries(r)))
+    current, questions = candidates(report, project, ambiguous)
     if 'clarificationCoverage' in report:
         from recheck import for_backlog
         questions.extend(for_backlog(report['clarificationCoverage']))
@@ -699,6 +726,7 @@ def build(report, project, previous=None, *, match_plan=False, matches=None):
     groups = unique(project.get('merges', []), 'into')
     binding_context=[project_id,text(report.get('revision')),text(report.get('digest'))]
     due={k for k,d in decisions.items() if review_reasons(d,project)}
+    due.update(k for k,rows in current.items() if any(r.get('identityIncomplete') for r in rows))
     retired = continuity.retired_decisions(previous,decisions) if previous else {}
     for name in decisions.keys() - current.keys():
         retired[name] = sorted({*retired.get(name, []), fingerprint(decisions[name])})
@@ -742,6 +770,12 @@ def build(report, project, previous=None, *, match_plan=False, matches=None):
             reasons.append(INCOMPLETE_MERGE)
         content = content_id(evidence)
         before = old.get(name)
+        if before and before.get('ownerScope') and any('guarantee' in r for r in evidence):
+            # Old scopes included local check numbers. Only migrate from a
+            # complete prior observation whose original scope still verifies.
+            prior = array(before.get('evidence'))
+            if before['ownerScope'] == continuity.owner_scope(project_id, previous['digest'], prior, numbered=True):
+                before = dict(before, ownerScope=continuity.owner_scope(project_id, previous['digest'], prior))
         scope, decision_content, binding, reason = bind_owner(
             previous, before, evidence, content, (project_id, report['digest']), decision,
             retired.get(name, []), bool(aligned.intersection(members)))
@@ -784,7 +818,7 @@ def build(report, project, previous=None, *, match_plan=False, matches=None):
                 item['change'] = 'changed'
     revision = text(report.get('revision'))
     history, missing, fixed, returned = compare(previous, old, items, current, questions, project, revision,
-                                               report['checks'])
+                                               report['checks'], ambiguous)
     if retired and not match_info:
         history['retiredDecisions'] = retired
     comparison = dict(previous=previous['revision'] if previous else None,
@@ -940,7 +974,8 @@ def sections(data):
 def literal(value):
     """One Markdown code span even for multiline input containing backticks."""
     fence = '`' * (1 + max(map(len, re.findall(r'`+', value)), default=0))
-    return fence + ' ' + ' '.join(value.splitlines()) + ' ' + fence
+    escaped = value.replace('\\', '\\\\').replace('\r', r'\r').replace('\n', r'\n').replace('\t', r'\t')
+    return fence + ' ' + escaped + ' ' + fence
 
 
 def advice(plan):

@@ -29,8 +29,10 @@ METRICS = ('inputTokens','outputTokens','elapsedMs','costMicroUSD')
 
 def location(value, bounds=None):
     path,_,n=text(value).rpartition(':')
-    require(value==value.strip() and evidence.safe_path(path) and re.fullmatch('[1-9][0-9]{0,7}',n),
-            'Expected safe file:line')
+    require(value==value.strip() and evidence.safe_path(path),
+            'Expected safe file:line. Restricted paths, including @, brackets and leading spaces, '
+            'require manual review. Keep the original path.')
+    require(re.fullmatch('[1-9][0-9]{0,7}',n), 'Expected safe file:line')
     if bounds is not None:
         require(int(n)<=bounds.get(path,0),f'Outside trace snapshot: {value}')
 

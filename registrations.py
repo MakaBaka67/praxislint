@@ -64,6 +64,20 @@ def bound(fn, call):
 
 
 def python_sites(body, stats):
+    # Python counts CR, CRLF and LF as line breaks. Git only counts LF.
+    # Keep discovery order when several Python lines share one Git line.
+    rows = sorted(_python_sites(body, stats), key=lambda row: row[2])
+    if '\r' not in body:
+        yield from rows
+        return
+    lines = [1]
+    for end in re.finditer(r'\r\n?|\n', body):
+        lines.append(lines[-1] + int(end[0].endswith('\n')))
+    for surface, label, line in rows:
+        yield surface, label, lines[line-1]
+
+
+def _python_sites(body, stats):
     # Bound parser depth even for pathological strings of unary/binary operators.
     if len(re.findall(r'[^\w\s]',body)) > 3500 or len(re.findall(r'[-+~*/.|^&%]|\bnot\b',body)) > 800:
         stats['registrationLimit'] += 1
@@ -160,7 +174,8 @@ def sites(path, body, stats):
         stats['registrationLimit'] += 1
         return
     if ext == '.py':
-        rows = python_sites(body,stats)
+        yield from python_sites(body,stats)
+        return
     elif ext in {'.html','.htm'}:
         parser = Downloads()
         try:

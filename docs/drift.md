@@ -42,6 +42,14 @@ python3 -I "$runner" drift --project project.json --previous drift-2.json < repo
 
 **Задачи.** Drift сравнивает результаты проверок. Он не закрывает задачи, не переносит решения владельца и не подтверждает выполнение всех критериев приёмки. Для этого отдельно используй [сверку причин](matching.md) и [повторную приёмку](backlog.md).
 
+### Когда сравнение нужно остановить
+
+Два входа одного компонента могут совпасть по операции, метке и файлу объявления. Например, два обработчика `POST /read` зарегистрированы на разных строках одного файла. Если проверить сначала один, потом оба, потом второй, чередование PASS и FAIL не доказывает изменения. Drift учитывает и другие проверки, и непроверенных соседей из карты. Для неоднозначного адреса сохраняется `identity_unknown`. Пропущенная проверка получает `not_checked`, но следующий результат по этому адресу по-прежнему требует сверки. Свидетельства конкретного среза доступны в `current.evidence`.
+
+Если результаты противоречат друг другу на ревизии самой точки сравнения, она теряет силу. При неизменном каталоге следующее определённое наблюдение получает `first_decision`. Спор на другой ревизии оставляет прежнюю точку для последующей сверки. При смене каталога приоритет имеет `policy_changed`. Внутри одной редакции для сравнимых решений с N/A сначала показывается переход применимости. При этом сверяй местный договор в обоих свидетельствах, даже если переход называется `still_excluded`.
+
+Поле `ambiguousEntries` хранит отпечатки неоднозначных адресов, когда они известны. Старые версии могут отклонить такой Drift. Продолжай цепочку тем же обновлённым комплектом. Он читает прежние снимки, но не восстановит соседа, которого нет в старом экспорте, или уже утраченную историю спора. При сомнении повтори экспорт из сохранённых сессий с исходными картами и пересобери сравнение с первого затронутого среза. Для разделения входов подтверди различимые признаки в карте или после ручной сверки начни отдельную цепочку с проверенного снимка. Сохрани прежние результаты без правки.
+
 ## Границы сравнения
 
 - Сопоставление учитывает ID проекта, область, объект и правило, а также аспект и [гарантию](guarantees.md), если они указаны. Для входа учитываются компонент, операция, название и источник объявления без конечного номера строки. Общее свидетельство разворачивается по входам. Идентификаторы поручений и номера входов могут меняться. При переименовании сопоставь `not_checked` старого объекта с `new` нового вручную. Старые профили входов без компонента требуют уточнения.
@@ -52,3 +60,5 @@ python3 -I "$runner" drift --project project.json --previous drift-2.json < repo
 ## English
 
 Freeze the new review independently. Use the commands above with authorized local audit or program exports and one stable project ID. Keep the original evidence private. The previous Drift output preserves earlier decisions across missing checks. Inspect `before` and `current` for each entry, including passing commitments without tasks. Verify the actual sources, revision order, object identity and policy before relying on a change. Missing evidence, disputed findings and skipped checks cannot prove regression or recovery. A passing check never closes a task automatically. Use the separate backlog acceptance process.
+
+An ambiguous entry stays unresolved across omissions and smaller samples. Identify the entries separately in the map or start a new chain from a manually verified baseline. A contradiction on the reference revision invalidates that reference. For comparable decisions under one catalog, applicability transitions involving N/A take precedence over local policy changes. Check both commitments. Older readers may reject the optional `ambiguousEntries` field. Use one updated kit throughout and re-export from the original sessions and maps if older snapshots may have lost a collision or dispute.

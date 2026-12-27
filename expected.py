@@ -57,7 +57,37 @@ def subjects(plan, rules, facts):
         yield obj, selected, levels
 
 
-def ledger(state, rows=()):
+def required_objects(plan, catalog, facts, profiles):
+    """Add declared pairs, including empty checks and subjects outside the initial map."""
+    extra = {}
+    for (scope, target, paths), levels in profiles:
+        for key, info in levels.items():
+            if 'obligation' not in info:
+                continue
+            ident = audit.subject_key(scope, target, paths[0] if paths else None)
+            if ident not in extra:
+                extra[ident] = (dict(scope=scope, target=target, paths=list(paths)), {})
+            _, selected = extra[ident]
+            # Coverage is by path. Inheritance in an assignment also needs
+            # the specific name under which this promise was declared.
+            prior = selected.setdefault(key, dict(info, obligationTarget=target))
+            if prior['level'] != info['level']:
+                prior['level'] = 'unknown'
+            if prior['window'] != info['window']:
+                prior.update(window='unknown', matched=[])
+            elif prior['matched'] != info['matched'] and prior['window'] != 'unknown':
+                prior['matched'] = sorted(set(prior['matched']).union(info['matched']))
+    for obj, rules, levels in subjects(plan, catalog, facts):
+        ident = audit.subject_key(obj['scope'], obj['target'], next(iter(obj['paths']), None))
+        selected = {r['id']: levels.get(r['id'], {}) for r in rules}
+        if ident in extra:
+            selected.update(extra.pop(ident)[1])
+        yield ident, obj, selected
+    for ident, (obj, selected) in extra.items():
+        yield ident, obj, selected
+
+
+def ledger(state, rows=(), profiles=()):
     facts, _, catalog, _ = pl.load()
     evidence = defaultdict(list)
     for row in rows:
@@ -67,13 +97,15 @@ def ledger(state, rows=()):
     counts = Counter()
     kinds = {k: Counter() for k in pl.KINDS}
     objects = []
-    for obj, rules, levels in subjects(state['plan'], catalog, facts):
-        ident = audit.subject_key(obj['scope'], obj['target'], next(iter(obj['paths']), None))
+    kind = {r['id']: r['kind'] for r in catalog}
+    for ident, obj, levels in required_objects(state['plan'], catalog, facts, profiles):
         checks = {}
-        for rule in rules:
-            key = rule['id']
-            seen = evidence[ident, key]
-            info = levels.get(key, {})
+        for key, info in levels.items():
+            seen = evidence.get((ident, key), ())
+            if 'obligation' in info:
+                # A suspended observation remains in checks, but did not
+                # examine this promise, even when the rule ID matches.
+                seen = [r for r in seen if r.get('obligation') == info['obligation']]
             status = min((r['status'] for r in seen), key=PRECEDENCE.index, default='SKIPPED')
             level = info.get('level', 'unknown')
             if seen:
@@ -84,9 +116,11 @@ def ledger(state, rows=()):
                 cell.update(window=info['window'], matched=info['matched'])
                 if 'obligation' in info:
                     cell['obligation'] = info['obligation']
+                    if info.get('obligationTarget', obj['target']) != obj['target']:
+                        cell['obligationTarget'] = info['obligationTarget']
             checks[key] = cell
             counts[status] += 1
-            kinds[rule['kind']][status] += 1
+            kinds[kind[key]][status] += 1
         objects.append(dict(obj, checks=checks))
     return dict(objects=objects, counts=dict(counts), byKind=kinds, total=sum(counts.values()),
                 open=counts['SKIPPED'], uncertain=counts['UNKNOWN'] + counts['PARTIAL'])
@@ -96,8 +130,8 @@ def outstanding(ledger):
     for obj in ledger['objects']:
         for key, cell in obj['checks'].items():
             if cell['status'] == 'SKIPPED':
-                gap = dict(scope=obj['scope'], target=obj['target'], paths=obj['paths'],
-                           id=key, level=cell['level'])
+                gap = dict(scope=obj['scope'], target=cell.get('obligationTarget', obj['target']),
+                           paths=obj['paths'], id=key, level=cell['level'])
                 if 'obligation' in cell:
                     gap['obligation'] = cell['obligation']
                 yield gap
@@ -228,7 +262,8 @@ def solo(state, packet):
                 ids = strings(row.pop('ids'))
                 require(ids and row['status'] in ('PASS', 'UNKNOWN', 'PARTIAL', 'N/A'),
                         'List explicit checks. Keep violations separate')
-                row['source'] = text(row['source']) + ' · ' + text(row.pop('shared'))
+                text(row['source'])
+                row['source'] += ' · ' + text(row.pop('shared'))
                 expanded.extend(dict(row, id=key) for key in ids)
             subject['checks'] = expanded
         replies.append(reply)

@@ -384,6 +384,8 @@ def evaluated(state, data, rules):
         if sample_key in state['samples']:
             sample_decision(row,decisions.get(sample_key,{}))
         if conflict:
+            if row['category'] in audit.ACTION:
+                row['withheldWork'] = audit.same_work(row)[2]
             refs=[ref for k in identities(row) for ref in disputes.get(k,[])]
             related=sorted(peers[row['key']])
             reason='Сверить границы объекта и противоречивые результаты'
@@ -411,7 +413,7 @@ def evaluated(state, data, rules):
     attempted={k for r in rows if audit.attempted_check(r) for k in identities(r)}
     report['unattempted']=[g for g in report['gaps'] if identities(g)[0] not in attempted]
     if state.get('objectCoverage'):
-        report['expected'] = expected.ledger(state, rows)
+        report['expected'] = expected.ledger(state, rows, profiles)
     if groups:
         report['guarantees']=groups
         report['guaranteeCoverage']=guarantees.coverage(groups,rows)
@@ -433,7 +435,7 @@ def follow_up(state,report):
     for item in history:
         for subject in item['reply'].get('subjects',[]):
             for path in subject.get('paths',[]) or [None]:
-                key=(path,subject['scope'],subject['target'])
+                key=(path,subject['scope'],subject['target'].strip())
                 base=context.setdefault(key,{name:subject[name] for name in
                     ('source','facts','events','eventSource','complete') if name in subject})
                 for obj in subject.get('obligations',[]):
@@ -463,22 +465,22 @@ def follow_up(state,report):
             undecided.difference_update(missing_reviews(state))
     for p in survey.ordered([paths[k] for k in paths if k in undecided],state['critical']):
         by_path[p['key']]
-    for gap in report['unattempted']:
+    gaps = {identities(g)[0]: g for g in report['unattempted']}
+    if 'expected' in report:
+        for gap in expected.outstanding(report['expected']):
+            # A later scenario can introduce a path obligation after the
+            # initial follow-up. Do not repeat the entire object checklist.
+            if state['phase'] != 'follow-up' and not (gap['paths'] and 'obligation' in gap):
+                continue
+            key = identities(gap)[0]
+            if key not in gaps or ('obligation' in gap and 'obligation' not in gaps[key]):
+                gaps[key] = gap
+    targeted = {g['id'] for g in gaps.values()}
+    for gap in gaps.values():
         if gap['paths']:
             by_path[gap['paths'][0]].append(gap)
         else:
             by_area[audit.prefix(gap['id'])].append(gap)
-    targeted={g['id'] for g in report['unattempted']}
-    if state['phase']=='follow-up' and 'expected' in report:
-        known={identities(g)[0] for g in report['unattempted']}
-        for gap in expected.outstanding(report['expected']):
-            if identities(gap)[0] in known:
-                continue
-            targeted.add(gap['id'])
-            if gap['paths']:
-                by_path[gap['paths'][0]].append(gap)
-            else:
-                by_area[audit.prefix(gap['id'])].append(gap)
     for r in report['rules']:
         if r['status']=='SKIPPED' and r['id'] not in targeted:
             by_area[audit.prefix(r['id'])].append(dict(id=r['id']))

@@ -9,6 +9,7 @@ import depth
 from assessment import array, fields, match, obligations, observations, PRECEDENCE, resolve, require, strings, text
 from deep_audit import coverage
 from discovery import fingerprint
+from handoff import same_work
 from waves import HIGH, index, issue, pack
 
 FORMAT = 'praxislint-audit-1'
@@ -128,7 +129,8 @@ def assess(job, reply, rules, facts, *, scenario_history=None, commitments=None)
     for subject in subjects:
         scope, target = subject['scope'],text(subject['target'])
         require(scope in pl.SCOPES,'Unknown scope')
-        source = text(subject['source'])
+        text(subject['source'])
+        source = subject['source']
         paths = strings(subject.get('paths',[]))
         require(paths==subject.get('paths',[]),'Non-canonical path IDs')
         require(set(paths)<=allowed and bool(paths)==(job['role']=='trace'),
@@ -336,8 +338,9 @@ def partition_observations(state, rows, pending):
             locked.add(key)
             continue
         excluded=sum((row['scope'],p,row['id']) in exclusions for p in paths)
-        disputed=sum((subject_key(row['scope'],row['target'],p),row['id']) in pending
-                     for p in paths)
+        disputed=sum(1 for p in paths
+                     if (k:=(subject_key(row['scope'], row['target'], p), row['id'])) in pending
+                     and row.get('obligation') != pending[k])
         if not (saved or key in separated or 0<excluded<len(paths) or 0<disputed<len(paths)):
             continue
         entries={e['key']:e for e in row['profile']['entries']}
@@ -400,7 +403,8 @@ def review_data(state, rules, facts):
     if pending:
         for row in list(rows):
             unresolved=[dict(pending[k],path=path) for path in row['paths'] or [None]
-                        if (k:=(subject_key(row['scope'],row['target'],path),row['id'])) in pending]
+                        if (k:=(subject_key(row['scope'],row['target'],path),row['id'])) in pending
+                        and row.get('obligation') != pending[k]]
             if unresolved and row['status'] in ('PASS','FAIL','N/A'):
                 # Keep uncontested observations on other paths. Never split an
                 # action automatically: its cause and remedy can span the group.
@@ -420,6 +424,7 @@ def review_data(state, rules, facts):
                 # treating the old remedy as evidence for the new obligation.
                 if row['category'] in ACTION:
                     row['reportedAction']={k:row[k] for k in ('category','cause','consequence')}
+                    row['withheldWork'] = same_work(row)[2]
                 row.update(reportedStatus=row['status'],status='UNKNOWN',category='question',
                            nextCheck='Сверить обязательство на тех же путях и повторить проверку · '+references,
                            pendingObligations=unresolved)
@@ -458,7 +463,15 @@ def action_identity(row):
 def project(rows, decisions):
     """Withhold unconfirmed proposals, including exact lower-priority duplicates."""
     pending = {}
+    suspended = {}
     for row in rows:
+        if 'withheldWork' in row:
+            suspended[row['withheldWork']] = row
+            # A prior objection to the effect still holds even if a second
+            # proposal suggests a different remedy for the same observation.
+            if ('reportedAction' in row and
+                    row.get('independentReview', {}).get('decision') != 'confirmed'):
+                pending[action_identity(dict(row, **row['reportedAction']))] = row
         # A conflicting check is already a question. Keep its independent
         # review separate from the unresolved disagreement.
         if row['category'] in ACTION and needs_check(row):
@@ -476,10 +489,12 @@ def project(rows, decisions):
         if row['category'] not in ACTION:
             continue
         blocker = pending.get(action_identity(row))
+        if not blocker and suspended:
+            blocker = suspended.get(same_work(row)[2])
         if blocker:
             if row.get('decision') in ('disputed','unknown','pending'):
                 blocker=row
-            reason=blocker['verification']
+            reason=blocker.get('nextCheck') or blocker['verification']
             if row['key']!=blocker['key']:
                 row['heldBy']=blocker['key']
                 reason=f"Сверить связанную причину {blocker['key']} · {reason}"
@@ -550,7 +565,12 @@ def summarize(state, rules, data):
         for field in ('missingMust','missingShould'):
             area[field]+=row[field]
     paths = index(state['plan'])
+    # A sibling declaration may be outside this sample, even if its only
+    # checked neighbour is a PASS. Keep just the colliding portable addresses.
+    from continuity import collisions
+    ambiguous = collisions(paths.values())
     return dict(revision=state['plan']['audit']['revision'],digest=state['digest'],
+                **({'ambiguousEntries':sorted(ambiguous)} if ambiguous else {}),
                 status=state['status'],limit=state['limit'],remaining=state['remaining'],
                 waiting=len(state['jobs']),used=len(state['history']),paths=len(paths),
                 started=len(touched),untouched=[k for k in paths if k not in touched],

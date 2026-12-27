@@ -41,6 +41,7 @@ padding:.1em .5em;font-size:.85rem;font-weight:700}
 progress{accent-color:#11816d;max-width:100%;height:.78em}
 .row{border-top:1px solid #dce6ec;margin-top:.8em;padding-top:.8em}
 .rule{display:grid;grid-template-columns:9rem minmax(0,1fr);gap:.25em 1em}
+.rule span,article p,article li{white-space:pre-wrap}
 article details,.block details{margin-top:.9em}.action{border-left:4px solid #39968b}
 @media(max-width:580px){.rule{grid-template-columns:1fr}.metrics div{flex-basis:42%}}
 @media print{body,header,header b{background:white;color:black}nav{display:none}
@@ -129,10 +130,13 @@ def task_card(rows, leading, blocked=False):
              f'<h4>{e(first["cause"])}</h4><p>{e(first["consequence"])}</p>']
     if blocked:
         parts.append('<p class="notice">Уточните ссылки в <a href="#questions">вопросах</a> до передачи задачи.</p>')
-    for key, title in [('fix', 'Что изменить'), ('acceptance', 'Приёмка')]:
-        values = dict.fromkeys(e(row[key]) for row in rows)
-        items = ''.join(f'<li>{value}</li>' for value in values)
-        parts.append(f'<b>{title}</b><ul>{items}</ul>')
+    changes = defaultdict(list)
+    for row in rows:
+        changes[row['fix'], row['acceptance']].append(e(row['key']))
+    for (fix, test), keys in changes.items():
+        parts.append('<div class="row"><code>' + ' · '.join(keys) + '</code>'
+                     '<p><b>Что изменить</b> · ' + e(fix) + '</p>'
+                     '<p><b>Приёмка</b> · ' + e(test) + '</p></div>')
     parts.append(f'<details><summary>Свидетельства · {len(rows)}</summary>{evidence(rows)}</details></article>')
     return ''.join(parts)
 

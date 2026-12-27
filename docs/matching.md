@@ -51,6 +51,10 @@ python3 praxislint.py backlog --project project.json --previous last.json --matc
 
 Перенос одиночного адреса файл:строка в том же файле при неизменных данных сохраняет привязку. Для obligation.source нужен отдельный ответ same после проверки обеих строк. При обычном --previous такой перенос оставляет решение на пересмотре. Для сверки используй последний срез **до** переноса. Если изменился сам договор или остались сомнения, сохрани необходимость пересмотра.
 
+Если два разных входа совпали по компоненту, операции, метке или пути и источнику без номера строки, проверь обе регистрации в карте. Даже непроверенный сосед или сосед с PASS может сделать привязку неоднозначной. В карточке останется `ownerScope=null`, решение потребует пересмотра, а подтверждение исправления будет отклонено. Ответ same сам по себе не снимает это ограничение. В `history.ambiguousEntries` сохраняются отпечатки таких адресов через пропуски и уменьшение выборки. Раздели входы по подтверждённым признакам или после ручной сверки начни отдельную цепочку с проверенной базы. Старые экспорты могли потерять сведения о соседях. При сомнении повтори экспорт из сохранённых сессий с исходными картами.
+
+В `guarantee.checks` остаются исходные ссылки для сверки. Перенумерация проверок и порядок ссылок сами по себе не меняют решение. Сверь участников всей группы, включая проверки вне карточки. Отсутствующая или неоднозначная ссылка требует уточнения. Для прежней одиночной ссылки на саму проверку укажи в `--previous` срез с полным свидетельством и исходным решением. Если старый срез не доказывает состав группы, согласуй её заново.
+
 Старую запись без scope можно продолжить через --previous, если исходный baseline содержит полное решение и однозначные свидетельства с тем же содержанием. В старом сравнительном срезе уже мог произойти ошибочный перенос. Если доступен только он, согласуй решение заново. Один старый ключ, отпечаток исчезнувшего решения или неполный профиль этого не доказывают. При первом переходе значение content для входов уточняется с учётом компонента. Сохрани старые срезы и доказательства приёмки отдельно. Не подставляй новое значение в старое доказательство.
 
 ### Recheck in English
@@ -64,6 +68,8 @@ Check matches.decisions and readyForHandoff. Keep owner approval, external links
 Compare each component, operation, label or path, source and commitment. Ask for the original map if identityIncomplete is true. For a new owner decision on a B item or any merge containing one, show the complete card to the authorized owner. Only after approval copy its items[].ownerScope into decisions[].scope. A null ownerScope requires better input evidence. A legacy decision without scope requires the original baseline with the full unchanged observation and decision in --previous. A later legacy comparison could already have inherited the wrong decision and needs fresh approval. The fingerprint cannot establish authority. A decision under lane=review is pending, including any prior deferral or risk acceptance.
 
 An independent same can confirm a pure line move of obligation.source within one file. Compare against the last settled snapshot before the move. A different component, changed promise or different source file requires renewed approval even after same.
+
+Check the entire map and all checks, including passes. A collision persists in `history.ambiguousEntries` across gaps and smaller samples. It blocks owner approval and acceptance until you distinguish the entries or establish a separate verified baseline. Re-export older sessions against their original maps when needed. Follow the original `guarantee.checks` links to verify every participant. Job renumbering and link order alone do not change a binding. Supply the original decision and evidence in `--previous` for a legacy self-reference. Seek fresh approval if earlier group membership cannot be established.
 
 ### Границы сверки · Limits
 
