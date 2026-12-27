@@ -1,0 +1,18 @@
+{
+  "format": "praxislint-report-1",
+  "projectId": "demo-worker",
+  "revision": "demo-1",
+  "digest": "demo-catalog-1",
+  "checks": [
+    {
+      "key": "F1.1", "scope": "system", "target": "dispatch", "paths": [],
+      "id": "ARC-001", "level": "should", "status": "PASS", "category": "observation",
+      "source": "guide.md:8 и send.py:16 · На схеме указан единственный получатель заданий."
+    },
+    {
+      "key": "F1.2", "scope": "system", "target": "dispatch", "paths": [],
+      "id": "ARC-002", "level": "should", "status": "PASS", "category": "strength",
+      "source": "guide.md:12 и start.sh:9 · Указаны отдельно запускаемые отправитель и обработчик."
+    }
+  ]
+}

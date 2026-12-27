@@ -1,0 +1,80 @@
+{
+  "inventory": {
+    "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entries": [
+      {
+        "id": "E1",
+        "surface": "http",
+        "label": "POST /passes",
+        "source": "print.py:1"
+      },
+      {
+        "id": "E2",
+        "surface": "http",
+        "label": "GET /health",
+        "source": "status.py:1"
+      }
+    ],
+    "stats": {}
+  },
+  "inventoryDigest": "83eafc5cb3f36c151eaeb6466b8d3baaf6f73d425f8cc1d1932fefabe33e7354",
+  "audit": {
+    "mode": "audit",
+    "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "window": "snapshot",
+    "kinds": [
+      "product",
+      "change",
+      "agent",
+      "maturity"
+    ],
+    "operations": [
+      {
+        "component": "print.py",
+        "operation": "print",
+        "entries": [
+          "E1"
+        ],
+        "paths": [
+          "E1",
+          "late",
+          "parallel"
+        ],
+        "source": "print.py:1",
+        "effect": "Печать пропуска",
+        "risk": "high",
+        "reason": "Дубликат недопустим",
+        "facts": [
+          {
+            "key": "effect",
+            "value": true,
+            "source": "contract.md"
+          }
+        ]
+      },
+      {
+        "component": "status.py",
+        "operation": "http router",
+        "entries": [
+          "E2"
+        ],
+        "paths": [
+          "E2"
+        ],
+        "source": "status.py:1",
+        "effect": "Read status",
+        "reason": "No side effect",
+        "risk": "low"
+      }
+    ]
+  },
+  "targets": {
+    "system": [
+      "dispatch"
+    ],
+    "deployment": [
+      "printer",
+      "health"
+    ]
+  }
+}

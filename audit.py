@@ -272,7 +272,7 @@ def assess(job, reply, rules, facts, *, scenario_history=None, commitments=None)
                 ref = assigned[k]
                 seed = ref.get('context',{})
                 context['entries'].append(dict(key=k,path=ref['path'],label=ref.get('label',''),
-                    source=ref.get('source',''),operation=ref['operation'],
+                    source=ref.get('source',''),operation=ref['operation'],component=ref['component'],
                     facts=[f for f in ref.get('common',[])+seed.get('facts',[]) if f['key'] in relevant],
                     events=seed.get('events',[]),eventSource=seed.get('eventSource',''),
                     complete=seed.get('complete',False)))
@@ -687,7 +687,7 @@ def audit(payload,replies=(),limit=None,width=None,export=False):
 
 
 def validate_assignment(job):
-    fields(job,'role number round revision digest token','areas paths claims intent focus profile sources retryOf contexts flow scenarios lens direction contracts shared depth probes discover missingPromises questions guidance recheck resumeCases')
+    fields(job,'role number round revision digest token','areas paths claims intent focus profile sources retryOf contexts flow scenarios lens direction contracts shared depth probes discover missingPromises questions guidance recheck resumeCases targets')
     require(job['digest']==pl.digest(),'Changed catalog')
     require(job['role'] in ('trace','practice','verify'),'Unexpected role')
     if job.get('intent')=='scenario' or 'flow' in job or 'scenarios' in job or 'resumeCases' in job:

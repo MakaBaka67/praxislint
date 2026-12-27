@@ -1,0 +1,17 @@
+{
+  "format": "praxislint-report-1",
+  "projectId": "demo-worker",
+  "revision": "demo-2",
+  "digest": "demo-catalog-1",
+  "checks": [
+    {
+      "key": "F3.1", "scope": "system", "target": "dispatch", "paths": [],
+      "id": "ARC-001", "level": "should", "status": "FAIL", "category": "defect",
+      "source": "guide.md:8 и send.py:17 · Второй получатель заданий отсутствует на схеме.",
+      "priority": "P2", "cause": "Схема пропускает резервный маршрут.",
+      "consequence": "При проверке состава данных команда пропустит одну передачу.",
+      "fix": "Добавить резервного получателя и передаваемые данные.",
+      "acceptance": "Для обоих маршрутов из send.py указаны отправитель, получатель и данные. Локальная обработка остаётся внутри границы."
+    }
+  ]
+}

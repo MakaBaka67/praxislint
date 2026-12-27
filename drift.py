@@ -1,0 +1,256 @@
+"""Compare scoped checks in local exports independently of the task backlog."""
+from collections import Counter
+from pathlib import Path
+import sys
+
+import backlog
+import flow_sources
+import guarantees
+import praxislint as pl
+from assessment import array, fields, obligations, require, strings, text
+from discovery import fingerprint
+from revise import validate_projection
+
+FORMAT = 'praxislint-drift-1'
+DECIDED = ('PASS', 'FAIL', 'N/A')
+UNRESOLVED = ('UNKNOWN', 'PARTIAL', 'NOT_CHECKED')
+
+
+def configure(actions):
+    from program import Once
+    parser = actions.add_parser('drift', help='Compare commitments across audit exports')
+    parser.add_argument('--project', type=Path, required=True, action=Once)
+    parser.add_argument('--previous', type=Path, action=Once,
+                        help='Previous drift output or previous audit export')
+
+
+def command(args):
+    project = pl.strict_json(args.project.read_text(encoding='utf8'))
+    previous = None
+    if args.previous:
+        previous = pl.strict_json(args.previous.read_text(encoding='utf8'))
+        require(isinstance(previous, dict), 'Expected previous drift snapshot or report')
+    return build(pl.strict_json(sys.stdin.read()), project, previous)
+
+
+def identity(project_id, subject):
+    return 'D-' + fingerprint([project_id, subject])[:24]
+
+
+def subjects(row, project_id):
+    """Resolve each entry separately so a shared observation cannot mask a lost path."""
+    paths = strings(row.get('paths'))
+    require(paths == row['paths'], 'Noncanonical paths')
+    profile = row.get('profile', {})
+    require(isinstance(profile, dict), 'Expected audit profile')
+    entries = array(profile.get('entries', []))
+    require(all(isinstance(e, dict) for e in entries) and
+            [e.get('key') for e in entries] == paths, 'Expected one profile entry per path')
+    require(row.get('scope') in pl.SCOPES, 'Unknown scope')
+    subject = {k: text(row.get(k)) for k in ('scope', 'target', 'id')}
+    if 'aspect' in row:
+        subject['aspect'] = text(row['aspect'])
+    if 'guarantee' in row:
+        group = row['guarantee']
+        fields(group, 'operation stage condition promise source checks')
+        subject['guarantee'] = list(guarantees.identity(group))
+    for entry in entries or [None]:
+        scoped = dict(row, paths=[entry['key']] if entry else [],
+                      profile=dict(entries=[entry] if entry else []))
+        obj = dict(subject)
+        if entry:
+            operation, label, source = backlog.entry_keys(scoped)[0]
+            component = text(entry['component']) if 'component' in entry else None
+            obj['entry'] = dict(component=component, operation=operation, label=label, source=source)
+        yield identity(project_id, obj), obj, entry and entry['key']
+
+
+def evidence(row):
+    rule = text(row.get('id'))
+    require(rule == row['id'], 'Noncanonical rule ID')
+    status = row.get('status')
+    require(status in DECIDED + UNRESOLVED, 'Unknown check status')
+    level = row.get('level')
+    require(level in (*pl.LEVELS, 'na', 'unknown', 'project'), 'Unknown rule level')
+    result = dict(key=text(row.get('key')), status=status, level=level, source=row.get('source'))
+    for field in ('nextCheck', 'verification', 'exclusion', 'profileSource'):
+        if field in row:
+            result[field] = text(row[field])
+    if 'obligation' in row:
+        obligations([row['obligation']], [row['id']])
+        result['obligation'] = row['obligation']
+    if 'basis' in row:
+        fields(row['basis'], 'promise at')
+        text(row['basis']['promise'])
+        text(row['basis']['at'])
+        result['basis'] = row['basis']
+    require((level == 'project') == rule.startswith('project/'), 'Invalid contract level')
+    if level == 'project':
+        require('obligation' not in row and ('basis' in row or status in UNRESOLVED),
+                'Expected project contract')
+    else:
+        require('basis' not in row, 'Unexpected contract basis')
+    return result
+
+
+def uncertainty(row, observation):
+    """No comparison can upgrade a contested check or a missing source."""
+    status, level = observation['status'], observation['level']
+    if status == 'NOT_CHECKED':
+        return 'not_checked'
+    source = observation['source']
+    require(source is None or isinstance(source, str), 'Invalid source')
+    if not source or not source.strip():
+        return 'source_missing'
+    if (row.get('decision', '') not in ('', 'confirmed') or 'heldBy' in row or
+            (row.get('decision') == 'confirmed' and not row.get('verification')) or
+            (row.get('challenge') and row.get('decision') != 'confirmed')):
+        return 'unknown'
+    if row.get('challenge'):
+        quality = row.get('quality')
+        if not isinstance(quality, dict) or not all(quality.get(k) is True for k in backlog.QUALITY.split()):
+            return 'unknown'
+    if status in UNRESOLVED:
+        return status.lower()
+    if status == 'N/A':
+        if level != 'na' and ('exclusion' not in row or 'obligation' in row):
+            return 'unknown'
+    elif level in ('na', 'unknown') or (status == 'FAIL' and level == 'may'):
+        return 'unknown'
+
+
+def snapshot(report, project_id):
+    require(isinstance(report, dict) and report.get('format', 'praxislint-report-1') ==
+            'praxislint-report-1', 'Expected audit or program export')
+    require(report.get('projectId') in (None, project_id), 'Wrong project')
+    validate_projection(report)
+    revision, digest = text(report.get('revision')), text(report.get('digest'))
+    scenario = report.get('scenarioCoverage', {})
+    require(isinstance(scenario, dict), 'Invalid scenario coverage')
+    missing = {ref for refs in flow_sources.affected(scenario).values() for ref in refs}
+    records, seen = {}, set()
+    for row in array(report.get('checks')):
+        require(isinstance(row, dict), 'Expected check')
+        observation = evidence(row)
+        require(observation['key'] not in seen, 'Repeated check reference')
+        seen.add(observation['key'])
+        reason = uncertainty(row, observation)
+        if observation['key'] in missing:
+            reason = 'source_missing'
+        for key, obj, path in subjects(row, project_id):
+            record = records.setdefault(key, dict(subject=obj, revision=revision, digest=digest,
+                                                   evidence=[], status=observation['status']))
+            proofs = record['evidence']
+            if path and not obj['entry']['component']:
+                record['reason'] = 'identity_unknown'
+            elif proofs and proofs[0].get('path') != path:
+                record['reason'] = 'identity_unknown'
+            elif proofs and any(proofs[0].get(k) != observation.get(k)
+                                for k in ('status', 'level', 'basis', 'obligation')):
+                record['reason'] = 'conflict'
+            elif reason:
+                record.setdefault('reason', reason)
+            proofs.append(dict(observation, path=path))
+            if 'reason' in record:
+                record['status'] = {'not_checked': 'NOT_CHECKED', 'partial': 'PARTIAL'}.get(
+                    record['reason'], 'UNKNOWN')
+    return revision, digest, records
+
+
+def validate_record(record, key, project_id):
+    fields(record, 'subject revision digest evidence status', 'reason')
+    require(isinstance(record['subject'], dict) and identity(project_id, record['subject']) == key,
+            'Drift subject mismatch')
+    text(record['revision'])
+    text(record['digest'])
+    status = record['status']
+    require(status in DECIDED + UNRESOLVED, 'Unknown drift result')
+    proofs = array(record['evidence'])
+    if status in DECIDED:
+        require(proofs and 'reason' not in record, 'Missing drift evidence')
+        for proof in proofs:
+            require(isinstance(proof, dict) and proof.get('status') == status,
+                    'Conflicting drift evidence')
+            text(proof.get('level'))
+            text(proof.get('source'))
+
+
+def history(previous, project_id):
+    if previous is None:
+        return None, {}
+    require(isinstance(previous, dict), 'Expected previous snapshot')
+    if previous.get('format') != FORMAT:
+        revision, _, records = snapshot(previous, project_id)
+        return revision, records
+    fields(previous, 'format projectId revision previousRevision digest counts items seal')
+    require(previous['projectId'] == project_id, 'Wrong project')
+    require(previous['seal'] == fingerprint({k:v for k,v in previous.items() if k != 'seal'}),
+            'Drift snapshot changed. Rebuild from the original reports')
+    records = {}
+    for item in array(previous['items']):
+        fields(item, 'key transition before current')
+        key = text(item['key'])
+        require(key not in records, 'Duplicate drift key')
+        current, before = item['current'], item['before']
+        validate_record(current, key, project_id)
+        require(current['revision'] == previous['revision'] and current['digest'] == previous['digest'],
+                'Wrong drift revision or policy')
+        if before is not None:
+            validate_record(before, key, project_id)
+        # Carry a conclusive reference through any number of gaps. It is
+        # never presented as an observation of a later revision.
+        if item['transition'] == 'same_revision_conflict':
+            records[key] = dict(current, status='UNKNOWN', reason='conflict')
+        elif current['status'] in UNRESOLVED and before and before['status'] in DECIDED:
+            records[key] = before
+        else:
+            records[key] = current
+    return text(previous['revision']), records
+
+
+def policy(record):
+    proof = record['evidence'][0]
+    return (record['digest'], proof['level'], proof.get('basis'), proof.get('obligation'))
+
+
+def transition(before, current):
+    if 'reason' in current:
+        return current['reason']
+    if not before:
+        return 'new'
+    old, new = before['status'], current['status']
+    if before['digest'] != current['digest']:
+        return 'policy_changed'
+    if old in UNRESOLVED:
+        return 'first_decision'
+    if old != new and before['revision'] == current['revision']:
+        return 'same_revision_conflict'
+    if old == 'N/A':
+        return 'still_excluded' if new == 'N/A' else 'now_applicable'
+    if new == 'N/A':
+        return 'no_longer_applicable'
+    if policy(before) != policy(current):
+        return 'policy_changed'
+    if old == 'PASS':
+        return 'preserved' if new == 'PASS' else 'regression'
+    return 'now_passing' if new == 'PASS' else 'still_failing'
+
+
+def build(report, project, previous=None):
+    """Project an export as a comparison. No task state changes here."""
+    backlog.validate_project(project)
+    project_id = project['id']
+    previous_revision, old = history(previous, project_id)
+    revision, digest, new = snapshot(report, project_id)
+    items = []
+    for key in sorted(old.keys() | new.keys()):
+        before, current = old.get(key), new.get(key)
+        if current is None:
+            current = dict(subject=before['subject'], revision=revision, digest=digest,
+                           evidence=[], status='NOT_CHECKED', reason='not_checked')
+        items.append(dict(key=key, transition=transition(before, current),
+                          before=before, current=current))
+    result = dict(format=FORMAT, projectId=project_id, previousRevision=previous_revision,
+                  revision=revision, digest=digest, items=items,
+                  counts=dict(Counter(item['transition'] for item in items)))
+    return dict(result, seal=fingerprint(result))

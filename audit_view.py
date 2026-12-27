@@ -221,6 +221,18 @@ def render(report):
         parts.append(f'<p>Входы без PASS или FAIL · {len(report["noDecision"])}'
                      f' · Только одно правило · {len(report["singleCheck"])}'
                      f' · Кандидаты автоматической карты · {len(report["unconfirmed"])}</p>')
+        if 'expected' in report:
+            ledger = report['expected']
+            parts.append(f'<details><summary>Ожидаемые проверки · {ledger["total"]} · '
+                         f'не начато {ledger["open"]} · с пробелами {ledger["uncertain"]}</summary>')
+            for obj in ledger['objects']:
+                subject = ' / '.join([obj['scope'],obj.get('component',''),obj['target'],*obj['paths']])
+                parts.append(f'<details><summary>{e(subject)}</summary>')
+                for key, cell in obj['checks'].items():
+                    parts.append(f'<p>{e(key)} · {e(cell["level"])} · {e(cell["status"])} '
+                                 f'· {e(", ".join(cell["refs"]))}</p>')
+                parts.append('</details>')
+            parts.append('</details>')
         if report.get('applicabilityConflicts'):
             parts.append(f'<p>Споры о применимости · {report["applicabilityConflicts"]}. '
                          'Сверьте основания профиля в открытых вопросах.</p>')

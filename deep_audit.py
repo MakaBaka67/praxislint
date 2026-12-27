@@ -71,7 +71,7 @@ def merge_partitions(tasks, operations):
 
 
 def coverage(data):
-    fields(data, 'inventory inventoryDigest audit', 'excluded budget')
+    fields(data, 'inventory inventoryDigest audit', 'excluded budget targets')
     request = data['audit']
     fields(request,'mode revision window kinds operations','facts adopted digest')
     require(request['mode']=='audit' and set(strings(request['kinds']))==set(pl.KINDS),

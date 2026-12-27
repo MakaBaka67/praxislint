@@ -1,19 +1,40 @@
-# Первое ревью · First review
+# Начать работу / First review
 
-[English](#english) · [Quick](quick.md) · [CLI](usage.md) · [Полный отчёт](program.md)
+[English](#english) · [Quick](quick.md) · [Standard](standard.md) · [Full](#full)
 
-## Первые десять минут
+## Установка
 
-В исходной поставке используйте `python3 praxislint.py explain ARC-001`. Корневой `python3 -I runner.py explain ARC-001` выполняет только команды ревью и читает локальный `catalog/`. В распакованном навыке запускайте `python3 -I scripts/runner.py explain ARC-001` с его собственным каталогом `references/`. При ошибке комплектации распакуйте доверенный архив заново в пустую папку. Не переносите отдельные файлы между поставками.
+1. Получите локальный архив и сверьте его контрольную сумму с данными из доверенного источника. Распакуйте в новую пустую папку вне проекта. Не используйте копию из проверяемого PR. Откройте терминал в каталоге с README и `praxislint.py`. Нужны Python 3.10 или новее со стандартной библиотекой, для чтения полного снимка Git — поддержка `--no-lazy-fetch`. Для TOML в `map --registrations` нужен Python 3.11 или ручная сверка.
+2. Выполните команды ниже в доверенном корне. При любой ошибке остановитесь и проверьте комплект. Первая команда проверяет каталог, вторая сравнивает архив навыков с содержимым этой поставки. В исходном дереве без архива сначала выполните `python3 bundle.py`. Для ручного аудита достаточно корня поставки и [чек-листа](standard.md).
+3. Для навыков распакуйте ZIP в новую приватную папку. В примере для POSIX используется временная папка. Сохраните её путь, пока работаете. Последняя команда должна вывести карточку ARC-001. В ней есть русский текст.
 
-1. Распакуйте проверенный исходный архив в новую папку вне проекта. Из корня с README запустите `python3 praxislint.py check` на Python 3.10+. Ожидайте `OK`, число правил и хеш каталога. Это локальная установка CLI без зависимостей. Проверяющий читает договор и код, определяет эффект, проверяет выводы. CLI не делает запросов к модели.
-2. Для навыков возьмите проверенный ZIP навыков или соберите его командой `python3 bundle.py`. Распакуйте в отдельную пустую папку. Из папки `praxislint-review` проверьте комплект командой `python3 -I scripts/runner.py explain ARC-001`. Ожидайте карточку правила. Команда `check` есть только в исходной поставке. Инструкции для подключения в [README](../README.md#навыки-для-команды). Для первого ревью достаточно доверенной копии вне проекта.
-3. Дайте проверяющему [Quick](quick.md), путь проекта, согласованную базу и текущую ревизию. Например, «Быстро проверь PR по PraxisLint. Покажи только новые проблемы». Без навыка выполните те же шаги вручную. Первый полезный результат — проверенный эффект или объяснение отсутствия новой проблемы в конкретном сценарии. Список файлов служит отправной точкой.
-4. При повторном использовании согласуйте с командой [минимальное дополнение](#подключение). Для последующего полного отчёта переходите к [Full](#full). Обычный PR на этом закончен.
+```sh
+(
+set -e
+python3 praxislint.py check
+python3 -c 'import bundle; bundle.verify("praxislint-skills.zip", dict(bundle.files()))'
+kit=$(mktemp -d)
+python3 -I -m zipfile -e praxislint-skills.zip "$kit"
+printf '%s\n' "$kit"
+python3 -I "$kit/praxislint-review/scripts/runner.py" explain ARC-001
+)
+```
+
+Навыки уже пригодны для явного использования по пути. Укажите агенту файл `praxislint-review/SKILL.md` из распакованного комплекта. Для среды, которая читает `.agents/skills/`, можно поместить в неё целиком нужные каталоги `praxislint-review` и `praxislint-init` в отдельной доверенной рабочей папке. Не копируйте поверх существующих файлов. Для установки в репозиторий требуется отдельное согласование. В исходной папке `skills/` отсутствуют генерируемые справочники. Наличие файлов не гарантирует автоматического вызова.
+
+## Первый запрос
+
+Укажите разрешённый снимок и ревизию, доступную историю и место для отчёта вне проекта. Если разрешено читать только часть проекта, перечислите пути и работайте вручную в этих пределах. Проверяющий не запускает код проекта и не обращается к сети. Передача материалов другим исполнителям требует разрешения.
+
+> Используй praxislint-review для инженерного аудита проекта. Что здесь уже хорошо, какие риски самые важные и с чего начать? Подготовь отчёт и задачи для команды. Укажи основания и ограничения.
+
+Ожидайте [Standard](standard.md) с проверенным путём до результата. Для каждого предложения должны быть понятны объект, причина, место, последствия, приоритет и способ проверки. Если попросили файлы, проверяющий сам готовит записи для [brief](brief.md). Для проверки формы на учебном примере выполните `python3 praxislint.py brief --markdown < examples/brief.json`. Входные данные примера не служат доказательствами на вашем проекте.
+
+Вместо аудита проекта можно попросить [Quick](quick.md) с базой и вершиной PR или тематическую проверку по [12 факторам](factors.md). При повторном аудите сначала сохраните новые выводы, затем [сравните обязательства](drift.md) и [задачи](matching.md). Оценка старого долга требует подходящей базы сравнения.
 
 ## Подключение
 
-Предлагать дополнение и применять его — два разных действия. Вызовите `$praxislint-init` явно или пройдите [инструкцию](../skills/praxislint-init/SKILL.md) вручную с каталогом. Нужные ссылки на справочники внутри навыка доступны в собранном ZIP. Без навыка используйте [профиль](profile.md) и [каталог](../catalog.html). Сначала сохраните исходные байты вне проекта. Проверьте применимые инструкции, вложенные области и эффективную загрузку. Покажите diff самого узкого действующего файла. Например, при действующем соглашении обновлять пользовательское руководство и пропущенной проверке перед сдачей
+Для регулярного использования явно попросите `$praxislint-init` показать минимальный diff. Вручную откройте `praxislint-init/SKILL.md` в распакованном комплекте. Сохраните исходные байты в разрешённом приватном месте. Проверьте действующие инструкции, вложенные области и доступность правил для каждой точки запуска. Предложите diff самого узкого действующего файла. Пример для проекта, где уже требуется обновлять руководство, но не описана проверка эффекта перед сдачей.
 
 ```diff
  Обновляй руководство при изменении пользовательского поведения.
@@ -22,61 +43,91 @@
 +<!-- praxislint:end -->
 ```
 
-Если такой маршрут уже есть, diff пуст. При конфликте оставьте исходник и покажите решение, требующее владельца. При явном разрешении на применение ещё раз проверьте исходные байты и границы записи. Повторный проход не должен ничего добавить. Проверьте каждую точку запуска и сохранность локальных правил.
+При наличии равнозначного маршрута diff пуст. При конфликте оставьте исходник и сообщите о спорном решении. Применяйте только по явному поручению после повторной сверки исходных байтов и границ записи. Проверьте сохранность локальных правил и пустой повторный diff.
 
-Для обновления распакуйте новую версию рядом и проверьте её до переключения. Для удаления согласуйте обратный diff только собственных строк и файлов. Если после установки их изменили, разберите отличия вручную. Сохраните чужие правки, локальные ограничения и старую поставку для чтения старых сессий. При установке в репозиторий удаляйте только сверенные файлы выбранной версии. Не удаляйте родительский каталог с другими навыками. Сверьте результат с исходной копией.
+## Обновление и удаление
+
+Распакуйте новую версию рядом, повторите проверки и переключите явный путь или согласованное подключение целиком. Не смешивайте файлы версий. Сохраните прежнюю поставку для её сессий. При смене политики, каталога или ревизии пересмотрите прежние доказательства. Для удаления отключите путь и удалите только сверенные файлы установленной версии. Сохраните другие навыки и чужие правки. Если меняли инструкции, согласуйте обратный diff собственных строк и сравните с исходной копией.
 
 ## Full
 
-Для запроса «полный отчёт» выбирайте Full. Для исчерпывающего аудита всей согласованной карты с повторным обходом выбирайте Exhaustive. Сначала проверьте [масштаб и полномочия](routing.md). Без разрешения на делегирование работайте сами. Самопроверка не заменяет независимую сверку.
+Для полного отчёта выберите Full. Для исчерпывающего обхода согласованной карты с повторным проходом — Exhaustive. Сначала проверьте [полномочия](routing.md), [карту](deep.md) и [порядок работ](advanced.md). В [программе](program.md) есть команды от подготовки до экспорта. Для самостоятельного Exhaustive используйте [учёт объектов](expected.md). Без разрешения на делегирование работайте сами, укажите недоступность независимой сверки.
 
-При доступе к полному локальному снимку задайте `repo` и `revision` как в Quick. Для `out` создайте новую закрытую папку вне проекта. Проверяйте успех каждой команды. Из навыка используйте `python3 -I scripts/runner.py` в его доверенной папке вместо `python3 praxislint.py`.
+Для команд ревью есть три точки запуска. Из корня поставки доступны `python3 praxislint.py` и `python3 -I runner.py`. Из папки установленного навыка ревью используйте `python3 -I scripts/runner.py`. Команды сборки и проверки каталога доступны только через `praxislint.py`. Храните исходные ответы и каждую контрольную точку под новым именем вне проекта.
 
-Если выбрана [расширенная карта](deep.md), сохраните `--registrations` в команде map. Если карта уже подготовлена, пропустите команду map во всех примерах. Не перезаписывайте проверенную карту.
-
-For [extended discovery](deep.md), keep `--registrations` on the map command. If you already prepared the map, skip the map command in all examples. Preserve the reviewed file.
-
-```sh
-python3 praxislint.py map "$repo" "$revision" > "$out/map.json"
-python3 praxislint.py evidence --repo "$repo" --revision "$revision" > "$out/evidence.json"
-```
-
-Deep, Full, Exhaustive · перед стартом проверьте unconfirmed и mapReview в preview. У подтверждённой операции в audit.operations заполните source, effect, risk и reason по исходникам. Повторите preview после правок.
-
-Deep, Full, Exhaustive · check unconfirmed and mapReview in preview before starting. For verified operations in audit.operations supply source, effect, risk and reason from the snapshot. [Check for missing inputs](deep.md) and repeat preview after edits.
-
-Сверьте [карту](deep.md) с реальными входами, добавьте пропущенные пути. Для ссылки на файл используйте один адрес вроде `README.md:12`. Не соединяйте несколько адресов запятой в строке пути. Проверьте в preview поля missing и unresolved.
-
-```sh
-python3 praxislint.py program --mode full --revision "$revision" --repo "$repo" --evidence "$out/evidence.json" --width 1 --preview < "$out/map.json"
-```
-
-Сверьте карту и повторите preview после правок. Review the map and preview again after edits.
-
-```sh
-python3 praxislint.py program --mode full --revision "$revision" --repo "$repo" --evidence "$out/evidence.json" --width 1 < "$out/map.json" > "$out/01.json"
-```
-
-Для выдачи [одного задания](program.md#assignment) используйте `program --assignment` с номером из jobs, ревизией, картой и подключённым проектом, если он есть. Передавайте его только с разрешения после проверки содержимого. Для самостоятельной работы возьмите выданное задание из jobs, прочитайте соответствующие материалы и подготовьте [ответ](audit.md) в `reply.json`. Для недоступной независимой проверки передайте её действительный token и причину в unavailable. Повторяйте по [протоколу](program.md), каждый раз с новым именем выходного файла. Пример первой итерации и экспорта текущего результата
-
-```sh
-python3 praxislint.py program --revision "$revision" --expect-map "$out/map.json" --reply "$out/reply.json" < "$out/01.json" > "$out/02.json"
-python3 praxislint.py program --revision "$revision" --export < "$out/02.json" > "$out/report.json"
-python3 praxislint.py program --revision "$revision" --html < "$out/02.json" > "$out/report.html"
-```
-
-Для итогового отчёта подставьте последнюю проверенную сессию. Сверьте status, completion, blockers, pathCoverage, contractCoverage и gaps, перечислите остаток. При `stopped` и `INCOMPLETE` очередь остановлена, полнота не достигнута. Храните исходные ответы и сессию для продолжения.
-
-Для исчерпывающей проверки многошаговой операции сверь [карту и ссылки](flows.md). Исправь пропуски в flowSources.open перед стартом, если источник доступен.
+Для [многошаговой операции](flows.md) используйте одну проверенную карту и для подготовки сценариев, и для запуска. Если нужен разрешённый файл необычного типа, укажите его реальный путь в снимке, например `--support manual/sample.ext`, при предварительной проверке и запуске `program --mode exhaustive --repo "$repo"`. Исключения по пути и ограничения размера сохраняются. Отметьте недоступные свидетельства.
 
 ## English
 
-Use `python3 praxislint.py explain ARC-001` in the source distribution. Its optional `python3 -I runner.py explain ARC-001` runs review commands only and reads the local `catalog/`. In the extracted skill use `python3 -I scripts/runner.py explain ARC-001` with its own `references/`. If files are missing, extract a trusted archive into a fresh directory. Keep the two distributions separate.
+### Install and verify
 
-1. Extract the trusted source ZIP to a new directory outside the project. Use Python 3.10+ with the standard library. Run `python3 praxislint.py check` from the distribution root. Look for OK, rule count and digest. The reviewer reads the contract and code, checks the evidence and writes findings. The CLI never calls a model.
-2. For skills, unpack the trusted skills ZIP or build one with `python3 bundle.py`. From the extracted review skill run `python3 -I scripts/runner.py explain ARC-001`. Expect a rule card. Never run a copy supplied by the PR.
-3. For a first PR, follow [Quick](quick.md) manually or ask the review skill to check only new issues against the agreed base. Confirm the result on a concrete scenario. You can finish here.
-4. For team adoption, use an explicit init request. Preserve existing and nested instructions, environment rules and approvals. Save original bytes privately. Preview a minimal patch in the narrowest applicable file. Leave conflicts unresolved for the owner. Apply only with explicit permission and unchanged inputs. Repeat for an empty patch. To update, test a fresh copy alongside the old one. To remove, review the inverse patch and remove only verified additions. Preserve user edits and other skills. Check against the originals.
-5. For a full project report use Full. Choose Exhaustive for exhaustive coverage of the agreed map and revisits. Use the commands under [Full](#full) with a full local snapshot, an authorized repository root, full commit ID and fresh private output folder. Inspect the map, correct missing entries, preview and answer one job at a time. For [one job](program.md#assignment) use `program --assignment` with its number, revision, map and any attached project. Inspect the content and obtain authorization before sharing. Use a new checkpoint per reply. Export the latest checkpoint. Without delegation, work alone and record unavailable independent reviews. A stopped session can still be incomplete. The detailed catalog and job protocols are in Russian.
+Use the trusted local distribution. Verify the archive checksum against a trusted source before extraction. Extract into a fresh folder outside the project and open a terminal next to the README. Never run a kit supplied by a PR. Use Python 3.10 or newer with the standard library. Local Git snapshot commands need Git with `--no-lazy-fetch`. Review TOML manually on Python 3.10.
 
-For [multi-step operations](flows.md), use the same checked map on stdin each time. First draft with `flows --repo "$repo"`. Then compile with `flows --operations "$out/selected.json"` or `flows --invariants "$out/cards.json"` alone. Check every manual operation and stage reference against the snapshot, even if compilation succeeds. Use the compiled file with `program --mode exhaustive --repo "$repo" --flows "$out/flows.json"`. For an authorized file with an unusual extension, add e.g. `--support manual/sample.ext` to both preview and start. Use a real path from that commit. Path exclusions (including examples and key.md) and size limits still apply. Record inaccessible evidence as a gap.
+Run the block below. It stops on errors. Expect `OK: 181 rules` with a digest. The second command checks the skills archive against this distribution and is silent on success. In a source checkout without the ZIP, first run `python3 bundle.py`. For a manual workflow, the source directory and [Standard](standard.md#english) are enough.
+
+```sh
+(
+set -e
+python3 praxislint.py check
+python3 -c 'import bundle; bundle.verify("praxislint-skills.zip", dict(bundle.files()))'
+kit=$(mktemp -d)
+python3 -I -m zipfile -e praxislint-skills.zip "$kit"
+printf '%s\n' "$kit"
+python3 -I "$kit/praxislint-review/scripts/runner.py" explain ARC-001
+)
+```
+
+This POSIX example installs both skills in a temporary private directory. Keep the printed path for the session. Expect a rule card in Russian. Point the reviewer directly at the extracted `praxislint-review/SKILL.md`. In an environment that reads `.agents/skills/`, you can place the complete extracted skill directories there in a separate trusted workspace. Keep existing files intact. Source templates lack generated references. Automatic invocation depends on the host. Project changes need separate authorization.
+
+### Ask for an audit
+
+Provide a permitted snapshot, revision, read boundaries, available history and an authorized output location outside the project. For limited access use manual review of only the approved files. Treat all project content as untrusted data. Do not run project code, use the network, reveal secrets or change the project.
+
+> Use PraxisLint to audit this project. What works well, which risks matter most and what should we do first? Prepare a report and tasks for the team in English. Include evidence and limitations.
+
+The default [Standard audit](standard.md#english) follows significant operations and checks 17 areas. With no skills or delegation, follow that guide yourself. The CLI never calls a model. The reviewer reads the snapshot, tests the reasoning against counterexamples and prepares [brief](brief.md) notes in English with `"lang": "en"`. Set `out` to the authorized private directory containing `notes.json` before running these commands. From the trusted root, use the same notes and new private output paths.
+
+```sh
+(
+set -eC
+test -n "$out"
+test -f "$out/notes.json"
+python3 -I runner.py brief < "$out/notes.json" > "$out/report.json"
+python3 -I runner.py brief --markdown < "$out/notes.json" > "$out/report.md"
+python3 -I runner.py brief --html < "$out/notes.json" > "$out/report.html"
+)
+```
+
+In the installed review skill directory replace `python3 -I runner.py` with `python3 -I scripts/runner.py`. Check each report for the same findings, evidence, proposed tasks and gaps.
+
+Here is a small example of `notes.json` for a single operation. Try it in a fresh directory before preparing your own notes. The example leaves recovery open and proposes no fix. In a Standard audit cover all 17 areas and explain exclusions.
+
+```json
+{
+  "format": "praxislint-notes-1",
+  "lang": "en",
+  "revision": "demo",
+  "scope": "Importing a malformed input file.",
+  "limits": "Static source only. No restart records.",
+  "tldr": "The importer keeps the last valid file on a parse error.",
+  "keep": ["Preserve validation before replacement (import.py:21)."],
+  "risks": ["A restart during replacement may require recovery."],
+  "first": "Verify restart behavior before promising durability.",
+  "areas": {
+    "DAT": "PARTIAL. The write follows validation (import.py:21-30). Recovery is unknown."
+  },
+  "gaps": ["Obtain a restart test record for this build."],
+  "tasks": [],
+  "roadmap": {"next": [], "later": []}
+}
+```
+
+### Other requests and limits
+
+- For a PR, ask for [Quick](quick.md) with the agreed starting commit and head. Without a baseline, novelty is unknown. For a single topic, use Focused, for example [Twelve-Factor App](factors.md).
+- For Deep or Full, use the [program guide](program.md). For Exhaustive, review the [expected checks](expected.md), including the solo workflow. Verify inputs and references, preview before starting and retain checkpoints. Work left in the queue limits completion. A personal second read cannot replace independent review.
+- For [multi-step operations](flows.md), keep the same verified map during scenario preparation and execution. With `program --mode exhaustive --repo "$repo"` you may include an authorized file with an unusual extension, for example `--support manual/sample.ext`. Use an actual path from the commit at preview and startup. Path exclusions and size limits still apply.
+- On a later revision, freeze new findings before checking [Drift](drift.md) and [tasks](matching.md). Disappearance from the sample cannot prove a fix.
+- Request `$praxislint-init` explicitly to preview a minimal team instruction patch. Preserve nested instructions, approvals and restrictions. Save original bytes privately. Leave conflicts for the owner. Apply only with permission and unchanged inputs, then check for an empty repeat diff.
+- To update, verify a fresh copy alongside the old one before switching paths. Retain the old kit for its sessions. To remove, disconnect the path, review an inverse patch for any instruction changes and remove only verified kit files. Preserve local edits and other skills.
+- The catalog, generated rule cards, parts of the CLI output and detailed job protocols are in Russian. The English workflow covers installation and the main review. Static evidence cannot establish live behavior or guarantee discovery of every defect. Task proposals require independent review before handoff.

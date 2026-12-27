@@ -1,0 +1,43 @@
+# Локальный кандидат · Local candidate
+
+Номер выпуска не назначен. Ревизия поставки записана в REVISION. Редакция каталога 0.2 и идентификаторы сохранены. Лицензия Apache-2.0. Инструкции по [установке, обновлению и удалению](docs/start.md).
+
+## Изменения
+
+- [Quick](docs/quick.md) остаётся проверкой одного изменения. [Standard](docs/standard.md) начинает с операций и 17 направлений. Для отдельного запроса есть [12 факторов](docs/factors.md).
+- В новом Exhaustive проверяйте [план по объектам](docs/expected.md) до запуска. При работе без делегирования доступны групповые ответы --solo. Адреса и решение по каждому объекту сохраняются в экспорте. Очередь и результат проверки различаются.
+- [Brief](docs/brief.md) оформляет наблюдения инженера в JSON, Markdown и автономный HTML. [Drift](docs/drift.md) сравнивает обязательства, включая выполненные без задач.
+- Карта исключает потенциально чувствительные имена и метки. Счётчик redacted требует уточнить границы доступной выборки.
+
+## Примеры запросов
+
+| Режим | Запрос | Пример данных |
+|---|---|---|
+| Quick | Сравни этот PR с указанной базой. Что сломается у вызывающей стороны? | [Изменение](tests/fixtures/dispatch/change.diff) |
+| Standard | Проведи аудит проекта. Что сохранить и какие первые задачи обоснованы? | [Записи инженера](examples/brief.json) |
+| Exhaustive | Выполни всю доступную программу. Покажи проверки объектов, сценарии отказа, неизвестное и остаток. | [Карта](examples/exhaustive.json) |
+| Drift | Какие обязательства выполняются по-прежнему и что нужно подтвердить заново? | [Раньше](examples/drift-before.json) и [теперь](examples/drift-after.json) |
+
+Для учебной карты без репозитория проверьте первую волну и паузу в новой временной папке. Пример не содержит готовых ответов. Для реального Git-снимка добавьте --repo в preview и старт. Продолжайте по [программе](docs/program.md).
+
+```sh
+out=$(mktemp -d) || exit 1
+python3 praxislint.py program --mode exhaustive --preview < examples/exhaustive.json > "$out/plan.json"
+python3 praxislint.py program --mode exhaustive < examples/exhaustive.json > "$out/state.json"
+python3 praxislint.py program --pause < "$out/state.json" > "$out/paused.json"
+python3 praxislint.py program --export < "$out/paused.json" > "$out/partial.json"
+```
+
+## Ограничения
+
+Это локальный инструмент статической проверки. Инженер отвечает за смысл свидетельств, сопоставление обязательств и проверку адресов. Карта подсказывает возможные входы. Регистрации времени исполнения, внешние системы и отфильтрованные данные требуют отдельной проверки. Фильтры не гарантируют обезличивания. Обрабатывайте только разрешённый снимок, проверяйте данные перед передачей. Без независимой сверки предложения нельзя автоматически передавать как утверждённые задачи. Ни статус завершения, ни число строк не гарантируют выявления всех дефектов.
+
+Сохраняйте старый комплект и входные файлы. Не объединяйте сеансы разных версий. Запускайте новый аудит при смене ревизии, карты или политики. Экспорт Exhaustive без expected требует прежнего комплекта. Drift использует хеш всего каталога и требует сверки при его изменении. Переименование объекта или пропажа источника требуют проверки человеком.
+
+Для запуска нужен синтаксис Python 3.10+, для чтения снимка нужен Git с --no-lazy-fetch. Испытания ограничены локальной средой macOS. Поддержка всех версий Python, ОС, оболочек, средств установки и автоматического запуска агентами не установлена. Сборка из доверенного Git-репозитория командой `python3 release.py /path/to/new-directory` берёт только последний локальный коммит, игнорирует незакоммиченные правки и создаёт два архива с SHA256SUMS.
+
+## English
+
+Use the [English start](docs/start.md#english) for installation, updates and requests. This local candidate keeps catalog edition 0.2. Find its commit in REVISION. Quick reviews one change. Standard covers significant operations and 17 areas. Exhaustive tracks expected checks by object. Brief renders your observations, and Drift compares prior commitments including positive evidence.
+
+Catalog text, advanced protocols and some CLI output remain in Russian. Static discovery can miss inputs. Filters cannot guarantee redaction. Keep reports private and verify addresses, exclusions, prior identities and task proposals independently. Retain the old kit for earlier sessions. Reassess after changes to project, map or policy. Local tests do not establish support for other platforms, runtimes or agent integrations.

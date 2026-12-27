@@ -300,7 +300,7 @@ class Programs(unittest.TestCase):
                 if audit.prefix(r['id']) not in job['areas']:
                     continue
                 scope=r['scopes'][0]
-                sub=groups.setdefault(scope,dict(scope=scope,target='demo',source='scenario',
+                sub=groups.setdefault(scope,dict(scope=scope,target={'component':'test','operation':'demo'}.get(scope,scope),source='scenario',
                     facts=negative,complete=True,eventSource='fixture',checks=[]))
                 level=match(r,negative,set(),True,'audit')['level']
                 sub['checks'].append(dict(id=r['id'],status='N/A' if level=='na' else 'PASS',
@@ -309,6 +309,11 @@ class Programs(unittest.TestCase):
         s=program(s,replies)
         def close_job(j,paths):
             checks=[dict(id=key,status='PASS',source='fixture') for key in ('TST-001','SEC-001')]
+            if paths:
+                for rule in rules:
+                    if rule['scopes'][0]=='operation' and rule['id'] not in ('TST-001','SEC-001'):
+                        level=match(rule,negative,set(),True,'audit')['level']
+                        checks.append(dict(id=rule['id'],status='N/A' if level=='na' else 'PASS',source='fixture'))
             return dict(token=j['token'],subjects=[dict(scope='operation',target='demo',source='fixture',
                         paths=paths,facts=negative,complete=True,eventSource='fixture',checks=checks)])
         while s['phase'] not in ('verify','interim'):

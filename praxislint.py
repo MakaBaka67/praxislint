@@ -309,7 +309,7 @@ def build():
 
 REVIEW_COMMANDS = (
     'quick', 'explain', 'locate', 'revise', 'chains', 'flows', 'requests',
-    'program', 'evidence', 'backlog', 'audit', 'wave', 'coverage', 'map',
+    'brief', 'drift', 'program', 'evidence', 'backlog', 'audit', 'wave', 'coverage', 'map',
 )
 
 
@@ -350,9 +350,17 @@ def main(*, review=False):
         flat.add_argument('--event', action='append')
     from program import configure as configure_program
     configure_program(actions)
+    import brief
+    import drift
+    brief.configure(actions)
+    drift.configure(actions)
     args = parser.parse_args()
     try:
-        if args.action in ('program','evidence','backlog','flows','requests','chains','revise','locate'):
+        if args.action in ('brief','drift'):
+            result = (brief if args.action=='brief' else drift).command(args)
+            print(result if isinstance(result,str) else json.dumps(
+                result,ensure_ascii=False,indent=2,allow_nan=False))
+        elif args.action in ('program','evidence','backlog','flows','requests','chains','revise','locate'):
             from program import command
             result=command(args)
             print(result if isinstance(result,str) else json.dumps(

@@ -7,6 +7,7 @@ import re
 import sys
 
 import audit
+import expected
 import invariants
 import recheck
 import depth
@@ -110,6 +111,10 @@ def start(plan, mode='deep', limit=None, width=None, size=None, critical=None, p
         require(sorted(areas)==sorted(' '.join(DOMAINS).split()),'Incomplete practice prefix')
         require(limit is None or limit>=len(history),'Budget includes reused assignments')
         state['round']=max(i['job']['round'] for i in history)
+    if mode=='exhaustive':
+        # Validate the object inventory even with a zero assignment budget.
+        list(expected.targets(plan))
+        state['objectCoverage'] = True
     if repo is not None:
         require(mode in ('deep','full','exhaustive'),'Inventory requires deep, full or exhaustive')
         state['inventoryCheck']=survey.collect(repo,plan['audit']['revision'],
@@ -264,6 +269,8 @@ def preview(state):
             guidanceRu='Ищите пропуски даже при пустом unconfirmed. Перед заполнением source, effect, '
                        'risk и reason в audit.operations сверьте каждый путь, строку и исключение. '
                        'Сохраните открытые вопросы.')
+    if state.get('objectCoverage'):
+        sources['expected'] = expected.ledger(state)
     return dict(**sources,inventoryCheck=state.get('inventoryCheck'),findingLimit=None,
                 depth=depth.preview(state['depthPlan']) if 'depthPlan' in state else None,
                 available=available,scenarios=state.get('flows',{}).get('scenarios',0),
@@ -393,6 +400,8 @@ def evaluated(state, data, rules):
     report['untouched']=[p for p in audit.mapped_paths(state['plan']) if p not in touched]
     attempted={k for r in rows if audit.attempted_check(r) for k in identities(r)}
     report['unattempted']=[g for g in report['gaps'] if identities(g)[0] not in attempted]
+    if state.get('objectCoverage'):
+        report['expected'] = expected.ledger(state, rows)
     if groups:
         report['guarantees']=groups
         report['guaranteeCoverage']=guarantees.coverage(groups,rows)
@@ -450,6 +459,16 @@ def follow_up(state,report):
         else:
             by_area[audit.prefix(gap['id'])].append(gap)
     targeted={g['id'] for g in report['unattempted']}
+    if state['phase']=='follow-up' and 'expected' in report:
+        known={identities(g)[0] for g in report['unattempted']}
+        for gap in expected.outstanding(report['expected']):
+            if identities(gap)[0] in known:
+                continue
+            targeted.add(gap['id'])
+            if gap['paths']:
+                by_path[gap['paths'][0]].append(gap)
+            else:
+                by_area[audit.prefix(gap['id'])].append(gap)
     for r in report['rules']:
         if r['status']=='SKIPPED' and r['id'] not in targeted:
             by_area[audit.prefix(r['id'])].append(dict(id=r['id']))
@@ -627,6 +646,8 @@ def review_profile(project):
 
 def context(state,task):
     job=dict(task)
+    if state.get('objectCoverage') and task['intent']=='overview':
+        job['targets']=[dict(scope=s,target=n) for s,n in expected.targets(state['plan'])]
     lens={'trace':'forward','independent':'reverse','follow-up':'gap','materials':'gap'}.get(task['intent'])
     if task['intent']=='scenario' and (task['flow']['risk']=='high' or
             set(task['flow']['paths']).intersection(state['critical'])):
@@ -808,6 +829,8 @@ def export(state,data,rules):
     if 'flows' in state:
         unassigned=set(details['unassigned'])-set(report.get('invariantCoverage',{}).get('simple',[]))
         uncertain=uncertain or bool(details['open'] or unassigned)
+    if report.get('expected',{}).get('open'):
+        reasons.append(dict(reason='unstartedObjects',count=report['expected']['open']))
     completion=('PAUSED' if state['paused'] else 'INCOMPLETE' if reasons else
                 'COMPLETE_WITH_GAPS' if uncertain or report['gaps'] or not report['paths']
                 else 'COMPLETE')
@@ -821,7 +844,7 @@ def export(state,data,rules):
         stats=dict(base=state['sources']['base'],commits=len(history['commits']),
                    changes=len(history['changes']),**{k:history[k] for k in
                    ('shallow','truncated','filtered','omitted')})
-    limited=any(item.get(key) for key in ('overLimit','truncated','nonRegular','binary')
+    limited=any(item.get(key) for key in ('overLimit','truncated','nonRegular','binary','redacted')
                 for item in (inventory,sources)) or any((stats or {}).get(k) for k in
                 ('shallow','truncated','filtered','omitted'))
     if 'inventoryCheck' in state:
@@ -830,7 +853,7 @@ def export(state,data,rules):
         report.update(inventoryCheck=inputs,contractCoverage=materials)
         limited=limited or bool(inputs.get('mapSources',{}).get('open'))
         limited=limited or bool(inputs['missing'] or inputs['unresolved'] or materials['open']
-                                or any(inputs['stats'].get(k) for k in ('overLimit','binary','nonRegular')))
+                                or any(inputs['stats'].get(k) for k in ('overLimit','binary','nonRegular','redacted')))
     limited=limited or any(inventory.get(key) for key in (
         'registrationLimit','registrationSyntax','registrationRepeated','registrationConflict'))
     limited=limited or state.get('depthPlan',{}).get('limited',False)
@@ -1019,6 +1042,7 @@ def configure(actions):
     parser.add_argument('--assignment',type=int,action=Once,metavar='NUMBER',
                         help='Print one outstanding job. Requires --revision, --expect-map and any attached --project')
     parser.add_argument('--mode',choices=LIMITS)
+    parser.add_argument('--solo',action=Once,type=Path,help='Compact current-wave search replies from one reviewer')
     parser.add_argument('--expect-map',action=Once,type=Path,help='Compare the current map and its policy with a saved session')
     parser.add_argument('--revision',action=Once,help='Check the intended snapshot and any attached --project before continuing')
     parser.add_argument('--repo')
@@ -1172,14 +1196,22 @@ def command(args):
         require(isinstance(expected_map,dict),'Expected a current operation map')
     if args.expand_map:
         check_context(payload,args.revision,expected_map,options)
-        require(not (options or args.reply or args.conflicts or args.pause or args.resume or
+        require(not (options or args.reply or args.solo or args.conflicts or args.pause or args.resume or
                 args.extend is not None or args.revisit_depth or args.revisit_scenarios or args.retry_unavailable or
                 args.export or args.html or args.preview),'Use --expand-map alone')
         program(payload,report=True)
         result=depth.expand_map(payload)
         operations.compile_map(result,[])
         return result
-    result=program(payload,[read(p) for p in args.reply],expected_revision=args.revision,
+    replies=[read(p) for p in args.reply]
+    if args.solo:
+        require(not replies and args.revision and expected_map is not None
+                and not (args.retry_unavailable or args.expand_map or args.preview),
+                'Use --solo on a saved session with --revision and --expect-map')
+        checkpoint=checked_session(payload)
+        require(checkpoint.get('objectCoverage'), 'Start a new Exhaustive program')
+        replies=expected.solo(checkpoint,read(args.solo))
+    result=program(payload,replies,expected_revision=args.revision,
                    expected_map=expected_map,conflicts=args.conflicts,pause=args.pause,resume=args.resume,
                    extend=args.extend,revisit=args.revisit_depth,questions=args.revisit_scenarios,retry=args.retry_unavailable,report=args.export or args.html,estimate=args.preview,**options)
     if args.html:

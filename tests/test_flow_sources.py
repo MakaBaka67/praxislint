@@ -252,7 +252,7 @@ class Index(unittest.TestCase):
         at = 'routes.py:1'
 
         def subject(scope, **kw):
-            return dict(scope=scope, target='demo', source=at, facts=absent, complete=True,
+            return dict(scope=scope, target=component if scope=='component' else scope, source=at, facts=absent, complete=True,
                         eventSource=at, checks=[], **kw)
 
         def close(job):
@@ -274,6 +274,11 @@ class Index(unittest.TestCase):
             paths = [r['key'] for r in job['paths']]
             row = subject('operation', paths=paths)
             row['checks'] = [dict(id=k, status='PASS', source=at) for k in ('TST-001', 'SEC-001')]
+            if job['intent'] == 'trace':
+                for rule in rules:
+                    if rule['scopes'][0]=='operation' and rule['id'] not in ('TST-001','SEC-001'):
+                        level = match(rule, absent, set(), True, 'audit')['level']
+                        row['checks'].append(dict(id=rule['id'], status='N/A' if level=='na' else 'PASS', source=at))
             reply = dict(token=job['token'], subjects=[row])
             if 'scenarios' in job:
                 reply['results'] = [dict(case=c['id'], source=at, fault='no output',
@@ -292,6 +297,7 @@ class Index(unittest.TestCase):
             git('add', 'routes.py')
             git('-c', 'user.name=test', '-c', 'user.email=t@example.org', 'commit', '-qm', 'fixture')
             data = discovery.discover(root, git('rev-parse', 'HEAD'))
+            component = data['audit']['operations'][0]['component']
             data['audit']['operations'][0].update(source=at, effect='read', reason='local', risk='low')
             states = []
             for address in ('routes.py:3', 'routes.py:4', 'missing.py:1', 'routes.py:1 -'):

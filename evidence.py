@@ -11,10 +11,7 @@ MAX_COMMITS = 32
 MAX_CHANGES = 128
 EXCLUDE = discovery.SKIP - {'test', 'tests', '__tests__'}
 DOCUMENTS = {'.md', '.mdx', '.rst', '.txt', '.adoc', '.puml', '.plantuml', '.mmd', '.dsl'}
-SENSITIVE = re.compile(
-    r'(?:^|[./ _-])(?:env|secrets?|tokens?|credentials?|passwords?|passwd|private[-_]?key|'
-    r'id_rsa|id_ed25519|id_ecdsa|ssh|aws|npmrc|netrc|pem|key|apikey|p12|pfx|kubeconfig)(?:$|[./ _-])|'
-    r'[a-z0-9]{32,}|(?:ghp_|github_pat_|glpat-|sk-|akia)[a-z0-9_-]{12,}', re.I)
+SENSITIVE = discovery.SENSITIVE
 
 # Each match names a place to look, including when the text denies a property.
 MARKERS = {

@@ -9,6 +9,15 @@ import re
 import subprocess
 import sys
 
+SENSITIVE = re.compile(
+    r'(?:^|[./ _-])(?:env|secrets?|tokens?|credentials?|passwords?|passwd|private[-_]?key|'
+    r'id_rsa|id_ed25519|id_ecdsa|ssh|aws|npmrc|netrc|pem|key|apikey|p12|pfx|kubeconfig)(?:$|[./ _-])|'
+    r'[a-z0-9]{32,}|(?:ghp_|github_pat_|glpat-|sk-|akia)[a-z0-9_-]{12,}', re.I)
+
+def sensitive(value):
+    return SENSITIVE.search(value.translate(str.maketrans('+()', '   ')))
+
+
 MAX_BYTES = 512 * 1024
 MAX_TOTAL = 32 * 1024 * 1024
 MAX_FILES = 5000
@@ -88,6 +97,8 @@ def blobs(repo, revision, stats, select=eligible, *, include_pages=False, includ
             stats['nonRegular'] += 1
         elif not path.isprintable() or '\ufffd' in path or not (select(path) or page or manifest):
             stats['filtered'] += 1
+        elif sensitive(path):
+            stats['redacted'] += 1
         elif int(length) > MAX_BYTES or size+int(length) > MAX_TOTAL or len(pending) >= MAX_FILES:
             stats['overLimit'] += 1
         else:
@@ -158,6 +169,9 @@ def discover(repo, revision, *, registrations=False):
         stats['registrationsV1'] = 1
 
     def add(path, surface, group, label, source):
+        if sensitive(label) or sensitive(group):
+            stats['redacted'] += 1
+            return
         key = 'E'+str(len(entries)+1)
         entries.append(dict(id=key, surface=surface, label=label, source=source))
         groups[path, surface+' '+group].append(key)
