@@ -469,9 +469,11 @@ def project(rows, decisions):
             suspended[row['withheldWork']] = row
             # A prior objection to the effect still holds even if a second
             # proposal suggests a different remedy for the same observation.
-            if ('reportedAction' in row and
-                    row.get('independentReview', {}).get('decision') != 'confirmed'):
-                pending[action_identity(dict(row, **row['reportedAction']))] = row
+            if row.get('independentReview', {}).get('decision') != 'confirmed':
+                if 'reportedAction' in row:
+                    pending[fingerprint(action_identity(dict(row, **row['reportedAction'])))] = row
+                elif 'withheldEffect' in row:
+                    pending[row['withheldEffect']] = row
         # A conflicting check is already a question. Keep its independent
         # review separate from the unresolved disagreement.
         if row['category'] in ACTION and needs_check(row):
@@ -484,11 +486,11 @@ def project(rows, decisions):
                 row['counterexample']=verdict['counterexample']
                 row['quality']=verdict['quality']
             if row['decision']!='confirmed':
-                pending[action_identity(row)] = row
+                pending[fingerprint(action_identity(row))] = row
     for row in rows:
         if row['category'] not in ACTION:
             continue
-        blocker = pending.get(action_identity(row))
+        blocker = pending.get(fingerprint(action_identity(row)))
         if not blocker and suspended:
             blocker = suspended.get(same_work(row)[2])
         if blocker:
@@ -567,8 +569,8 @@ def summarize(state, rules, data):
     paths = index(state['plan'])
     # A sibling declaration may be outside this sample, even if its only
     # checked neighbour is a PASS. Keep just the colliding portable addresses.
-    from continuity import collisions
-    ambiguous = collisions(paths.values())
+    from continuity import map_collisions
+    ambiguous = map_collisions(state['plan'], paths)
     return dict(revision=state['plan']['audit']['revision'],digest=state['digest'],
                 **({'ambiguousEntries':sorted(ambiguous)} if ambiguous else {}),
                 status=state['status'],limit=state['limit'],remaining=state['remaining'],

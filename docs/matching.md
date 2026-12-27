@@ -84,3 +84,7 @@ After an observation or group changes, save the settled backlog with the decisio
 Сверяй решения, которые были только в unmatched, вручную. Они могли ни разу не относиться к наблюдаемой задаче. Файл сопоставлений подтверждает согласованность входов. Личность и независимость проверяющего устанавливает координатор. Храни ответы и оба среза отдельно. Задание может содержать приватный текст из отчёта. Проверь доступ перед передачей. При большом jobs не отбрасывай хвост. Пока нет всех ответов, оставь сверку незавершённой.
 
 Manually verify decisions previously listed only in unmatched. They may never have applied to an observed task. The coordinator verifies reviewer identity and independence. Preserve both snapshots and the reply. Check permissions before sharing any evidence. A packet can contain private text. A large assignment still requires all answers. Leave it pending if coverage is incomplete.
+
+### Смена активного входа
+
+Исключённое объявление с тем же именем и файлом учитывается при проверке неоднозначности. Оно может занять место активной реализации после изменения маршрута. В новом экспорте это основание для повторной сверки. Старые отчёты без сведений об исключённых двойниках пересобери из исходной сессии до переноса решения или сравнения. Если остались только выгрузки, сверь исходные карты вручную и начни новую историю после устранения неоднозначности. По одной ссылке на файл и номеру строки нельзя установить преемственность объекта.

@@ -386,6 +386,7 @@ def evaluated(state, data, rules):
         if conflict:
             if row['category'] in audit.ACTION:
                 row['withheldWork'] = audit.same_work(row)[2]
+                row['withheldEffect'] = fingerprint(audit.action_identity(row))
             refs=[ref for k in identities(row) for ref in disputes.get(k,[])]
             related=sorted(peers[row['key']])
             reason='Сверить границы объекта и противоречивые результаты'

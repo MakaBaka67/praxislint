@@ -68,6 +68,22 @@ def collisions(inputs):
     return ambiguous
 
 
+def map_collisions(plan, paths):
+    # Excluded declarations do not identify a component or operation. A
+    # second declaration with the same label and file can take over the
+    # active role without changing its portable address.
+    ambiguous = collisions(paths.values())
+    excluded = {key for row in plan.get('excluded', []) for key in row['entries']}
+    if excluded:
+        def position(entry):
+            return text(entry['label']), re.sub(r'(?::\d+|#/\d+)$', '', entry['source'])
+        inactive = {position(e) for e in plan['inventory']['entries'] if e['id'] in excluded}
+        for entry in paths.values():
+            if entry.get('label') and identified(entry) and position(entry) in inactive:
+                ambiguous.add(fingerprint(entry_address(entry)))
+    return ambiguous
+
+
 def ambiguities(report):
     # Older exports lack the map hints. Inspect *all* observations before
     # removing passes, exclusions and findings from other rules or targets.

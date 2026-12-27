@@ -115,6 +115,15 @@ def ledger(state, rows=(), profiles=()):
             if info:
                 cell.update(window=info['window'], matched=info['matched'])
                 if 'obligation' in info:
+                    # Use the same checks as the result. A map with an open
+                    # event window does not override a checked path's window.
+                    windows = [r.get('catalogDecision', {}) for r in seen]
+                    if windows and all('window' in w and 'matched' in w for w in windows):
+                        if len({w['window'] for w in windows}) == 1:
+                            cell.update(window=windows[0]['window'],
+                                        matched=sorted({e for w in windows for e in w['matched']}))
+                        else:
+                            cell.update(window='unknown', matched=[])
                     cell['obligation'] = info['obligation']
                     if info.get('obligationTarget', obj['target']) != obj['target']:
                         cell['obligationTarget'] = info['obligationTarget']

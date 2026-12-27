@@ -87,7 +87,9 @@ def reviews(items,questions,subjects,context,content_id,due):
     for index,row in enumerate(questions):
         # A legacy conflict could remove the only copy of the remedy before
         # duplicate detection. The original state is needed to disambiguate.
-        if ('withheldWork' not in row and
+        lost_effect = ('withheldEffect' not in row and 'reportedAction' not in row and
+                       row.get('independentReview', {}).get('decision') != 'confirmed')
+        if (('withheldWork' not in row or lost_effect) and
                 (row.get('reportedAction') or row.get('reportedStatus') == 'FAIL' or row.get('challenge')) and
                 (row.get('pendingObligations') or row.get('relatedChecks') or row.get('applicabilitySources'))):
             pending[legacy_subject(row)].append(index)

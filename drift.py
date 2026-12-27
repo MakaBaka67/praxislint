@@ -127,7 +127,7 @@ def snapshot(report, project_id, ambiguous=None):
     scenario = report.get('scenarioCoverage', {})
     require(isinstance(scenario, dict), 'Invalid scenario coverage')
     missing = {ref for refs in flow_sources.affected(scenario).values() for ref in refs}
-    records, seen = {}, set()
+    records, seen, decisions = {}, set(), {}
     for row in array(report.get('checks')):
         require(isinstance(row, dict), 'Expected check')
         observation = evidence(row)
@@ -140,11 +140,18 @@ def snapshot(report, project_id, ambiguous=None):
             record = records.setdefault(key, dict(subject=obj, revision=revision, digest=digest,
                                                    evidence=[], status=observation['status']))
             proofs = record['evidence']
+            # Program projects a disagreement to two UNKNOWN questions.
+            # A plain data gap next to one decision is not a disagreement.
+            conflict = (row.get('reportedStatus') in DECIDED and row.get('decision') == 'disputed'
+                        and (row.get('relatedChecks') or row.get('applicabilitySources')))
+            if observation['status'] in DECIDED:
+                prior = decisions.setdefault(key, observation)
+                conflict = conflict or any(prior.get(k) != observation.get(k)
+                                           for k in ('status', 'level', 'basis', 'obligation'))
             if path and (not obj['entry']['component'] or fingerprint(obj['entry']) in ambiguous
                          or (proofs and proofs[0].get('path') != path)):
                 record['reason'] = 'identity_unknown'
-            elif proofs and any(proofs[0].get(k) != observation.get(k)
-                                for k in ('status', 'level', 'basis', 'obligation')):
+            elif conflict and record.get('reason') != 'identity_unknown':
                 record['reason'] = 'conflict'
             elif reason:
                 record.setdefault('reason', reason)
