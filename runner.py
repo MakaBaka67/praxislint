@@ -1,11 +1,11 @@
-"""Entry point for the isolated, trusted skill directory."""
+"""Review commands in the source distribution."""
 from pathlib import Path
 import sys
 
 if __name__ == '__main__':
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    scripts = Path(__file__).resolve().parent
+    if not (scripts / 'praxislint.py').is_file():
+        raise SystemExit('Missing praxislint.py. Use the complete, trusted distribution.')
+    sys.path.insert(0, str(scripts))
     import praxislint
-    praxislint.CAT = praxislint.ROOT.parent / 'references'
-    if sys.argv[1:2] not in (['quick'], ['explain'], ['locate'], ['revise'], ['chains'], ['flows'], ['requests'], ['program'], ['evidence'], ['backlog'], ['audit'], ['wave'], ['coverage'], ['map']):
-        raise SystemExit('Use quick, explain, map, locate, chains, flows, requests, evidence, program, revise, backlog, audit, wave or coverage')
-    praxislint.main()
+    praxislint.review_main()

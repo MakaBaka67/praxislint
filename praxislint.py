@@ -307,11 +307,29 @@ def build():
     tmp.replace(ROOT / 'catalog.html')
 
 
-def main():
+REVIEW_COMMANDS = (
+    'quick', 'explain', 'locate', 'revise', 'chains', 'flows', 'requests',
+    'program', 'evidence', 'backlog', 'audit', 'wave', 'coverage', 'map',
+)
+
+
+def review_main():
+    if sys.argv[1:] in (['-h'], ['--help']):
+        print('PraxisLint review · runner.py COMMAND [OPTIONS]')
+        print('Run runner.py COMMAND --help for command options.')
+        print(' '.join(REVIEW_COMMANDS))
+        return
+    if not sys.argv[1:] or sys.argv[1] not in REVIEW_COMMANDS:
+        raise SystemExit('Use ' + ', '.join(REVIEW_COMMANDS))
+    main(review=True)
+
+
+def main(*, review=False):
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest='action', required=True)
-    for name in ('check','build','plan','report'):
-        actions.add_parser(name)
+    if not review:
+        for name in ('check','build','plan','report'):
+            actions.add_parser(name)
     from waves import configure
     configure(actions.add_parser('wave'))
     practice = actions.add_parser('audit')
@@ -325,10 +343,11 @@ def main():
     explain_cmd = actions.add_parser('explain',help='Show a rule and contrasting examples')
     explain_cmd.add_argument('id')
     explain_cmd.add_argument('--plan',action='store_true',help='Explain decisions for a plan request on stdin')
-    flat = actions.add_parser('select')
-    flat.add_argument('--area')
-    flat.add_argument('--kind', choices=KINDS)
-    flat.add_argument('--event', action='append')
+    if not review:
+        flat = actions.add_parser('select')
+        flat.add_argument('--area')
+        flat.add_argument('--kind', choices=KINDS)
+        flat.add_argument('--event', action='append')
     from program import configure as configure_program
     configure_program(actions)
     args = parser.parse_args()

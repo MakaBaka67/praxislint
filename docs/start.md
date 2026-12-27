@@ -4,6 +4,8 @@
 
 ## Первые десять минут
 
+В исходной поставке используйте `python3 praxislint.py explain ARC-001`. Корневой `python3 -I runner.py explain ARC-001` выполняет только команды ревью и читает локальный `catalog/`. В распакованном навыке запускайте `python3 -I scripts/runner.py explain ARC-001` с его собственным каталогом `references/`. При ошибке комплектации распакуйте доверенный архив заново в пустую папку. Не переносите отдельные файлы между поставками.
+
 1. Распакуйте проверенный исходный архив в новую папку вне проекта. Из корня с README запустите `python3 praxislint.py check` на Python 3.10+. Ожидайте `OK`, число правил и хеш каталога. Это локальная установка CLI без зависимостей. Проверяющий читает договор и код, определяет эффект, проверяет выводы. CLI не делает запросов к модели.
 2. Для навыков возьмите проверенный ZIP навыков или соберите его командой `python3 bundle.py`. Распакуйте в отдельную пустую папку. Из папки `praxislint-review` проверьте комплект командой `python3 -I scripts/runner.py explain ARC-001`. Ожидайте карточку правила. Команда `check` есть только в исходной поставке. Инструкции для подключения в [README](../README.md#навыки-для-команды). Для первого ревью достаточно доверенной копии вне проекта.
 3. Дайте проверяющему [Quick](quick.md), путь проекта, согласованную базу и текущую ревизию. Например, «Быстро проверь PR по PraxisLint. Покажи только новые проблемы». Без навыка выполните те же шаги вручную. Первый полезный результат — проверенный эффект или объяснение отсутствия новой проблемы в конкретном сценарии. Список файлов служит отправной точкой.
@@ -68,6 +70,8 @@ python3 praxislint.py program --revision "$revision" --html < "$out/02.json" > "
 Для исчерпывающей проверки многошаговой операции сверь [карту и ссылки](flows.md). Исправь пропуски в flowSources.open перед стартом, если источник доступен.
 
 ## English
+
+Use `python3 praxislint.py explain ARC-001` in the source distribution. Its optional `python3 -I runner.py explain ARC-001` runs review commands only and reads the local `catalog/`. In the extracted skill use `python3 -I scripts/runner.py explain ARC-001` with its own `references/`. If files are missing, extract a trusted archive into a fresh directory. Keep the two distributions separate.
 
 1. Extract the trusted source ZIP to a new directory outside the project. Use Python 3.10+ with the standard library. Run `python3 praxislint.py check` from the distribution root. Look for OK, rule count and digest. The reviewer reads the contract and code, checks the evidence and writes findings. The CLI never calls a model.
 2. For skills, unpack the trusted skills ZIP or build one with `python3 bundle.py`. From the extracted review skill run `python3 -I scripts/runner.py explain ARC-001`. Expect a rule card. Never run a copy supplied by the PR.

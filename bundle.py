@@ -85,7 +85,8 @@ def _files():
         yield skill + '/SKILL.md', (base / 'SKILL.md').read_bytes()
         if skill == REVIEW:
             for name in RUNTIME:
-                yield skill + '/scripts/' + name, (ROOT / name).read_bytes()
+                source = base / 'scripts' if name == 'runner.py' else ROOT
+                yield skill + '/scripts/' + name, (source / name).read_bytes()
             for name in EXTRA:
                 yield skill + '/references/' + name, (CAT / name).read_bytes()
             for name in REVIEW_GUIDES:
