@@ -92,13 +92,15 @@ def validate_project(project):
         aliases.update(others)
 
     for name, decision in unique(project.get('decisions', [])).items():
-        fields(decision, 'key status owner reason cost benefit horizon review triggers', 'due compensation')
+        fields(decision, 'key status owner reason cost benefit horizon review triggers', 'due compensation scope')
         require(name not in aliases, 'Put the owner decision on the canonical key')
         for field, value in decision.items():
             if field != 'triggers':
                 text(value)
         status = decision['status']
         require(status in STATES, 'Unknown decision')
+        if 'scope' in decision:
+            require(re.fullmatch('[0-9a-f]{64}', decision['scope']), 'Expected the ownerScope of this item')
         if status == 'accepted-risk':
             text(decision.get('compensation'))
         for field in ('due', 'review'):
@@ -125,11 +127,17 @@ def entry_keys(row):
     for entry in entries:
         require(isinstance(entry, dict) and isinstance(entry.get('source', ''), str),
                 'Expected audit path')
+        if 'component' in entry:
+            text(entry['component'])
         label = text(entry.get('label') or entry.get('path'))
         source = re.sub(r'(?::\d+|#/\d+)$', '', entry.get('source', ''))
         paths.append((text(entry.get('operation')), label, source))
     require(len(paths) == len(row['paths']), 'Expected audit path descriptions')
     return sorted(paths)
+
+
+def input_identity(row):
+    return tuple(sorted(continuity.entry_identity(e) for e in row.get('profile',{}).get('entries',[])))
 
 
 def finding_key(project, row):
@@ -224,12 +232,18 @@ def candidates(report, project):
         effect = tuple(text(row[k]) for k in ('category', 'cause', 'consequence'))
         if root:
             effect += root
-        findings.setdefault(name, {}).setdefault(effect, []).append(row)
+        findings.setdefault(name, {}).setdefault(effect, {}).setdefault(input_identity(row), []).append(row)
     for anchor, variants in findings.items():
-        for effect, checks in variants.items():
-            name = anchor if len(variants) == 1 else 'B-' + fingerprint([anchor, effect])[:24]
-            require(name not in items, 'Ambiguous finding key')
-            items[name] = checks
+        for effect, inputs in variants.items():
+            for identity, checks in inputs.items():
+                # Preserve existing B keys unless two inputs collide under
+                # the old tuple (operation, label, source).
+                if len(inputs) > 1:
+                    name = 'B-' + fingerprint([anchor, effect, identity])[:24]
+                else:
+                    name = anchor if len(variants) == 1 else 'B-' + fingerprint([anchor, effect])[:24]
+                require(name not in items, 'Ambiguous finding key')
+                items[name] = checks
     for row in project.get('initiatives', []):
         items[row['key']] = [dict(row, category='initiative')]
     return items, questions
@@ -341,7 +355,7 @@ def handoff(items, questions):
             for (b, m), keys in sorted(groups.items()) if len(keys) > 1 or pending[b, m]]
 
 
-def content_id(evidence):
+def content_id(evidence, *, legacy=False):
     dimensions = ('backlogKey category priority title ' + DETAILS).split()
     if any('rootCause' in e or 'basis' in e for e in evidence):
         dimensions.extend(['rootCause','basis'])
@@ -354,8 +368,66 @@ def content_id(evidence):
         if data.get('basis'):
             basis=data['basis']
             data['basis']=dict(basis,at=re.sub(r':\d+$','',basis['at']))
-        return [data[k] for k in dimensions]
+        values = [data[k] for k in dimensions]
+        if not legacy and row.get('paths'):
+            values.append(input_identity(row))
+        return values
     return fingerprint(sorted({fingerprint(values(row)) for row in evidence}))
+
+
+def bind_owner(previous, before, evidence, content, context, decision, retired, aligned):
+    """Preserve an existing binding, never infer consent from a reused B key."""
+    project, digest = context
+    scope = continuity.owner_scope(project, digest, evidence)
+    needs_scope = any(row['category'] != 'initiative' for row in evidence)
+    binding = (before or {}).get('lastDecision')
+    if before and before.get('decision'):
+        active = dict(key=fingerprint(before['decision']), content=before['decisionContent'])
+        require(binding is None or binding == active, 'Inconsistent previous owner decision')
+        binding = active
+    if binding is not None:
+        fields(binding, 'key content')
+        text(binding['key'])
+        text(binding['content'])
+    changed = False
+    if before and (binding or decision):
+        old = array(before.get('evidence'))
+        legacy = 'ownerScope' not in before
+        old_scope = continuity.owner_scope(project, previous['digest'], old)
+        same = scope and old_scope == scope
+        if not same and aligned and scope and old_scope:
+            # Only an explicit independent same may prove an obligation
+            # moved within the same file. All other fields must still agree.
+            same = (continuity.owner_scope(project, previous['digest'], old, aligned=True)
+                    == continuity.owner_scope(project, digest, evidence, aligned=True))
+        changed = (not same or before.get('ownerScope', old_scope) != old_scope
+                   or before['content'] != content_id(old, legacy=legacy))
+        if binding:
+            # An old comparison may itself have inherited a decision from a
+            # different component. Only the direct baseline can be migrated.
+            valid = (not changed and binding['content'] == before['content']
+                     and (not legacy or (before.get('decision') and before.get('change') == 'baseline'
+                          and previous.get('comparison', {}).get('previous') is None)))
+            binding = dict(binding, content=content if valid else 'unmatched')
+    if not decision:
+        return scope, None, binding, None
+    identity = fingerprint(decision)
+    reason = None
+    if not scope:
+        reason = 'Уточните компонент и источник каждого входа перед согласованием'
+    elif previous and not before:
+        reason = 'Сверьте решение владельца после пропуска задачи'
+    elif identity in retired:
+        reason = 'Предъявлено заменённое решение владельца'
+    elif changed and binding:
+        reason = 'Изменились объект, основание или содержание задачи. Повторите согласование с владельцем'
+    elif binding and binding['key'] == identity:
+        if binding['content'] != content:
+            reason = 'Прежняя привязка решения не подтверждена. Обновите решение с владельцем'
+    elif (needs_scope or 'scope' in decision) and decision.get('scope') != scope:
+        reason = 'Сверьте задачу с владельцем и укажите в решении scope из текущего ownerScope'
+    value = 'unmatched' if reason else content
+    return scope, value, dict(key=identity, content=value), reason
 
 
 def snapshot(item, revision):
@@ -627,11 +699,15 @@ def build(report, project, previous=None, *, match_plan=False, matches=None):
     groups = unique(project.get('merges', []), 'into')
     binding_context=[project_id,text(report.get('revision')),text(report.get('digest'))]
     due={k for k,d in decisions.items() if review_reasons(d,project)}
+    retired = continuity.retired_decisions(previous,decisions) if previous else {}
+    for name in decisions.keys() - current.keys():
+        retired[name] = sorted({*retired.get(name, []), fingerprint(decisions[name])})
     if match_info:
-        match_info['retiredDecisions']=continuity.retired_decisions(previous,decisions)
+        match_info['retiredDecisions']=retired
         if match_info['unsettled']:
             due.update(current)
     reconsider={v['key'] for v in (match_info or {}).get('decisions',[]) if v['decision']=='same'}
+    aligned = reconsider if match_info and not match_info['unsettled'] else set()
     confirmed=[g for g in groups.values() if 'confirmation' in g]
     if confirmed:
         # Validate against the original evidence. An owner decision on a
@@ -666,43 +742,19 @@ def build(report, project, previous=None, *, match_plan=False, matches=None):
             reasons.append(INCOMPLETE_MERGE)
         content = content_id(evidence)
         before = old.get(name)
-        decision_content = content if decision else None
-        if previous and not before and decision:
-            # Keep the need for owner review across repeated identical exports.
-            decision_content = 'unmatched'
-        # An intervening report can omit the decision while retaining the finding.
-        # Carry only its prior binding, never an active authorization.
-        binding = (before or {}).get('lastDecision')
-        if before and before.get('decision'):
-            binding = dict(key=fingerprint(before['decision']), content=before['decisionContent'])
-        if binding is not None:
-            fields(binding,'key content')
-            text(binding['key'])
-            text(binding['content'])
-        if match_info and before and (before['content']!=content or reconsider.intersection(members)):
-            # Freeze the new scope before accepting any renewal, even if an
-            # older decision file happens to look like a fresh approval.
-            if binding:
-                binding=dict(binding,content='unmatched')
-            if decision:
-                decision_content='unmatched'
-        if decision:
-            if binding and binding['key']==fingerprint(decision):
-                decision_content=binding['content']
-            if match_info and fingerprint(decision) in match_info['retiredDecisions'].get(name,[]):
-                decision_content='unmatched'
-            binding=dict(key=fingerprint(decision),content=decision_content)
-        if decision and decision_content == 'unmatched':
-            reasons.append('Сверьте решение владельца после изменения или пропуска задачи')
-        elif decision and decision_content != content:
-            reasons.append('Изменилось содержание задачи')
+        scope, decision_content, binding, reason = bind_owner(
+            previous, before, evidence, content, (project_id, report['digest']), decision,
+            retired.get(name, []), bool(aligned.intersection(members)))
+        if reason:
+            reasons.append(reason)
         lane = decision['status'] if decision else 'proposed'
         if reasons:
             lane = 'review'
         item = dict(key=name, title=evidence[0]['title'] if name.startswith('I-') else evidence[0]['cause'],
                     priority=priority, content=content, evidence=evidence, merge=group,
                     links=[ref for member in members for ref in links.get(member, [])],
-                    decision=decision, decisionContent=decision_content, lastDecision=binding, lane=lane, reviewReasons=reasons)
+                    ownerScope=scope, decision=decision, decisionContent=decision_content,
+                    lastDecision=binding, lane=lane, reviewReasons=reasons)
         if not before:
             item['change'] = 'new' if previous else 'baseline'
             if match_info and name in prepared[1]:
@@ -710,6 +762,7 @@ def build(report, project, previous=None, *, match_plan=False, matches=None):
         else:
             compared = ('content', 'decision', 'links', 'lane', 'reviewReasons')
             change = (bool(reconsider.intersection(members))
+                      or (previous['digest'] == report['digest'] and before.get('ownerScope', scope) != scope)
                       or review_queue.decision(group) != review_queue.decision(before.get('merge'))
                       or any(item[k] != before.get(k) for k in compared))
             item['change'] = 'changed' if change else 'unchanged'
@@ -732,6 +785,8 @@ def build(report, project, previous=None, *, match_plan=False, matches=None):
     revision = text(report.get('revision'))
     history, missing, fixed, returned = compare(previous, old, items, current, questions, project, revision,
                                                report['checks'])
+    if retired and not match_info:
+        history['retiredDecisions'] = retired
     comparison = dict(previous=previous['revision'] if previous else None,
                       catalogChanged=bool(previous and previous['digest'] != report.get('digest')),
                       notObserved=missing, fixed=fixed, returned=returned,
@@ -843,7 +898,8 @@ def details(item):
     yield from review_details(item)
     decision = item['decision']
     if decision:
-        yield 'Решение', STATES[decision['status']]
+        label = 'Решение требует пересмотра' if item['lane'] == 'review' else 'Решение'
+        yield label, STATES[decision['status']]
         for field, label in LABELS.items():
             if field in decision:
                 yield label, decision[field]
@@ -911,6 +967,8 @@ def brief(data,*,plan=None):
             label=' · '.join(filter(None,[item['priority'],item['key'],CHANGES[item['change']]]))
             lines.append(f"- {label} · {literal(item['title'])}")
             lines.append(f"  - {literal(readiness(item))}")
+            if lane == 'review' and item['decision']:
+                lines.append("  - Решение требует пересмотра · " + STATES[item['decision']['status']])
             for field,value in review_details(item):
                 lines.append(f"  - {field} · {literal(value)}")
             for reason in item['reviewReasons']:

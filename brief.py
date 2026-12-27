@@ -8,6 +8,7 @@ import sys
 
 from assessment import array, fields, require, strings, text
 import backlog
+import flow_sources
 from depth import location
 import praxislint as pl
 
@@ -52,6 +53,36 @@ def validate_notes(notes, codes):
             text(value)
 
 
+def cited_addresses(source):
+    # Use the scenario grammar without a snapshot or a list of guessed filenames.
+    # Only restart after an explicit separator, never inside a malformed path.
+    text(source)
+    for part in re.split(r'[,;·\n][ \t]*', source):
+        # Leading whitespace could be part of the filename. A spaced range
+        # could be mistaken for a single line followed by prose.
+        if part[:1].isspace() or re.search(r':[0-9]+\s+[-–—]\s*[0-9]', part):
+            continue
+        for address in flow_sources.addresses(part, {}):
+            if address is None:
+                break
+            yield address
+
+
+def proposal_identity(row, link, addresses):
+    """Compare observations independently of the rule ID and the author's chosen line."""
+    import audit
+
+    text(link['scope'])
+    text(link['target'])
+    strings(link['paths'])
+    profile = row.get('profile', {})
+    require(isinstance(profile, dict), 'Expected audit profile')
+    entries = array(profile.get('entries', []))
+    require(all(isinstance(entry, dict) for entry in entries), 'Expected audit path')
+    components = frozenset(text(e['component']) for e in entries if 'component' in e)
+    return audit.action_identity(link), components, addresses
+
+
 def reconcile(data):
     """Derive the disposition from checks and backlog, never from a writer's flag."""
     import program
@@ -74,16 +105,22 @@ def reconcile(data):
         checks[key] = row
     index = report.get('causeIndex', {})
     require(isinstance(index, dict) and index.keys() <= checks.keys(), 'Invalid cause index')
-    if 'causeIndex' in report or 'causeDigest' in report:
+    modern = 'causeRefVersion' in report
+    if modern:
+        version = report['causeRefVersion']
+        require(type(version) is int and version == program.CAUSE_REF_VERSION,
+                'Unsupported cause references. Re-export the original session')
+    if modern or 'causeIndex' in report or 'causeDigest' in report:
         require('causeIndex' in report and report.get('causeDigest') == fingerprint(index),
                 'Changed cause index. Export again')
         required = {k for k, r in checks.items()
-                    if 'cause' in r or r.get('challenge') or r.get('heldBy')}
+                    if 'cause' in r or 'reportedAction' in r or r.get('challenge') or r.get('heldBy')}
         require((evidence.keys() | required) <= index.keys(), 'Missing action observation')
     aliases = {}
     standalone = []
     for task in data['tasks']:
         if 'ref' in task:
+            require(modern, 'Legacy cause reference. Re-export and check the component and basis before selecting a new ref')
             ref = task['ref']
             require(ref not in aliases, 'Repeated proposal')
             aliases[ref] = task
@@ -92,28 +129,46 @@ def reconcile(data):
     data['tasks'] = standalone
     causes = []
     seen = set()
+    picked = set()
 
     def remember(row):
         key = tuple(text(row[k]) for k in ('target', 'cause', 'consequence'))
         require(key not in seen, 'Repeated cause. Use one task or distinguish the objects and effects')
         seen.add(key)
 
+    reference = program.cause_ref if modern else program.legacy_cause_ref
     for key, claim in index.items():
         row = checks[key]
         fields(claim, 'ref cause consequence', 'draft')
+        if 'reportedAction' in row:
+            import audit
+            original = row['reportedAction']
+            fields(original, 'category cause consequence')
+            require(modern and original['category'] in audit.ACTION and row.get('pendingObligations')
+                    and row.get('status') == 'UNKNOWN' and row.get('category') == 'question'
+                    and not row.get('decision') and key not in evidence and 'draft' not in claim,
+                    'Invalid suspended observation')
+            require(all(original[k] == claim[k] for k in ('cause', 'consequence')), 'Original cause mismatch')
         for name in ('cause', 'consequence'):
             text(claim[name])
             require(row.get(name, claim[name]) == claim[name], 'Cause mismatch')
         require(all(k in row for k in ('scope', 'target', 'paths', 'id', 'source'))
-                and claim['ref'] == program.cause_ref(report, row, claim), 'Changed observation')
+                and claim['ref'] == reference(report, row, claim), 'Changed observation')
         task = aliases.pop(claim['ref'], None)
         link = {k: row[k] for k in ('key', 'scope', 'target', 'paths', 'id', 'source')}
         link.update(ref=claim['ref'], cause=claim['cause'], consequence=claim['consequence'],
                     review=row.get('decision') or 'unchecked')
+        if 'reportedAction' in row:
+            link['review'] = 'suspended'
+            if 'independentReview' in row:
+                link['priorReview'] = deepcopy(row['independentReview'])
         if task:
-            require(re.search(r'(?<![\w./-])' + re.escape(task['at']) + r'(?![0-9])',
-                              text(row['source'])), 'Address absent from this observation')
-            link.update(proposal=task['key'], reason=task['reason'], at=task['at'])
+            addresses = frozenset(cited_addresses(row['source']))
+            path, _, number = task['at'].rpartition(':')
+            require(any(path == name and first <= int(number) <= last for name, first, last in addresses),
+                    'Address absent from this observation')
+            link.update(proposal=task['key'], reason=task['reason'], at=task['at'],
+                        authorCounterexample=task['counterexample'])
         if 'draft' in claim:
             draft = claim['draft']
             fields(draft, 'priority fix acceptance')
@@ -123,6 +178,9 @@ def reconcile(data):
             text(draft['fix'])
             text(draft['acceptance'])
             if task:
+                identity = proposal_identity(row, link, addresses)
+                require(identity not in picked, 'Duplicate proposal for the same effect')
+                picked.add(identity)
                 basis = row.get('basis') or row.get('obligation')
                 standalone.append(dict(task, **draft, target=row['target'], source=task['at'],
                                        basis=row['id'] + (' · ' + compact(basis) if basis else ''),
@@ -141,14 +199,9 @@ def reconcile(data):
         # Several checks can legitimately support the same root cause.
         seen.add(tuple(text(link[k]) for k in ('target', 'cause', 'consequence')))
     require(not aliases, 'Unknown or stale proposal reference. Check the object and revision')
-    picked = set()
     residual_keys = set()
     for task in standalone:
-        if 'ref' in task:
-            identity = tuple(text(task[k]) for k in ('target', 'cause', 'consequence'))
-            require(identity not in picked, 'Duplicate proposal for the same effect')
-            picked.add(identity)
-        else:
+        if 'ref' not in task:
             remember(task)
             causes.append(dict(key=task['key'], target=task['target'], source=task['source'],
                                cause=task['cause'], consequence=task['consequence'], state='proposal'))
@@ -198,6 +251,8 @@ def attach(data, report, project, rules, codes, previous):
     require('projectId' in report, 'Missing program projectId')
     if report['projectId'] is None:
         require(project is None, 'Cannot add a project after the audit')
+        from revise import validate_projection
+        validate_projection(report)
     else:
         require(isinstance(project, dict) and project.get('id') == report['projectId'],
                 'Supply the original --project for this program')
@@ -224,6 +279,13 @@ def build(notes, report=None, project=None, previous=None):
         attach(data, report, project, rules, codes, previous)
     else:
         require(project is None, 'Use --project only with --program')
+        require(not any('ref' in task for task in data['tasks']), 'Use --program with proposal references')
+        data['sampleWarning'] = (
+            'This sample is unlinked. It omits program coverage and handoff decisions. '
+            'For a program report supply --program and the original --project if used.'
+            if data['lang'] == 'en' else
+            'Выборка не связана с программой. В ней нет данных о покрытии программы и допуске к передаче. '
+            'Для отчёта по программе укажите --program и исходный --project, если он использовался.')
     reconcile(data)
     return data
 
@@ -243,6 +305,8 @@ def sections(data):
     report = data.get('program')
     summary = [('', data['tldr']), (label('Сначала', 'First'), data['first']),
                (label('Статус', 'Status'), data['completion'])]
+    if 'sampleWarning' in data:
+        summary.append((label('Внимание', 'Warning'), data['sampleWarning']))
     if report:
         summary.extend((k, compact(report[k])) for k in ('blockers', 'limitedEvidence') if report.get(k))
     yield 'TLDR', summary
@@ -264,11 +328,21 @@ def sections(data):
                       cause.get('reason'), cause.get('trigger'), cause.get('action'),
                       *cause.get('blockers', [])]
             rows.append((' → '.join(filter(None, link)), ' · '.join(filter(None, detail))))
+            if 'priorReview' in cause:
+                rows.append((cause['key'] + ' · ' + label('Прежняя сверка', 'Prior review'),
+                             compact(cause['priorReview'])))
+            if 'authorCounterexample' in cause:
+                rows.append((cause['proposal'] + ' · ' + label('Контрпример автора', 'Author counterexample'),
+                             cause['at'] + ' · ' + cause['authorCounterexample']))
         yield label('Причины и передача', 'Causes and handoff'), rows
     if report and 'causeIndex' not in report:
         yield label('Прежний экспорт', 'Legacy export'), [('', label(
             'Нет индекса причин. Сверьте исходные ответы с вопросами в прежней поставке.',
             'No cause index. Check original replies against questions in the original kit.'))]
+    elif report and 'causeRefVersion' not in report:
+        yield label('Прежний экспорт', 'Legacy export'), [('', label(
+            'Заново экспортируйте сессию и сверьте компонент и основание перед выбором новой ссылки.',
+            'Re-export the session and verify the component and basis before selecting a new reference.'))]
     if report and report.get('missingVerdicts'):
         yield label('Продолжить сверку', 'Resume review'), [('', label(
             'Завершите текущую очередь. Для недоступных поручений используйте program --retry-unavailable, затем --reply с независимым ответом.',
@@ -321,8 +395,11 @@ def sections(data):
         if board['comparison']['previous']:
             yield label('Повторная приёмка', 'Rechecks'), [('comparison', compact(board['comparison']))]
         for item in board['items']:
+            decision = ('decision' if item['lane'] != 'review' or not item['decision']
+                        else label('Прежнее решение на пересмотре', 'Prior decision under review'))
             card = [('readyForHandoff', compact(item['readyForHandoff'])),
-                    ('lane', item['lane']), ('decision', compact(item['decision']))]
+                    ('lane', item['lane']), (decision, compact(item['decision']))]
+            card.extend(('reviewReasons', reason) for reason in item['reviewReasons'])
             card.extend(('handoffBlockers', reason) for reason in item['handoffBlockers'])
             for observation in item['evidence']:
                 card.extend((k, observation[k]) for k in (

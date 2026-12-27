@@ -26,6 +26,10 @@
 | Проверка изменений / Recheck | [Drift](docs/drift.md) для обязательств и [сверка причин](docs/matching.md) для задач / commitments and tasks |
 | Отчёт и приоритеты / Report and priorities | [brief](docs/brief.md) · [бэклог](docs/backlog.md) · [дорожная карта](docs/roadmap.md) |
 
+При обновлении [сверьте прежние ссылки и решения владельца](CHANGES.md). Приостановленная проверка требует нового свидетельства.
+
+On upgrade, [review earlier task references and owner decisions](CHANGES.md#english). A suspended finding needs fresh evidence.
+
 ## Примеры запросов
 
 - **Quick.** «Проверь только новые проблемы PR от согласованной базы до текущей ревизии. Сверь прямой эффект и связанные инструкции». Без базы новизна неизвестна.

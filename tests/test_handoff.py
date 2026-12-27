@@ -25,7 +25,7 @@ class Handoff(unittest.TestCase):
     def test_exact_participants_even_when_a_question_matches_twice(self):
         a=reviewed()
         b=custom()
-        extra=reviewed(id='API-004',rootCause=dict(boundary='other',mechanism='different'))
+        extra=reviewed(id='API-004',fix='guard the independent preview',rootCause=dict(boundary='other',mechanism='different'))
         q=open_check(rootCause=a['rootCause'])
         data=run('x',None,a,b,extra,open_check(target='unrelated'),q)
         groups={g['kind']:g for g in data['handoffReviews']}
@@ -95,8 +95,7 @@ class Handoff(unittest.TestCase):
         a=reviewed()
         q=open_check()
         other=open_check(id='API-004')
-        key=run('x',None,a)['items'][0]['key']
-        owner=decision(key,status='accepted')
+        owner=decision(run('x',None,a)['items'][0],status='accepted')
         baseline=run('x',None,a,q,other,decisions=[owner])
         swapped=run('y',baseline,a,other,q,decisions=[owner])
         self.assertEqual(swapped['items'][0]['change'],'unchanged')
@@ -116,7 +115,8 @@ class Handoff(unittest.TestCase):
         a,b=reviewed(),custom()
         raw=run('x',None,a,b)
         merge=confirmed(raw['handoffReviews'][0])
-        config=dict(decisions=[decision(merge['into'],status='accepted')],signals=['capacity'])
+        item=next(i for i in raw['items'] if i['key']==merge['into'])
+        config=dict(decisions=[decision(item,status='accepted')],signals=['capacity'])
         self.assertNotIn('mergeToken',run('x',None,a,b,**config)['handoffReviews'][0])
         with self.assertRaises(ValueError):
             run('x',None,a,b,merges=[merge],**config)
@@ -126,7 +126,7 @@ class Handoff(unittest.TestCase):
         raw=run('x',None,a,b)
         merge=confirmed(raw['handoffReviews'][0])
         name=merge['from'][0]
-        owner=decision(name,status='accepted')
+        owner=decision(next(i for i in raw['items'] if i['key']==name),status='accepted')
         first=run('x',None,a,b,decisions=[owner])
         for m in (merge,{k:v for k,v in merge.items() if k!='confirmation'}):
             merged=run('x',first,a,b,merges=[m])
@@ -176,7 +176,8 @@ class Handoff(unittest.TestCase):
         a,b=reviewed(),custom()
         raw=run('x',None,a,b)
         merge=confirmed(raw['handoffReviews'][0])
-        config=dict(merges=[merge],decisions=[decision(merge['into'],status='accepted')])
+        combined=run('x',raw,a,b,merges=[merge])['items'][0]
+        config=dict(merges=[merge],decisions=[decision(combined,status='accepted')])
         first=run('x',raw,a,b,**config)
         again=run('x',first,a,b,**config)
         self.assertEqual(again['items'][0]['lane'],'accepted')
@@ -257,14 +258,15 @@ class Handoff(unittest.TestCase):
     def test_pending_return_never_supersedes_later_acceptance_or_owner_decision(self):
         from test_backlog_p4 import check
         a,b=custom(),reviewed()
-        name=run('x',None,a)['items'][0]['key']
-        owner=decision(name,status='accepted')
-        original=run('v1',None,a,decisions=[decision(name)])
+        initial=run('x',None,a)['items'][0]
+        name=initial['key']
+        original=run('v1',None,a,decisions=[decision(initial)])
         fixed=run('v2',original,rechecks=[check(original['items'][0],'v2')])
         merge=confirmed(run('x',None,a,b)['handoffReviews'][0])
         if merge['into']!=name:
             merge['into'],merge['from'][0]=merge['from'][0],merge['into']
         merged=run('x',fixed,a,b,merges=[merge])
+        owner=decision(merged['items'][0],status='accepted')
         newer=run('x',merged,a,b,merges=[merge],decisions=[owner])
         self.assertEqual(newer['items'][0]['lane'],'accepted')
         for previous in (newer,run('v4',run('v3',newer))):

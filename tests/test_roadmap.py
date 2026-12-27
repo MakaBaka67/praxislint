@@ -109,7 +109,8 @@ class Roadmap(unittest.TestCase):
         hold,=roadmap.assignment(backlog.build(report(risk()),project()))['choices']
         self.assertEqual(hold['purpose'],'verify')
         self.assertNotIn('later',hold['allowed'])
-        owner=decision(self.key,status='accepted',triggers=[],due='2028-02-01')
+        item=next(i for i in self.data['items'] if i['key']==self.key)
+        owner=decision(item,status='accepted',triggers=[],due='2028-02-01')
         planned=backlog.build(self.report,dict(self.project,decisions=[owner]))
         job=roadmap.assignment(planned)
         advice=roadmap.apply(planned,dict(self.reply,token=job['token']))

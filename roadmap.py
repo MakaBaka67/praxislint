@@ -95,7 +95,12 @@ def rows(plan):
         item = items[step['key']]
         yield str(i)+' · '+TIMING[step['timing']], step['key']+' · '+PURPOSE[step['purpose']]
         yield 'Карточка', item['title']
-        if item['decision']:
+        if item['lane'] == 'review':
+            if item['decision']:
+                yield 'Прежнее решение на пересмотре', item['decision']['status']
+            for reason in item['reviewReasons']:
+                yield 'Причина пересмотра', reason
+        elif item['decision']:
             yield 'Статус владельца', item['decision']['status']
             for name,label in [('due','Согласованный срок'),('compensation','Компенсация риска')]:
                 if name in item['decision']:

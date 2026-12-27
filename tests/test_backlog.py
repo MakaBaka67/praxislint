@@ -23,7 +23,7 @@ def risk(**values):
                category='risk', priority='P2', cause='retry', consequence='extra event',
                fix='guard', acceptance='one event', source='worker.py:42', paths=['E2'],
                profile=dict(entries=[dict(key='E2', path='E2', label='publish',
-                                         operation='send', source='worker.py:10')]))
+                                         operation='send', source='worker.py:10', component='sender')]))
     return dict(row, **values)
 
 
@@ -33,6 +33,9 @@ def initiative():
 
 
 def decision(name='I-storage', **values):
+    if isinstance(name, dict):
+        values['scope'] = name['ownerScope']
+        name = name['key']
     row = dict(key=name, status='deferred', owner='team', reason='pilot', cost='3 days',
                benefit='lower latency', horizon='after pilot', review='2027-03-01',
                triggers=['capacity'])
@@ -83,7 +86,7 @@ class Portable(unittest.TestCase):
         item, = new['items']
         self.assertEqual((item['lane'], item['change'], item['decision']), ('proposed', 'new', None))
         self.assertIn('contract:8', backlog.html(new))
-        config = project(decisions=[decision(item['key'], status='accepted')])
+        config = project(decisions=[decision(item, status='accepted')])
         accepted, = backlog.build(export, config, new)['items']
         self.assertEqual(accepted['lane'], 'accepted')
 
@@ -207,9 +210,9 @@ class Portable(unittest.TestCase):
 
     def test_owner_decision_cannot_skip_over_a_missing_observation(self):
         first=backlog.build(report(risk()),project())
-        key=first['items'][0]['key']
-        config=project(decisions=[decision(key)])
+        config=project(decisions=[decision(first['items'][0])])
         accepted=backlog.build(report(risk()),config,first)
+        self.assertEqual(accepted['items'][0]['lane'],'deferred')
         absent=backlog.build(report(),config,accepted)
         current=report(risk(cause='different',fix='adapt'))
         returned=backlog.build(current,config,absent)
@@ -218,15 +221,15 @@ class Portable(unittest.TestCase):
 
     def test_restored_decision_does_not_authorize_changed_finding(self):
         first=backlog.build(report(risk()),project())
-        key=first['items'][0]['key']
-        config=project(decisions=[decision(key,status='accepted')])
+        config=project(decisions=[decision(first['items'][0],status='accepted')])
         accepted=backlog.build(report(risk()),config,first)
+        self.assertEqual(accepted['items'][0]['lane'],'accepted')
         current=report(risk(cause='different',fix='adapt'))
         without=backlog.build(current,project(),accepted)
         self.assertEqual(without['items'][0]['lane'],'proposed')
         returned=backlog.build(current,config,without)
         self.assertEqual(returned['items'][0]['lane'],'review')
-        refreshed=project(decisions=[decision(key,status='accepted',reason='updated')])
+        refreshed=project(decisions=[decision(returned['items'][0],status='accepted',reason='updated')])
         self.assertEqual(backlog.build(current,refreshed,returned)['items'][0]['lane'],'accepted')
 
     def test_merge_can_require_owner_review_of_alternative_fixes(self):
@@ -234,7 +237,8 @@ class Portable(unittest.TestCase):
         before=backlog.build(data,project())
         a,b=[i['key'] for i in before['items']]
         merge={'into':a,'from':[b],'reason':'one failure','review':'Which contract applies?'}
-        out=backlog.build(data,project(merges=[merge],decisions=[decision(a,status='accepted')]),before)
+        combined=backlog.build(data,project(merges=[merge]),before)['items'][0]
+        out=backlog.build(data,project(merges=[merge],decisions=[decision(combined,status='accepted')]),before)
         item,=out['items']
         self.assertEqual(item['lane'],'review')
         self.assertIn(merge['review'],backlog.html(out))

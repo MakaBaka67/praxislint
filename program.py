@@ -23,6 +23,7 @@ from discovery import fingerprint
 from waves import configure as wave_options, issue
 
 FORMAT = 'praxislint-program-1'
+CAUSE_REF_VERSION = 2
 LIMITS = dict(quick=0, standard=4, deep=15, full=40, exhaustive=None)
 DOMAINS = ('ARC DOC AGT', 'DEV TST', 'SEC PRV', 'API UX', 'DAT REL',
            'PERF OBS', 'DEL SUP OPS', 'AI')
@@ -374,6 +375,12 @@ def evaluated(state, data, rules):
         sample_key=row['key']
         if sample_key not in state['samples']:
             sample_key=row.get('originalCheck',sample_key)
+        if 'pendingObligations' in row:
+            # The verdict belongs to the original observation, including a
+            # sampled PASS subsequently split across several paths.
+            if sample_key in decisions:
+                row['independentReview']=decisions[sample_key]
+            continue
         if sample_key in state['samples']:
             sample_decision(row,decisions.get(sample_key,{}))
         if conflict:
@@ -777,11 +784,28 @@ def path_coverage(state, report):
             for k,p in paths.items()]
 
 
-def cause_ref(report, row, claim):
-    """Stable through independent review and a bounded edit, local to this check."""
+def cause_anchor(report, row, claim):
     anchor = [report[k] for k in ('projectId', 'revision', 'digest')]
     anchor.extend(row[k] for k in ('key', 'scope', 'target', 'paths', 'id', 'source'))
     anchor.extend(claim[k] for k in ('cause', 'consequence'))
+    return anchor
+
+
+def legacy_cause_ref(report, row, claim):
+    """Only for reading old indexes. Local path numbers cannot authorize a task link."""
+    return row['key'] + '@' + fingerprint(cause_anchor(report, row, claim))[:20]
+
+
+def cause_ref(report, row, claim):
+    """Bind the original observation, independent of a later review or amendment."""
+    anchor = cause_anchor(report, row, claim)
+    # A late obligation suspends the claim. It is not the author's original
+    # obligation. A bounded amendment keeps the original contract on record.
+    amendment = row.get('amendment', {})
+    require(isinstance(amendment, dict), 'Invalid amendment history')
+    anchor.extend([CAUSE_REF_VERSION, amendment.get('originalBasis', row.get('basis'))])
+    anchor.extend(row.get(k) for k in ('profile', 'profileSource', 'aspect', 'flow',
+                                      'obligation', 'guarantee'))
     return row['key'] + '@' + fingerprint(anchor)[:20]
 
 
@@ -793,14 +817,15 @@ def cause_index(report, rows):
     """
     checks = {r['key']: r for r in report['checks']}
     index = {}
-    for claim in rows:
+    for observation in rows:
+        claim = observation.get('reportedAction', observation)
         if claim['category'] not in audit.ACTION:
             continue
-        key = claim['key']
+        key = observation['key']
         row = checks[key]
         entry = dict(ref=cause_ref(report, row, claim), cause=claim['cause'],
                      consequence=claim['consequence'])
-        if row.get('decision') == 'pending' and not row.get('heldBy'):
+        if 'reportedAction' not in observation and row.get('decision') == 'pending' and not row.get('heldBy'):
             entry['draft'] = {k: claim[k] for k in ('priority', 'fix', 'acceptance')}
         index[key] = entry
     return index
@@ -911,6 +936,7 @@ def export(state,data,rules):
                   projectId=(state['project'] or {}).get('id'),
                   sourceStats=(state['sources'] or {}).get('stats'),
                   excluded=state['plan'].get('excluded',[]))
+    report['causeRefVersion'] = CAUSE_REF_VERSION
     report['causeIndex'] = cause_index(report, rows)
     report['causeDigest'] = fingerprint(report['causeIndex'])
     return report

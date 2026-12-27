@@ -1,5 +1,6 @@
 """Review identity across two frozen observations. No inference from text similarity."""
 from collections import defaultdict
+import re
 
 from assessment import array, fields, require, text
 from discovery import fingerprint
@@ -8,10 +9,87 @@ from discovery import fingerprint
 FORMAT = 'praxislint-match-1'
 
 
+def location(value):
+    """Ignore only the final line of a single source address. Keep prose intact."""
+    if isinstance(value, str):
+        match = re.fullmatch(r'([\w./+() -]+):[1-9][0-9]{0,7}', value)
+        if match:
+            return [match[1]]
+    return value
+
+
+def entry_identity(entry):
+    # An inventory number is local to one map. A real path still matters
+    # even when a display label is present.
+    path = entry.get('path')
+    if isinstance(path, str) and path == entry.get('key') and entry.get('label') and re.fullmatch(r'E[0-9]+', path):
+        path = None
+    return fingerprint([entry.get('component'), entry.get('operation'), entry.get('label'),
+                        path, location(entry.get('source'))])
+
+
+def identified(entry):
+    if not all(isinstance(entry.get(k), str) and entry[k].strip()
+               for k in ('component', 'operation', 'source')):
+        return False
+    label, path = entry.get('label'), entry.get('path')
+    return bool((isinstance(label, str) and label.strip()) or
+                (isinstance(path, str) and path.strip() and not re.fullmatch(r'E[0-9]+', path)))
+
+
+def owner_scope(project, digest, rows, *, aligned=False):
+    """Bind a decision to all members, inputs and grounds, apart from local numbering."""
+    claims = []
+    seen = {}
+    for row in rows:
+        require(isinstance(row, dict), 'Expected owner evidence')
+        data = {k:v for k,v in row.items() if k not in ('key','paths','priorSubjects')}
+        profile = row.get('profile', {})
+        require(isinstance(profile, dict), 'Expected owner profile')
+        entries = array(profile.get('entries', []))
+        require(all(isinstance(e, dict) for e in entries), 'Expected owner inputs')
+        if [e.get('key') for e in entries] != row.get('paths', []):
+            return None
+        inputs = []
+        for entry in entries:
+            if not identified(entry):
+                return None
+            signature = entry_identity(entry)
+            if seen.setdefault(signature, entry['key']) != entry['key']:
+                return None
+            context = {k:v for k,v in entry.items()
+                       if k not in ('key','path','label','component','operation','source')}
+            if 'eventSource' in context:
+                context['eventSource'] = location(context['eventSource'])
+            if isinstance(context.get('facts'), list):
+                context['facts'] = [dict(f, source=location(f['source']))
+                                    if isinstance(f, dict) and 'source' in f else f
+                                    for f in context['facts']]
+            inputs.append(fingerprint([signature, context]))
+        if len(set(inputs)) != len(inputs):
+            return None
+        if profile:
+            data['profile'] = dict(profile, entries=sorted(inputs))
+            if 'eventSource' in profile:
+                data['profile']['eventSource'] = location(profile['eventSource'])
+        for k in ('source','profileSource','verification'):
+            if k in data:
+                data[k] = location(data[k])
+        if 'basis' in data:
+            fields(data['basis'], 'promise at')
+            data['basis'] = dict(data['basis'], at=location(data['basis']['at']))
+        for k in ('guarantee', 'obligation'):
+            if k in data and (k == 'guarantee' or aligned):
+                require(isinstance(data[k], dict) and 'source' in data[k], 'Expected owner source')
+                data[k] = dict(data[k], source=location(data[k]['source']))
+        claims.append(fingerprint(data))
+    return fingerprint(['owner-1', project, digest, sorted(claims)])
+
+
 def describe(row):
     """Whitelist observation fields. No external links, owner decisions or previous keys."""
     names = ('scope target id aspect category status source cause consequence fix acceptance '
-             'verification counterexample nextCheck gapAt priority').split()
+             'verification counterexample nextCheck gapAt priority level ceiling profileSource').split()
     out = {k:text(row[k]) for k in names if k in row}
     for name,keys in [('basis','promise at'),('rootCause','boundary mechanism'),
                       ('guarantee','operation stage condition promise source'),
@@ -25,9 +103,11 @@ def describe(row):
     entries=[]
     for e in array(profile.get('entries',[])):
         require(isinstance(e,dict),'Invalid entry')
-        entries.append({k:text(e[k]) for k in ('operation','label','source','path') if e.get(k)})
+        entries.append({k:text(e[k]) for k in ('component','operation','label','source','path') if e.get(k)})
     if entries:
         out['entries']=entries
+        if not all(map(identified, entries)):
+            out['identityIncomplete'] = True
     return out
 
 
@@ -51,7 +131,11 @@ def prior_records(previous,subjects,key):
         require(previous.get('matchDigest')==sealed(previous),'Changed matched backlog')
         require(not previous['matches']['unsettled'],
                 'Unresolved matches. Retry from the last settled backlog')
-        return previous['matches']['records']
+        # Older packets omitted the component in their display even when
+        # the full observation in the backlog still identified the input.
+        prior = dict(previous['matches']['records'])
+    else:
+        prior = None
     # Baselines can contain a merge. Compare its participants, not its title.
     visible=defaultdict(list)
     for item in array(previous.get('items')):
@@ -61,6 +145,12 @@ def prior_records(previous,subjects,key):
             if name.startswith('B-'):
                 visible[name].append(row)
     records={name:record(name,rows,subjects,previous['revision']) for name,rows in visible.items()}
+    if prior is not None:
+        for name, current in records.items():
+            require(name in prior and current['exact']==prior[name].get('exact'),
+                    'Missing or changed matching record')
+            prior[name] = dict(prior[name], evidence=current['evidence'])
+        return prior
     for last in array(previous.get('history',{}).get('absent',[])):
         for member in last.get('members',[last]):
             name=key(member['key'])
@@ -93,7 +183,7 @@ def packet(report,project,previous,current,questions,subjects,key):
             continue
         evidence=[describe(row) for row in current[k]]
         found=index.get(fingerprint([k,observation(current[k])]),[])
-        if len(found)==1:
+        if len(found)==1 and not any(r.get('identityIncomplete') for r in evidence):
             aliases[k]=found[0]
             same.append(labels[found[0]])
         elif prior:
@@ -250,12 +340,16 @@ def retired_decisions(previous,decisions):
     # Once superseded, an owner decision cannot be replayed by restoring a
     # stale project file. The previous report need not have kept it active.
     retired=defaultdict(set)
-    for name,hashes in previous.get('matches',{}).get('retiredDecisions',{}).items():
-        retired[name].update(hashes)
     history=previous.get('history',{})
+    for section in (history,previous.get('matches',{})):
+        require(isinstance(section, dict) and isinstance(section.get('retiredDecisions', {}), dict),
+                'Invalid owner history')
+        for name,hashes in section.get('retiredDecisions',{}).items():
+            retired[name].update(text(h) for h in array(hashes))
     def bindings():
         for item in previous['items']:
             if item.get('lastDecision'):
+                fields(item['lastDecision'], 'key content')
                 yield item['key'],item['lastDecision']['key']
             elif item.get('decision'):
                 yield item['key'],fingerprint(item['decision'])

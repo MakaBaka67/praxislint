@@ -79,6 +79,19 @@ def evidence(rows):
             obligation = row['obligation']
             parts.append(f'<p><b>Обязательство</b> · {e(obligation["promise"])}</p>'
                          f'<p><b>Источник обязательства</b> · {e(obligation["source"])}</p>')
+        if row.get('pendingObligations'):
+            parts.append('<p><b>Исходное наблюдение</b> · '+e(row['reportedStatus'])+
+                         '. Для нового обязательства нужна повторная проверка.</p>')
+            if 'reportedAction' in row:
+                action = row['reportedAction']
+                parts.append('<p>Исходная причина · '+e(action['cause'])+
+                             '</p><p>Последствие · '+e(action['consequence'])+'</p>')
+            if 'independentReview' in row:
+                review = row['independentReview']
+                parts.append('<p>Прежняя сверка · '+e(review['key'])+' · '+
+                             e(DECISIONS[review['decision']])+' · '+e(review['source'])+'</p>')
+                if 'counterexample' in review:
+                    parts.append('<p>Прежний контрпример · '+e(review['counterexample'])+'</p>')
         if row.get('basis'):
             parts.append('<p><b>Контракт проекта</b> · '+e(row['basis']['promise'])+
                          ' · '+e(row['basis']['at'])+'</p>')
@@ -364,9 +377,11 @@ def render(report):
         for row in report['checks']:
             entry = report['causeIndex'].get(row['key'])
             if entry:
+                review = ('Требуется повторная проверка обязательства' if row.get('pendingObligations')
+                          else DECISIONS.get(row.get('decision'), 'Нет независимого решения'))
                 parts.append(f'<p><code>{e(entry["ref"])}</code> · {e(row["target"])} · '
                              f'{e(row["source"])} · {e(entry["cause"])} · {e(entry["consequence"])} · '
-                             f'{e(DECISIONS.get(row.get("decision"), "Нет независимого решения"))}</p>')
+                             f'{e(review)}</p>')
         parts.append('</details>')
     if 'mandates' in report:
         parts.append(mandate_section(report['mandates']))

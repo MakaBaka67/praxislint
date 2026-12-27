@@ -118,7 +118,10 @@ def mandate_rows(items, previous=(), origin=None, bounds=None):
         require(isinstance(item, dict), 'Expected a mandatory check')
         status = item.get('status', 'UNSTARTED')
         require(isinstance(status, str) and status in MANDATE_FIELDS, 'Invalid mandate status')
-        fields(item, MANDATE + ' ' + MANDATE_FIELDS[status], 'origin status')
+        fields(item, MANDATE + ' ' + MANDATE_FIELDS[status], 'origin status goals')
+        goals = strings(item['goals']) if 'goals' in item else []
+        if 'goals' in item:
+            require(goals, 'List the goals of the required check')
         ref = tuple(text(item[k]) for k in MANDATE.split())
         key, _, _, command = ref
         require(key not in result and ref[1:] not in seen and key == item['id'],
@@ -131,6 +134,8 @@ def mandate_rows(items, previous=(), origin=None, bounds=None):
                     'Keep mandate identity. Record a new requirement separately')
             require(status != 'UNSTARTED' or old['status'] == 'UNSTARTED',
                     'A previously recorded result cannot be unstarted')
+            require(set(strings(old.get('goals', []))) <= set(goals),
+                    'Keep all registered goals, including skipped or inapplicable conditions')
         found = old['origin'] if old else origin or item.get('origin')
         require(found in ('initial', 'late') and item.get('origin', found) == found,
                 'Invalid mandate origin')
@@ -138,7 +143,6 @@ def mandate_rows(items, previous=(), origin=None, bounds=None):
         if status != 'UNSTARTED':
             text(row['result'])
         if status in ('UNKNOWN', 'CHECKED'):
-            require(strings(row['goals']), 'List the goals of the required check')
             text(row['stop'])
             require(text(row['static']) != command, 'Explain what the command covers')
         if status == 'UNKNOWN':

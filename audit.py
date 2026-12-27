@@ -416,6 +416,10 @@ def review_data(state, rules, facts):
                     row=disputed
                 references=' · '.join(' / '.join([obj['path'] or row['target'],obj['promise'],obj['source']])
                                       for obj in unresolved)
+                # Preserve the author's observation without releasing a draft or
+                # treating the old remedy as evidence for the new obligation.
+                if row['category'] in ACTION:
+                    row['reportedAction']={k:row[k] for k in ('category','cause','consequence')}
                 row.update(reportedStatus=row['status'],status='UNKNOWN',category='question',
                            nextCheck='Сверить обязательство на тех же путях и повторить проверку · '+references,
                            pendingObligations=unresolved)

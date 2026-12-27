@@ -166,14 +166,17 @@ def run(session, revision, plan, project=None, edits=None, reviews=None, export=
                       program.review_profile(deepcopy(project)))
     if not export:
         return sheet
+    # Supply the original basis before export builds the observation index.
+    records = {r['key']:r for r in sheet['records'] if r['stage'] not in ('edit','manual')}
+    for row in rows:
+        if row['key'] in records:
+            row['amendment'] = records[row['key']]
     result = program.export(session,(rows,profiles,notes,decisions),rules)
     result['amendments'] = {k:v for k,v in sheet.items() if k!='jobs'}
-    records = {r['key']:r for r in sheet['records']}
     for row in result['checks']:
-        record = records.get(row['key'])
-        if not record or record['stage'] in ('edit','manual'):
+        record = row.get('amendment')
+        if not record:
             continue
-        row['amendment'] = record
         if record['stage']=='question':
             row['nextCheck'] = record['edit']['nextCheck']
         if record['stage']=='review':

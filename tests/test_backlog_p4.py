@@ -32,7 +32,7 @@ def run(revision, previous, *rows, **config):
 
 class BacklogP4(unittest.TestCase):
     def test_semantic_grouping_never_merges_by_itself(self):
-        separate = reviewed(id='API-003', rootCause=dict(boundary='other', mechanism='unguarded retry'))
+        separate = reviewed(id='API-003', fix='guard the independent preview', rootCause=dict(boundary='other', mechanism='unguarded retry'))
         data = run('v1', None, reviewed(), custom(), separate)
         self.assertEqual(len(data['items']), 3)
         group, = data['rootCauseGroups']
@@ -64,7 +64,7 @@ class BacklogP4(unittest.TestCase):
 
     def test_question_blocks_handoff_but_does_not_change_owner_decision(self):
         first = run('v1', None, reviewed())
-        owner = decision(first['items'][0]['key'], status='accepted')
+        owner = decision(first['items'][0], status='accepted')
         question = dict(id='API-002', scope='operation', target='other', paths=[], status='UNKNOWN',
                         source='file:2', nextCheck='inspect guard', category='question',
                         rootCause=reviewed()['rootCause'])
@@ -100,7 +100,7 @@ class BacklogP4(unittest.TestCase):
         self.assertFalse(run('v5', gap, reviewed(fix='different'))['comparison']['returned'])
         self.assertFalse(run('v3', gap, reviewed())['comparison']['returned'])
         self.assertFalse(run('v1', gap, reviewed())['comparison']['returned'])
-        again = run('v5', gap, reviewed(), decisions=[decision(item['key'], status='accepted')])
+        again = run('v5', gap, reviewed(), decisions=[decision(item, status='accepted')])
         self.assertEqual(again['items'][0]['lane'], 'review')
         self.assertEqual(again['items'][0]['change'], 'returned')
         self.assertEqual(again['comparison']['returned'][0]['fixedAt'], 'v3')
@@ -111,8 +111,9 @@ class BacklogP4(unittest.TestCase):
 
     def test_prior_approval_cannot_be_reused_after_a_gap_in_decisions_and_findings(self):
         baseline = run('v1', None, reviewed())
-        owner = decision(baseline['items'][0]['key'], status='accepted')
+        owner = decision(baseline['items'][0], status='accepted')
         accepted = run('v1', baseline, reviewed(), decisions=[owner])
+        self.assertEqual(accepted['items'][0]['lane'], 'accepted')
         gap = run('v2', accepted)
         returned = run('v3', gap, reviewed())
         self.assertEqual(returned['items'][0]['lane'], 'proposed')

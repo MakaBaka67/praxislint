@@ -29,7 +29,8 @@ class ObligationDelivery(unittest.TestCase):
     def test_changed_or_removed_obligation_requires_owner_review_on_same_key(self):
         row = reviewed(id=RULE)
         key = run('v1', None, row)['items'][0]['key']
-        owner = decision(key, status='accepted')
+        original = run('v1', None, dict(row, obligation=OBLIGATION))['items'][0]
+        owner = decision(original, status='accepted')
         first = run('v1', None, dict(row, obligation=OBLIGATION), decisions=[owner])
         self.assertEqual(first['items'][0]['lane'], 'accepted')
         for updated in (row, dict(row, obligation=dict(OBLIGATION, source='contract.md:5')),

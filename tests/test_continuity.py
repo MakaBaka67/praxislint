@@ -93,8 +93,9 @@ class Continuity(TestCase):
 
     def test_changed_observation_requires_owner_review_even_after_reversal(self):
         for state in ('deferred','accepted-risk'):
-            d=decision(identity(self.a),status=state,compensation='monitor')
+            d=decision(self.prev['items'][0],status=state,compensation='monitor')
             first=run('v1',None,self.a,decisions=[d])
+            self.assertEqual(first['items'][0]['lane'],state)
             for carried in ([],[d]):
                 second=apply(first,self.b,choices=['P1'],decisions=carried)
                 third=apply(second,self.a,rev='v3',choices=['P1'],decisions=[d])
@@ -173,7 +174,7 @@ class Continuity(TestCase):
         self.assertFalse(plan(fourth,changed,moved)['jobs'])
 
     def test_stale_project_cannot_renew_superseded_decision(self):
-        old=decision(identity(self.a))
+        old=decision(self.prev['items'][0])
         current=dict(old,status='accepted',reason='start now')
         first=run('v1',None,self.a,decisions=[old])
         second=apply(first,self.a,decisions=[current])
@@ -183,7 +184,7 @@ class Continuity(TestCase):
             self.assertEqual(third['items'][0]['lane'],'review')
             fourth=apply(third,self.b,rev='v4',decisions=[old])
             self.assertEqual(fourth['items'][0]['lane'],'review')
-            fifth=apply(fourth,self.b,rev='v4',decisions=[dict(old,reason='revisited')])
+            fifth=apply(fourth,self.b,rev='v4',decisions=[decision(fourth['items'][0],reason='revisited')])
             self.assertEqual(fifth['items'][0]['lane'],'deferred')
 
     def test_open_local_contract_keeps_its_exact_source(self):

@@ -36,6 +36,19 @@ def question_id(row):
                         if isinstance(guarantee,dict) else None])
 
 
+def same_work(row):
+    """A second rule does not create a second implementation task."""
+    from flow_sources import addresses
+    fields = ('scope', 'target', 'cause', 'consequence', 'fix', 'acceptance')
+    entries = row.get('profile', {}).get('entries', [])
+    components = sorted(fingerprint([e.get('key'), e.get('component')]) for e in entries)
+    source = text(row['source'])
+    citations = list(addresses(source, {}))
+    location = sorted(set(citations)) if citations and all(citations) else source
+    return ('work', text(row['target']),
+            fingerprint([[text(row[k]) for k in fields], sorted(row['paths']), components, location]))
+
+
 def reviews(items,questions,subjects,context,content_id,due):
     """Index each subject once, even when many observations share it."""
     pending=defaultdict(list)
@@ -51,6 +64,8 @@ def reviews(items,questions,subjects,context,content_id,due):
     for key,rows in items.items():
         for pos,row in enumerate(rows):
             related=subjects([row])
+            if row['category'] != 'initiative':
+                members[same_work(row)][key].append(pos)
             linked=address_questions.get(row.get('key'))
             if linked:
                 # Bind only the cited check, never a sibling with a different
@@ -71,14 +86,23 @@ def reviews(items,questions,subjects,context,content_id,due):
         if len(links)==1 and not indices:
             continue
         root=subject[0]=='root'
+        work=subject[0]=='work'
+        if work:
+            # An existing shared cause already holds these exact participants.
+            roots = [items[k][i].get('rootCause') for k in links for i in links[k]]
+            if roots[0] and all(r == roots[0] for r in roots):
+                continue
         names={'location':('key',),'root':('boundary','mechanism'), 'check':('scope','target','id'),
+               'work':('target',),
                'entry':('operation','label','source','id')}
         criteria=dict(zip(names[subject[0]],subject[1:]))
         members_list=[dict(key=k,evidence=links[k]) for k in sorted(links)]
         participants=[(k,content_id([items[k][i] for i in links[k]])) for k in sorted(links)]
         identity=[subject,participants,sorted(question_id(questions[i]) for i in indices)]
         ref='R-'+fingerprint(identity)[:24]
-        if root:
+        if work:
+            action='Сверьте одинаковые правки и приёмку по всем указанным правилам до передачи.'
+        elif root:
             action='Сверьте условие, эффект и общую правку. Проверьте приёмку каждого проявления.'
         else:
             action='Уточните, относится ли вопрос к той же гарантии и условию. Сверьте основание по источнику.'
@@ -86,7 +110,7 @@ def reviews(items,questions,subjects,context,content_id,due):
             action+=' Проверьте nextCheck каждого указанного вопроса до передачи.'
         group=dict(ref=ref,kind=subject[0],match=criteria,members=members_list,
                    questions=indices,nextCheck=action)
-        if (root and len(links)>1 and not blocked.intersection(links)
+        if ((root or work) and len(links)>1 and not blocked.intersection(links)
                 and all(len(items[k])==len(links[k]) and
                         all(row.get('challenge') and row['backlogKey']==k for row in items[k])
                         for k in links)):
@@ -115,6 +139,9 @@ def attach(items,questions,subjects,context,content_id,due):
         for m in group['members']:
             item=by_key[m['key']]
             item['reviewRefs'].append(group['ref'])
+            if group['kind'] == 'work':
+                item['readyForHandoff'] = False
+                item['handoffBlockers'].append('Совпадают правка и приёмка · ' + group['ref'])
             if item['merge'] or item['key'] in due:
                 group.pop('mergeToken',None)
     return groups
@@ -137,7 +164,8 @@ def describe(group,compact=False):
         indices=', '.join(map(str,link['evidence']))
         members.append(link['key']+' evidence['+indices+']')
     members.extend('questions['+str(n)+']' for n in group['questions'])
-    title={'location':'Ссылка проверки','root':'Общая причина','check':'Общая проверка','entry':'Общий вход'}[group['kind']]
+    title={'location':'Ссылка проверки','root':'Общая причина','check':'Общая проверка',
+           'entry':'Общий вход','work':'Повтор правки'}[group['kind']]
     values=[group['ref'],*group['match'].values(),*members]
     if not compact:
         values.append(group['nextCheck'])

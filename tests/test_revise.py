@@ -11,7 +11,7 @@ import audit_view
 import backlog
 import bundle
 import evidence_requests
-from program import program
+from program import cause_ref, program
 import revise
 from test_clarification import custom, verify
 import test_depth
@@ -55,11 +55,19 @@ class Amendments(unittest.TestCase):
         opts=dict(session=self.session,revision=self.sha,plan=self.map,project=self.project)
         return revise.run(**dict(opts,**kw),edits=edits,reviews=reviews,export=export)
 
+    def assert_original_reference(self, session, report):
+        original = program(session, report=True)['causeIndex']
+        self.assertEqual(report['causeIndex'], original)
+        row, = report['checks']
+        claim = original[row['key']]
+        self.assertEqual(cause_ref(report, row, claim), claim['ref'])
+
     def test_replay_export_and_lineage(self):
         self.assertEqual(self.run_edits(export=True)['checks'],program(self.session,report=True)['checks'])
         self.assertEqual(set(self.review),{'claim','role','revision','token'})
         self.assertEqual(self.review['claim'],dict(self.job['claim'],basis=self.patch['basis']))
         report=self.run_edits([self.patch],[self.success],True)
+        self.assert_original_reference(self.session, report)
         row=report['checks'][0]
         self.assertEqual(row['status'],'FAIL')
         self.assertEqual(row['basis'],self.patch['basis'])
@@ -88,6 +96,7 @@ class Amendments(unittest.TestCase):
                 ([self.patch],[dict(key=self.key,token=self.review['token'],independent=True,
                                     reviewer='other',decision='unknown',source='missing')],'unknown')]:
             report=self.run_edits(edits,reviews,True)
+            self.assert_original_reference(self.session, report)
             self.assertEqual(report['amendments']['counts'],{stage:1})
             row=report['checks'][0]
             self.assertEqual(row['status'],'UNKNOWN')
@@ -205,6 +214,7 @@ class Amendments(unittest.TestCase):
             self.assertEqual(fresh['claim'],dict(job['claim'],**changes))
             approved=dict(self.success,key=patch['key'],token=fresh['token'])
             report=self.run_edits([patch],[approved],True,session=session)
+            self.assert_original_reference(session, report)
             row,=report['checks']
             self.assertEqual(row['amendment']['originalAction'],{k:custom()[k] for k in changes})
             self.assertEqual(row['amendment']['originalReview'],job['objection'])
