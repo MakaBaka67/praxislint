@@ -136,7 +136,7 @@ def collect(repo,revision,paths,additional=()):
     for name,body in discovery.blobs(repo,revision,stats):
         if not evidence.safe_path(name):
             continue
-        lines=files[name]=body.splitlines()
+        lines=files[name]=discovery.git_lines(body)
         for kind,group,label,suffix in discovery.signals(name,body):
             mapped.add((name+suffix,kind,label))
         if name.endswith(('.go','.py','.ts','.js','.rs')):
@@ -173,7 +173,7 @@ def collect(repo,revision,paths,additional=()):
     extra=Counter()
     bounds={name:len(lines) for name,lines in files.items()}
     for name,body in discovery.blobs(repo,revision,extra,select=lambda p:p not in files and (p in explicit or include(p))):
-        bounds[name]=len(body.splitlines())
+        bounds[name]=survey.source_lines(body)
     require(set(additional)<=bounds.keys(),'Supporting file absent or outside snapshot limits')
     limited=any(c.get(k) for c in (stats,extra,signals['stats']) for k in
                 ('overLimit','binary','nonRegular','longLines','overReferenceLimit','truncated'))

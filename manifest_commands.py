@@ -3,7 +3,7 @@ import json
 from pathlib import PurePosixPath
 import re
 
-import evidence
+import discovery
 
 try:
     import tomllib
@@ -35,7 +35,7 @@ def local_path(value):
     # Targets are metadata, never read. A package can legitimately publish
     # a build artifact outside the discovery reader's allowed directories.
     return bool(0 < len(path) <= 320 and path == path.strip() and path.isprintable()
-                and re.fullmatch(r'[\w. /+()-]+', path) and not evidence.SENSITIVE.search(path)
+                and re.fullmatch(r'[\w. /+()-]+', path) and not discovery.sensitive(path)
                 and not set(path.split('/')) & {'', '.', '..'})
 
 
@@ -148,7 +148,7 @@ def commands(path, body, stats):
         stats['registrationSyntax'] += 1
         return
     for surface, name in declared(filename, doc, stats):
-        if not isinstance(name, str) or not NAME.fullmatch(name) or evidence.SENSITIVE.search(name):
+        if not isinstance(name, str) or not NAME.fullmatch(name) or discovery.sensitive(name):
             stats['registrationSyntax'] += 1
             continue
         yield surface, name

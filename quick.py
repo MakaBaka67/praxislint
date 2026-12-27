@@ -22,12 +22,6 @@ def _commit(repo, oid, size):
         raise ValueError('Expected a commit')
 
 
-def _visible(path):
-    # Treat punctuation allowed in a reference as a possible credential delimiter.
-    normalized = path.translate(str.maketrans('+()', '   '))
-    return evidence.safe_path(path) and not evidence.SENSITIVE.search(normalized)
-
-
 def _paths(repo, base, revision):
     # Compare trees without checkout, content conversion or heuristic rename detection.
     data = discovery.git(repo, 'diff-tree', '-r', '--no-commit-id', '--raw', '-z',
@@ -42,7 +36,7 @@ def _paths(repo, base, revision):
             continue
         old, new, before, after, status = header[1:].split()
         path = next(fields).decode('utf8', 'replace')
-        if not {old, new} <= {b'000000', b'100644', b'100755'} or not _visible(path):
+        if not {old, new} <= {b'000000', b'100644', b'100755'} or not evidence.safe_path(path):
             filtered += 1
             continue
         if len(changes) >= evidence.MAX_CHANGES:

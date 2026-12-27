@@ -1124,9 +1124,9 @@ def command(args):
     if args.action=='flows':
         if args.invariants:
             doc=read(args.invariants)
-            expected=operations.compile_map(payload,[])
+            flow_header=operations.compile_map(payload,[])
             require(isinstance(doc,dict) and set(doc)=={'revision','mapDigest','items'}
-                    and all(doc[k]==expected[k] for k in ('revision','mapDigest')),
+                    and all(doc[k]==flow_header[k] for k in ('revision','mapDigest')),
                     'Expected invariant items bound to this revision and flow map')
             result=operations.from_cards(payload,doc['items'])
         else:

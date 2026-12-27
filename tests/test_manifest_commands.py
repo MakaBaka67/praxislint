@@ -19,6 +19,9 @@ class Commands(unittest.TestCase):
         return found, stats
 
     def test_structured_declarations_only(self):
+        self.assertFalse(manifests.local_path('tools/start+(credentials).js'))
+        self.assertTrue(manifests.local_path('tools/start+(public).js'))
+        self.assertFalse(self.names('package.json','{"bin":{"tool+token":"app.js"}}')[0])
         text = json.dumps(dict(name='@sample/read', bin='./tools/start.js',
                                scripts={'deploy':'ignored'}, engines={'vscode':'^1.70.0'},
                                contributes=dict(commands=[dict(command='local.run', title='Ignored')]),

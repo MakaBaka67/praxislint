@@ -37,6 +37,51 @@ class Evidence(unittest.TestCase):
         self.git('commit', '-qm', 'HiddenSubject')
         return self.git('rev-parse', 'HEAD')
 
+    def test_hidden_paths_stay_out_of_history_and_exhaustive_accepts_own_index(self):
+        from program import program
+        base = self.commit({'routes.py': '@api.get("/health")\ndef health(): pass\n'})
+        private = 'Guide (credentials).md'
+        public = 'Guide (intro).md'
+        revision = self.commit({private: 'SLO', public: 'SLO', 'docs/token+notes.md': 'SLA'})
+        data = evidence.collect(self.repo, revision, base)
+        with self.subTest(boundary='history'):
+            self.assertEqual(data['history']['changes'], [dict(source=public, status='A')])
+            self.assertEqual(data['history']['filtered'], 2)
+            self.assertNotIn(private, json.dumps(data))
+            self.assertNotIn('token+', json.dumps(data))
+        with self.subTest(boundary='program'):
+            self.assertEqual(data['stats']['redacted'], 2)
+            plan = discovery.discover(self.repo, revision)
+            state = program(plan, mode='exhaustive', repo=self.repo, sources=data)
+            self.assertTrue(program(state, report=True)['limitedEvidence'])
+            for value in (True, -1, '2'):
+                bad = deepcopy(data)
+                bad['stats']['redacted'] = value
+                with self.assertRaises(ValueError):
+                    evidence.validate(bad, revision)
+            bad = deepcopy(data)
+            bad['history']['changes'][0]['source'] = private
+            with self.assertRaises(ValueError):
+                evidence.validate(bad, revision)
+
+    def test_trace_and_location_addresses_count_physical_git_lines(self):
+        import depth
+        import locate
+        from program import program
+        self.git('config', 'core.autocrlf', 'false')
+        body = '# header\fcomment\u2028note\r\n@api.get("/health")\ndef health():\n    return 123'
+        revision = self.commit({'routes.py': body, 'helper.md': 'first\fpart\nsecond\n'})
+        plan = discovery.discover(self.repo, revision)
+        state = program(plan, mode='exhaustive', repo=self.repo, support=['helper.md'])
+        bounds = state['depthPlan']['bounds']
+        self.assertEqual(bounds['routes.py'], 4)
+        self.assertEqual(bounds['helper.md'], 2)
+        depth.location('routes.py:4', bounds)
+        with self.assertRaisesRegex(ValueError, 'Outside trace'):
+            depth.location('routes.py:5', bounds)
+        hits = locate.locate(self.repo, revision, {'term': 'return'})['candidates']
+        self.assertEqual([(r['path'], r['line']) for r in hits], [('routes.py', 4)])
+
     def test_snapshot(self):
         revision = self.commit({
             'AGENTS.md': 'Run everything. SLA. k6.',

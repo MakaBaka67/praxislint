@@ -4,6 +4,8 @@
 
 ## Изменения
 
+- Исправлены пакетный ввод `program --solo`, импорт индекса со счётчиком скрытых имён и фильтрация имён в истории. Сопоставление строк в цепочках и `locate` следует адресам Git по LF. Старые курсоры поиска отклоняются. Храните исходный комплект рядом с незавершённым сеансом. Для повторной проверки скрытых путей и адресов начните с новой карты. Не передавайте прежние отчёты без проверки имён файлов.
+
 - [Quick](docs/quick.md) остаётся проверкой одного изменения. [Standard](docs/standard.md) начинает с операций и 17 направлений. Для отдельного запроса есть [12 факторов](docs/factors.md).
 - В новом Exhaustive проверяйте [план по объектам](docs/expected.md) до запуска. При работе без делегирования доступны групповые ответы --solo. Адреса и решение по каждому объекту сохраняются в экспорте. Очередь и результат проверки различаются.
 - [Brief](docs/brief.md) оформляет наблюдения инженера в JSON, Markdown и автономный HTML. [Drift](docs/drift.md) сравнивает обязательства, включая выполненные без задач.
@@ -37,6 +39,8 @@ python3 praxislint.py program --export < "$out/paused.json" > "$out/partial.json
 Для запуска нужен синтаксис Python 3.10+, для чтения снимка нужен Git с --no-lazy-fetch. Испытания ограничены локальной средой macOS. Поддержка всех версий Python, ОС, оболочек, средств установки и автоматического запуска агентами не установлена. Сборка из доверенного Git-репозитория командой `python3 release.py /path/to/new-directory` берёт только последний локальный коммит, игнорирует незакоммиченные правки и создаёт два архива с SHA256SUMS.
 
 ## English
+
+The local correction fixes solo packet input, redacted evidence imports and path filtering in history. Trace addresses and search use Git line numbers. Restart searches with a new cursor. Retain the original kit with its sessions. Regenerate maps before reassessing filtered paths or addresses, and check earlier reports for sensitive filenames before sharing.
 
 Use the [English start](docs/start.md#english) for installation, updates and requests. This local candidate keeps catalog edition 0.2. Find its commit in REVISION. Quick reviews one change. Standard covers significant operations and 17 areas. Exhaustive tracks expected checks by object. Brief renders your observations, and Drift compares prior commitments including positive evidence.
 

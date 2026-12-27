@@ -11,7 +11,6 @@ MAX_COMMITS = 32
 MAX_CHANGES = 128
 EXCLUDE = discovery.SKIP - {'test', 'tests', '__tests__'}
 DOCUMENTS = {'.md', '.mdx', '.rst', '.txt', '.adoc', '.puml', '.plantuml', '.mmd', '.dsl'}
-SENSITIVE = discovery.SENSITIVE
 
 # Each match names a place to look, including when the text denies a property.
 MARKERS = {
@@ -33,12 +32,16 @@ HINTS = {
 }
 
 
-def safe_path(path):
-    """Restrict local references. A filename alone can contain sensitive data."""
+def _candidate_path(path):
+    """Filter the tree before discovery counts and redacts sensitive paths."""
     return (0 < len(path) <= 320 and path.isprintable()
             and re.fullmatch(r'[\w. /+()-]+', path)
-            and not set(path.lower().split('/')) & (EXCLUDE | {'', '.', '..'})
-            and not SENSITIVE.search(path))
+            and not set(path.lower().split('/')) & (EXCLUDE | {'', '.', '..'}))
+
+
+def safe_path(path):
+    """History and imported references must apply the same filter as blob reads."""
+    return _candidate_path(path) and not discovery.sensitive(path)
 
 
 def path_kinds(path):
@@ -150,7 +153,7 @@ def collect(repo, revision, base=None):
         raise ValueError('Commit ID does not match repository format')
 
     def select(path):
-        return safe_path(path) and bool(path_kinds(path))
+        return _candidate_path(path) and bool(path_kinds(path))
 
     stats, counts, sources = Counter(), Counter(), []
     for path, body in discovery.blobs(repo, revision, stats, select):
@@ -180,7 +183,7 @@ def validate(data, revision):
     check(commit_id(revision) and data['revision'] == revision)
     stats = data['stats']
     check(isinstance(stats, dict) and set(stats) <= {
-        'read', 'filtered', 'overLimit', 'nonRegular', 'binary', 'truncated'})
+        'read', 'filtered', 'overLimit', 'nonRegular', 'binary', 'truncated', 'redacted'})
     for value in stats.values():
         count(value)
     seen, counts = set(), Counter()

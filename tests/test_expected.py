@@ -41,6 +41,59 @@ class Expected(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'policy changed'):
             program(paused,resume=True,expected_map=changed)
 
+    def test_solo_cli_round_trip_in_source_and_installed_skill(self):
+        import json
+        from pathlib import Path
+        import subprocess
+        import sys
+        from tempfile import TemporaryDirectory
+        from zipfile import ZipFile
+        import bundle
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root / 'skills.zip'
+            bundle.build(archive)
+            with ZipFile(archive) as skills:
+                skills.extractall(root)
+            runner = root / bundle.REVIEW / 'scripts' / 'runner.py'
+            source = Path(__file__).resolve().parents[1]
+            current = source / 'examples' / 'exhaustive.json'
+            mapped = json.loads(current.read_text())
+            packet = root / 'answers.json'
+            flags = ['--expect-map', current, '--revision', mapped['audit']['revision']]
+
+            def invoke(data, *args, reject=False):
+                result = subprocess.run([sys.executable, *cmd, 'program', *args],
+                                        cwd=root, input=json.dumps(data), text=True, capture_output=True)
+                if reject:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertNotIn('Traceback', result.stderr)
+                    self.assertEqual(result.stdout, '')
+                    return
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return json.loads(result.stdout)
+
+            for cmd in (['-EsB', source / 'praxislint.py'], ['-IB', runner]):
+                with self.subTest(entry=cmd[-1].name):
+                    state = invoke(mapped, '--mode', 'exhaustive', '--width', '8')
+                    job = next(j for j in state['jobs'] if 'ARC' in j['areas'])
+                    subject = dict(scope='system', target='dispatch', facts={}, source='router.md:4',
+                                   checks=[dict(ids=['ARC-001', 'ARC-002'], status='UNKNOWN',
+                                                source='router.md:4', shared='Missing boundary',
+                                                nextCheck='Read handoff contract')])
+                    packet.write_text(json.dumps(dict(replies=[practice(job, subject)])))
+                    second = invoke(state, '--solo', packet, *flags)
+                    self.assertEqual(len(second['history']), 1)
+                    invoke(second, '--solo', packet, *flags, reject=True)
+                    paused = invoke(second, '--pause', *flags)
+                    report = invoke(paused, '--export')
+                    self.assertEqual(report['completion'], 'PAUSED')
+                    self.assertEqual(report['expected']['counts']['UNKNOWN'], 2)
+                    self.assertEqual(report['expected']['total'], report['expected']['open'] + 2)
+                    self.assertEqual(invoke(paused, '--resume', *flags), second)
+                    invoke(paused, '--resume', '--revision', 'c' * 40, reject=True)
+
     def test_solo_expansion_cannot_confirm_or_invent(self):
         state=program(plan(1),mode='exhaustive',width=8,critical=['E1'])
         job=state['jobs'][0]

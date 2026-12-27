@@ -225,7 +225,7 @@ def mechanisms(paths, files):
         if kind!='http' or name not in files or not re.fullmatch('[1-9][0-9]{0,7}',number):
             continue
         if name not in cache:
-            cache[name]=files[name].splitlines() if isinstance(files[name],str) else files[name]
+            cache[name]=discovery.git_lines(files[name]) if isinstance(files[name],str) else files[name]
         lines=cache[name]
         n=int(number)-1
         if n>=len(lines):

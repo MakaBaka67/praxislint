@@ -18,6 +18,11 @@ def sensitive(value):
     return SENSITIVE.search(value.translate(str.maketrans('+()', '   ')))
 
 
+def git_lines(body):
+    """One address per LF and per final unterminated line, as in survey.source_lines."""
+    return body.replace('\r\n', '\n').removesuffix('\n').split('\n') if body else []
+
+
 MAX_BYTES = 512 * 1024
 MAX_TOTAL = 32 * 1024 * 1024
 MAX_FILES = 5000

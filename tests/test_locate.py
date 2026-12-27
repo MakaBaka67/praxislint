@@ -187,8 +187,8 @@ class Locations(unittest.TestCase):
         from unittest.mock import patch
         samples={'x.py':'\n'*250000+'Straße\nss','a.py':'SS\r\n\n\nss\rss',
                  'note.md':'ss ß\u2028\u2028SS','skip.rs':'\n'*524288}
-        files={name:body.splitlines() for name,body in samples.items()}
-        expected=list(matches(files,'ss'))
+        # Git addresses count LF. Neither a bare CR nor U+2028 starts a second hit line.
+        expected=[('a.py',1),('note.md',1),('x.py',250001),('a.py',4),('x.py',250002)]
         hits=[]
         options=dict(term='ss',limit=2)
         with patch('discovery.blobs',return_value=samples.items()):

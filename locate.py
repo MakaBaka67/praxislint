@@ -40,7 +40,7 @@ def _index(body,needle):
     # Count and paginate without retaining every source line in the snapshot.
     if needle not in body.casefold():
         return ()
-    return array('I',_numbers(body.splitlines(),needle))
+    return array('I',_numbers(discovery.git_lines(body),needle))
 
 
 # Only on explicit request. Do not displace files in default trace discovery.
@@ -69,7 +69,7 @@ def locate(repo,revision,request):
                 (evidence.safe_path(name) and PurePosixPath(name).suffix.lower() in EXTRA_SOURCE))
     files={name:_index(body,term) for name,body in discovery.blobs(repo,revision,stats,select=eligible)}
     missing=sorted(allowed-files.keys()) if allowed else []
-    context=discovery.fingerprint(['praxislint-locations-1',revision,term,
+    context=discovery.fingerprint(['praxislint-locations-1','git-lf',revision,term,
                                    sorted(allowed) if allowed else None,sorted(files)])
     start=0
     if 'cursor' in request:
