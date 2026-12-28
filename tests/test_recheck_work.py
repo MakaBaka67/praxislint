@@ -25,7 +25,7 @@ class RecheckWork(unittest.TestCase):
                                            for e in first['items'][0]['evidence']]
                 prior = run('v2', first) if gap else first
                 if disputed:
-                    b = open_check(id=b['id'], basis=b['basis'], profile=b['profile'], withheldWorkVersion=2, reportedStatus='FAIL',
+                    b = open_check(id=b['id'], basis=b['basis'], profile=b['profile'], withheldWorkVersion=handoff.WORK_VERSION, reportedStatus='FAIL',
                                    withheldWork=handoff.same_work(b)[2],
                                    withheldEffect=fingerprint(handoff.effect_identity(b)))
                 with self.assertRaisesRegex(ValueError, 'conflicts with acceptance'):
@@ -51,3 +51,52 @@ class RecheckWork(unittest.TestCase):
             run('v3', gap, b, rechecks=[proof])
         result = run('v3', gap, rechecks=[proof])
         self.assertEqual(result['comparison']['fixed'], [proof])
+
+    def test_input_numbers_are_local_components_are_not(self):
+        for gap, disputed, renamed, moved in product((False, True), repeat=4):
+            with self.subTest(gap=gap, disputed=disputed, renamed=renamed, moved=moved):
+                a, b = pair()
+                first = run('v1', None, a)
+                proof = check(first['items'][0])
+                prior = run('v2', first) if gap else first
+                entry, = b['profile']['entries']
+                if renamed:
+                    b.update(paths=['E7'])
+                    entry.update(key='E7', path='E7', source='worker.py:22')
+                if moved:
+                    entry['component'] = 'other worker'
+                if disputed:
+                    b = open_check(id=b['id'], basis=b['basis'], profile=b['profile'], paths=b['paths'],
+                                   source=b['source'], withheldWorkVersion=handoff.WORK_VERSION, reportedStatus='FAIL',
+                                   withheldWork=handoff.same_work(b)[2],
+                                   withheldEffect=fingerprint(handoff.effect_identity(b)))
+                if moved:
+                    result = run('v3', prior, b, rechecks=[proof])
+                    self.assertEqual(result['comparison']['fixed'], [proof])
+                else:
+                    with self.assertRaisesRegex(ValueError, 'conflicts with acceptance'):
+                        run('v3', prior, b, rechecks=[proof])
+
+    def test_alias_on_the_same_path_is_not_a_second_action(self):
+        a, b = pair()
+        for name in ('Worker', 'publish one event'):
+            other = dict(b, target=name, acceptance='one event on a second retry')
+            for rows in ((a, other), (other, a)):
+                board = run('v1', None, *rows)
+                self.assertFalse(any(i['readyForHandoff'] for i in board['items']))
+                group, = board['handoffReviews']
+                reviewed = run('v1', board, *rows, merges=[confirmed(group)])
+                item, = reviewed['items']
+                self.assertTrue(item['readyForHandoff'])
+                self.assertEqual({r['acceptance'] for r in item['evidence']},
+                                 {a['acceptance'], other['acceptance']})
+
+    def test_older_suspended_alias_needs_reexport(self):
+        a, b = pair()
+        suspended = open_check(key=a['key'], withheldWorkVersion=2, reportedStatus='FAIL',
+                               withheldWork='a' * 64, withheldEffect='b' * 64)
+        board = run('v1', None, suspended, dict(b, target='another label'))
+        item, = board['items']
+        self.assertFalse(item['readyForHandoff'])
+        self.assertEqual(board['handoffReviews'][0]['kind'], 'legacy')
+        self.assertTrue(run('v2', board, b)['items'][0]['readyForHandoff'])

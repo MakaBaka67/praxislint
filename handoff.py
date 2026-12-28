@@ -66,10 +66,15 @@ def cited_addresses(source):
     return tuple(merged)
 
 
-WORK_VERSION = 2
+WORK_VERSION = 3
 
 
-def same_work(row, *, legacy=False):
+def action_target(row):
+    """The assigned paths identify a mapped subject within this snapshot."""
+    return ', '.join(sorted(row['paths'])) if row['paths'] else text(row['target'])
+
+
+def same_work(row, *, legacy=False, version=WORK_VERSION):
     """A second rule does not create a second implementation task."""
     # Compare the implementation independently of its grounds and tests.
     fields = ('scope', 'target', 'fix')
@@ -78,14 +83,16 @@ def same_work(row, *, legacy=False):
     entries = row.get('profile', {}).get('entries', [])
     components = sorted(fingerprint([e.get('key'), e.get('component')]) for e in entries)
     location = cited_addresses(row['source']) or row['source']
-    return ('work', text(row['target']),
-            fingerprint([[text(row[k]) for k in fields], sorted(row['paths']), components, location]))
+    target = text(row['target']) if legacy or version == 2 else action_target(row)
+    values = [target if k == 'target' else text(row[k]) for k in fields]
+    return ('work', target, fingerprint([values, sorted(row['paths']), components, location]))
 
 
-def effect_identity(row, claim=None):
+def effect_identity(row, claim=None, *, version=WORK_VERSION):
     """The effect can be disputed even when a different remedy is suggested."""
     claim = row if claim is None else claim
-    return (row['scope'], row['target'], tuple(sorted(row['paths'])),
+    target = row['target'] if version == 2 else action_target(row)
+    return (row['scope'], target, tuple(sorted(row['paths'])),
             text(claim.get('cause')), text(claim.get('consequence')))
 
 
@@ -95,7 +102,7 @@ def checked_index(report):
         require(isinstance(row, dict), 'Expected audit check')
         if 'withheldWorkVersion' in row:
             version = row['withheldWorkVersion']
-            require(type(version) is int and version == WORK_VERSION,
+            require(type(version) is int and version in (2, WORK_VERSION),
                     'Unsupported withheld work version. Re-export the original session')
         if any(k in row for k in ('withheldWork', 'withheldEffect', 'withheldWorkVersion')):
             require(row.get('category') == 'question' and row.get('status') in ('UNKNOWN', 'PARTIAL'),
@@ -113,12 +120,13 @@ def checked_index(report):
     return index
 
 
-def legacy_subject(row):
-    return ('legacy', row['scope'], row['target'], tuple(sorted(row['paths'])))
+def legacy_subject(row, *, version=WORK_VERSION):
+    target = row['target'] if version == 2 else action_target(row)
+    return ('legacy', row['scope'], target, tuple(sorted(row['paths'])))
 
 
 def action_links(row, work):
-    """Use identical links for a held handoff and a later acceptance."""
+    """Local links bind a handoff to questions within this report."""
     anchor = legacy_subject(row)
     return (anchor, (*anchor, 'work', work[2]),
             (*anchor, 'effect', fingerprint(effect_identity(row))))
@@ -131,10 +139,15 @@ def effect_disputed(row):
     return not row.get('heldBy') and review.get('decision') != 'confirmed'
 
 
-def withheld(row, claims):
+def withheld(row, claims, *, historical=False):
     """Find lost or inconsistent projection links before offering a merge."""
     anchor = legacy_subject(row)
     key = row.get('key')
+    if row.get('withheldWorkVersion') == 2 and not historical:
+        # Version 2 bound a free-form name even on a mapped path.
+        # An alias cannot be ruled out from a digest of a hidden fix.
+        yield anchor
+        return
     if 'withheldWorkVersion' not in row:
         # Old work hashes included acceptance, cause and effect. They cannot
         # rule out the same implementation. An opportunity may have status
@@ -152,7 +165,7 @@ def withheld(row, claims):
     complete = all(isinstance(v, str) and re.fullmatch('[0-9a-f]{64}', v) for v in (work, effect))
     if claims is not None or claim is not None:
         complete = (complete and isinstance(claim, dict) and 'cause' in claim and 'consequence' in claim
-                    and effect == fingerprint(effect_identity(row, claim)))
+                    and effect == fingerprint(effect_identity(row, claim, version=row['withheldWorkVersion'])))
     if not complete:
         yield anchor
         return

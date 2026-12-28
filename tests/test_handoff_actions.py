@@ -182,7 +182,11 @@ class SuspendedAction(unittest.TestCase):
                     self.assertEqual(question, saved)
                     self.assertEqual(board['questions'][0]['independentReview'], saved['independentReview'])
                     self.assertTrue(ready(run('v1', board, b)))
-                    self.assertTrue(ready(run('v1', None, question, dict(b, target='separate'))))
+                    self.assertFalse(ready(run('v1', None, question, dict(b, target='separate'))))
+                    other = deepcopy(b)
+                    other.update(target='separate', paths=['E8'])
+                    other['profile']['entries'][0].update(key='E8', path='E8', label='other')
+                    self.assertTrue(ready(run('v1', None, question, other)))
 
     def test_open_improvement_survives_applicability_conflict_through_brief(self):
         before, after = trace(dict(fix='handle blanks separately'), disputed=False)
@@ -232,7 +236,7 @@ class SuspendedAction(unittest.TestCase):
         prior = backlog.build(before, PROJECT)
         self.assertTrue(ready(backlog.build(report, PROJECT)))
         suspended = report['checks'][0]
-        self.assertEqual(suspended['withheldWorkVersion'], 2)
+        self.assertEqual(suspended['withheldWorkVersion'], 3)
         for bad in (None, True, 2.0, '2', 99):
             suspended['withheldWorkVersion'] = bad
             for plan in (False, True):

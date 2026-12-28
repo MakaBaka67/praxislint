@@ -107,6 +107,9 @@ class Coordinates(unittest.TestCase):
                         counterexample='alternative', verification='checked')
         data = report(action('F1.1','one'), action('F1.2','two'))
         data['scenarioCoverage'] = dict(results=[dict(refs=['F1.1'], sourceIssues=['example'])])
+        # A second label cannot release an identical mapped remedy.
+        self.assertFalse(any(i['readyForHandoff'] for i in backlog.build(data, project())['items']))
+        data['checks'][1]['source'] = 'distinct.py:2'
         rows = backlog.build(data, project())['items']
         self.assertEqual({i['evidence'][0]['target']: i['readyForHandoff'] for i in rows},
                          dict(one=False, two=True))

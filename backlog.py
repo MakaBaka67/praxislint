@@ -435,15 +435,67 @@ def bind_owner(previous, before, evidence, content, context, decision, retired, 
     return scope, value, dict(key=identity, content=value), reason
 
 
-def acceptance_links(rows, *, historical=False):
-    # A loose legacy anchor matches only a question that lost its original
-    # remedy. Two current, distinct actions do not collide on that anchor.
+def remedy_inputs(row):
+    """Local path numbers cannot identify an input across revisions."""
+    entries = continuity.entries(row)
+    if entries and all(map(continuity.identified, entries)):
+        for entry in entries:
+            yield fingerprint([row['scope'], continuity.entry_identity(entry)])
+    else:
+        yield fingerprint([row['scope'], row['target']])
+
+
+def acceptance_links(rows):
+    # Keep the local hashes too. A suspended projection intentionally
+    # withholds its proposed fix and cannot reconstruct a portable one.
     for row in rows:
         if row['category'] == 'initiative':
             continue
-        links = review_queue.action_links(row, review_queue.same_work(row))
-        for link in links if historical else links[1:]:
-            yield ('remedy', fingerprint(link))
+        local = fingerprint(review_queue.legacy_subject(row))
+        work = review_queue.same_work(row)[2]
+        effect = fingerprint(review_queue.effect_identity(row))
+        location = review_queue.cited_addresses(row['source']) or row['source']
+        action = fingerprint([text(row['fix']), location])
+        impact = fingerprint([text(row['cause']), text(row['consequence'])])
+        # A version-2 question can still be compared exactly if its local
+        # label and addressing have not changed.
+        prior = (fingerprint(review_queue.legacy_subject(row, version=2)),
+                 review_queue.same_work(row, version=2)[2],
+                 fingerprint(review_queue.effect_identity(row, version=2)))
+        for anchor in remedy_inputs(row):
+            yield ('remedy', 'portable', anchor, local, work, effect, action, impact, *prior)
+
+
+def open_remedies(current, questions, claims):
+    """Index unresolved work once. A match can only withhold a recheck."""
+    pending = defaultdict(list)
+    for rows in current.values():
+        for _, _, anchor, _, _, _, action, impact, *_ in acceptance_links(rows):
+            pending[anchor].append((None, None, {('action', action), ('impact', impact)}))
+    for row in questions:
+        links = list(review_queue.withheld(row, claims, historical=True))
+        if not links:
+            continue
+        version = row.get('withheldWorkVersion')
+        local = fingerprint(review_queue.legacy_subject(row, version=version))
+        # An old or ambiguous projection only establishes the input.
+        bindings = {(link[-2], link[-1]) for link in links if len(link)==6}
+        for anchor in remedy_inputs(row):
+            pending[anchor].append((version, local, bindings))
+    return pending
+
+
+def unresolved_remedy(prior, pending):
+    for link in prior:
+        anchor, action, impact = link[2], link[6], link[7]
+        for version, other, bindings in pending.get(anchor, []):
+            local, work, effect = link[8:] if version == 2 else link[3:6]
+            identities = {('work', work), ('effect', effect), ('action', action), ('impact', impact)}
+            # After renumbering a withheld local hash no longer rules out
+            # the original remedy. Re-export after settling the objection.
+            if other not in (None, local) or not bindings or bindings.intersection(identities):
+                return True
+    return False
 
 
 def snapshot(item, revision):
@@ -452,7 +504,7 @@ def snapshot(item, revision):
     criteria = sorted({(key(r.get('backlogKey')), text(r.get('acceptance'))) for r in rows})
     entry = dict(key=item['key'], title=item['title'], content=item['content'], revision=revision,
                  criteria=[list(pair) for pair in criteria],
-                 subjects=[list(pair) for pair in sorted(subjects(rows).union(acceptance_links(rows, historical=True)))])
+                 subjects=[list(pair) for pair in sorted(subjects(rows).union(acceptance_links(rows)))])
     inputs = continuity.input_addresses(rows)
     for row in rows:
         if 'guaranteeMembers' in row:
@@ -588,12 +640,7 @@ def compare(previous, old, items, current, questions, project, revision, checks,
               for k in q.get('evidenceKeys', [])}
     uncertain = subjects(questions) | subjects(r for r in checks if r.get('key') in linked)
     active = subjects(r for rows in current.values() for r in rows)
-    if proofs:
-        for rows in current.values():
-            active.update(acceptance_links(rows))
-        for question in questions:
-            uncertain.update(('remedy', fingerprint(link))
-                             for link in review_queue.withheld(question, claims))
+    pending_work = open_remedies(current, questions, claims) if proofs else {}
     live_contracts={s[-1] for s in active | uncertain
                     if s[0]=='check' and s[-1].startswith('project/')}
     fixed, returned, missing = [], [], []
@@ -624,11 +671,18 @@ def compare(previous, old, items, current, questions, project, revision, checks,
             affected = {tuple(map(text, array(s))) for s in array(last['subjects'])}
             require(not (active | uncertain).intersection(affected),
                     'An unresolved check conflicts with acceptance')
-            if not any(s[0]=='remedy' for s in affected):
+            links = [s for s in affected if s[:2]==('remedy','portable')]
+            require(all(len(link)==11 for link in links), 'Invalid prior remedy')
+            require(not unresolved_remedy(links, pending_work),
+                    'An unresolved remedy conflicts with acceptance')
+            if not links:
                 # A gap written before remedy links cannot distinguish two
                 # implementations on the same object under different rules.
                 prior = {s[1:3] for s in affected if s[0]=='check'}
-                require(not any(s[0]=='check' and s[1:3] in prior for s in active | uncertain),
+                live_inputs = continuity.input_addresses(
+                    [r for rows in current.values() for r in rows] + questions)
+                require(not set(last.get('inputs', [])).intersection(live_inputs)
+                        and not any(s[0]=='check' and s[1:3] in prior for s in active | uncertain),
                         'Missing prior work identity. Replay from the last observed backlog')
             # Old snapshots of already missing tasks lack entry evidence.
             # A different target name cannot prove that the contract differs.

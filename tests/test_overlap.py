@@ -137,5 +137,10 @@ class Intersections(unittest.TestCase):
             self.assertTrue(item['reviewRefs'])
             self.assertTrue(item['handoffBlockers'])
             self.assertFalse(any(r.get('mergeToken') for r in result['handoffReviews']))
-            separate = run('v1',None,question,dict(other,target='formatter'))
+            alias = run('v1',None,question,dict(other,target='formatter'))
+            self.assertFalse(alias['items'][0]['readyForHandoff'])
+            entry, = other['profile']['entries']
+            independent = dict(other, target='formatter', paths=['E3'], profile=dict(
+                entries=[dict(entry, path='E3', key='E3', label='format')]))
+            separate = run('v1',None,question,independent)
             self.assertTrue(separate['items'][0]['readyForHandoff'])
