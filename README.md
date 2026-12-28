@@ -21,14 +21,19 @@
 | PR или MR / Change review | [Quick](docs/quick.md) · один проверяющий, только diff и прямой эффект / one reviewer, diff and direct effects |
 | Аудит проекта / Project audit | [Standard](docs/standard.md) · существенные операции и 17 направлений / significant operations and 17 areas |
 | Одна тема / Focused | [Указанная граница и зависимости](docs/routing.md) · [Twelve-Factor App I–XII](docs/factors.md) |
-| Глубокий или полный аудит / Deep or Full | [Карта и программа](docs/advanced.md) · обзор всех направлений и остатка / scope, checks and remaining work |
-| Исчерпывающий аудит / Exhaustive | [Ожидаемые проверки](docs/expected.md) · согласованные объекты, события и доступные свидетельства / agreed scope and evidence |
+| Глубокий аудит / Deep audit | [Deep](docs/advanced.md) · все направления, выборка по риску / risk-based sampling across all areas |
+| Полный аудит или полный отчёт / Full audit or full report | [Full](docs/program.md) · группы практик, входы и сверка / practice groups, entries and review |
+| Максимально глубокий, исчерпывающий аудит / Deepest possible audit, check everything applicable | [Exhaustive](docs/expected.md) · согласованная карта, независимая сверка, повторные проходы и остаток / agreed map, independent checks, revisits and gaps |
 | Проверка изменений / Recheck | [Drift](docs/drift.md) для обязательств и [сверка причин](docs/matching.md) для задач / commitments and tasks |
 | Отчёт и приоритеты / Report and priorities | [brief](docs/brief.md) · [бэклог](docs/backlog.md) · [дорожная карта](docs/roadmap.md) |
 
 При обновлении [сверьте прежние ссылки и решения владельца](CHANGES.md). Приостановленная проверка требует нового свидетельства.
 
 On upgrade, [review earlier task references and owner decisions](CHANGES.md#english). A suspended finding needs fresh evidence.
+
+Учитывайте [границы запроса](docs/routing.md). При исчерпании одной партии продолжайте выбранную программу, пока есть полномочия и ресурс. При остановке сохраните очередь и покажите фактический охват.
+
+Respect the [requested scope](docs/routing.md). Continue across batches within the authorized budget. If interrupted, save the queue and state what was actually covered.
 
 ## Примеры запросов
 

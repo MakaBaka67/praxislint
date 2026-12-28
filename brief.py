@@ -8,7 +8,7 @@ import sys
 
 from assessment import array, fields, require, strings, text
 import backlog
-from handoff import cited_addresses
+from handoff import checked_index, cited_addresses, effect_identity
 from depth import location
 import praxislint as pl
 
@@ -55,8 +55,6 @@ def validate_notes(notes, codes):
 
 def proposal_identity(row, link, addresses):
     """Compare observations independently of the rule ID and the author's chosen line."""
-    import audit
-
     text(link['scope'])
     text(link['target'])
     strings(link['paths'])
@@ -65,13 +63,12 @@ def proposal_identity(row, link, addresses):
     entries = array(profile.get('entries', []))
     require(all(isinstance(entry, dict) for entry in entries), 'Expected audit path')
     components = frozenset(text(e['component']) for e in entries if 'component' in e)
-    return audit.action_identity(link), components, addresses
+    return effect_identity(link), components, addresses
 
 
 def reconcile(data):
     """Derive the disposition from checks and backlog, never from a writer's flag."""
     import program
-    from discovery import fingerprint
 
     report = data.get('program', {})
     board = data.get('backlog', {})
@@ -88,16 +85,12 @@ def reconcile(data):
         key = text(row.get('key'))
         require(key not in checks, 'Repeated check reference')
         checks[key] = row
-    index = report.get('causeIndex', {})
-    require(isinstance(index, dict) and index.keys() <= checks.keys(), 'Invalid cause index')
+    index = checked_index(report)
     modern = 'causeRefVersion' in report
-    if modern:
-        version = report['causeRefVersion']
-        require(type(version) is int and version == program.CAUSE_REF_VERSION,
-                'Unsupported cause references. Re-export the original session')
-    if modern or 'causeIndex' in report or 'causeDigest' in report:
-        require('causeIndex' in report and report.get('causeDigest') == fingerprint(index),
-                'Changed cause index. Export again')
+    if index is None:
+        index = {}
+    else:
+        require(index.keys() <= checks.keys(), 'Invalid cause index')
         required = {k for k, r in checks.items()
                     if 'cause' in r or 'reportedAction' in r or r.get('challenge') or r.get('heldBy')}
         require((evidence.keys() | required) <= index.keys(), 'Missing action observation')
@@ -224,7 +217,7 @@ def attach(data, report, project, rules, codes, previous):
             'blockers', 'untouched', 'missingVerdicts', 'criticalRemaining', 'unavailable')),
             'Outstanding work in a completed program')
     if report['completion'] == 'COMPLETE':
-        require(not any(report.get(k) for k in ('limitedEvidence', 'unconfirmed', 'gaps')),
+        require(not any(report.get(k) for k in ('limitedEvidence', 'unconfirmed', 'gaps', 'windowConflicts', 'conflicts')),
                 'Evidence gaps in a COMPLETE program')
     if 'expected' in report:
         expected = report['expected']
@@ -304,6 +297,17 @@ def sections(data):
     yield label('Главные риски', 'Main risks'), listing(data['risks'])
     yield label('Направления в выборке', 'Sample by area'), list(data['areas'].items())
     yield label('Пробелы и следующие проверки', 'Gaps and next checks'), listing(data['gaps'])
+    if report and report.get('windowConflicts'):
+        warnings = []
+        for conflict in array(report['windowConflicts']):
+            require(isinstance(conflict, dict), 'Invalid event window conflict')
+            sources = array(conflict.get('sources'))
+            require(all(isinstance(s, dict) for s in sources), 'Invalid event window sources')
+            detail = [*strings(conflict.get('events')),
+                      *(text(s.get('eventSource')) for s in sources),
+                      text(conflict.get('nextCheck'))]
+            warnings.append((text(conflict.get('target')), ' · '.join(detail)))
+        yield label('Противоречия в окнах событий', 'Conflicting event windows'), warnings
     if data['causes']:
         rows = []
         for cause in data['causes']:

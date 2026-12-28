@@ -57,13 +57,21 @@ class ProjectedConflict(unittest.TestCase):
                     left, right = report['checks'][:2]
                     self.assertEqual(right['heldBy'], left['key'])
 
-    def test_unrelated_cause_is_not_held(self):
-        for report in trace(dict(cause='other cause')):
+    def test_unrelated_cause_is_not_held_for_a_distinct_implementation(self):
+        for report in trace(dict(cause='other cause', source='other.py:14')):
             board = backlog.build(report, PROJECT)
             self.assertTrue(any(i['readyForHandoff'] for i in board['items']))
 
+    def test_a_change_of_grounds_does_not_release_a_disputed_remedy(self):
+        for report in trace(dict(cause='other cause')):
+            self.assertFalse(any(i['readyForHandoff'] for i in backlog.build(report, PROJECT)['items']))
+            self.assertEqual(report['checks'][1]['heldBy'], report['checks'][0]['key'])
+
     def test_replay_before_effect_binding_requires_reexport(self):
-        _, report = trace(dict(acceptance='also test empty data'), disputed=False)
+        # A new projection withholds the second remedy. Recreate the older
+        # input where that sibling was still an action because its test differed.
+        before, report = trace(dict(acceptance='also test empty data'), disputed=False)
+        report['checks'][1] = before['checks'][1]
         left = report['checks'][0]
         left.pop('withheldEffect', None)
         left['independentReview']['decision'] = 'disputed'

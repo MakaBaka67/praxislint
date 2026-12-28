@@ -4,26 +4,32 @@
 |---|---|---|
 | Подключение | Действующие инструкции и недостающие маршруты. Без ревью соседних изменений | Основной агент |
 | Develop · план или самопроверка | Решения и приёмка до правки, затем короткая самопроверка | Основной агент |
-| Quick · ревью PR или MR | Diff против известной базы и прямые эффекты | Основной агент |
+| Quick · PR, MR или небольшой diff | Diff против известной базы и прямые эффекты | Основной агент |
 | Focused · одна тема | Указанный путь и зависимые границы | До 2 поручений |
 | Standard · аудит проекта | Компоненты, существенные риски, указанная выборка | До 4 поручений |
 | Deep · глубокий аудит | Все направления, выборка по риску и остаток по путям | До 15 поручений |
 | Full · полный аудит | Отдельные группы практик, входы, пробелы и сверка | До 40 поручений |
 | Exhaustive · исчерпывающий аудит | Вся согласованная карта, повторный проход и сверка | По очереди без общего потолка, с учётом реальных ограничений |
 
-Если просят провести аудит проекта без уточнения глубины, выбери Standard. Слово «отчёт» и просьба подготовить задачи сами по себе не меняют глубину. Для явного «полного аудита» или «полного отчёта» выбери Full. Для проверки всей согласованной карты с учётом каждого объекта и повторным проходом выбери Exhaustive. Вопрос об одном риске ведёт к Focused, даже если для ответа надо проследить несколько компонентов.
+Если просят провести аудит проекта без уточнения глубины, выбери Standard. Слово «отчёт» и просьба подготовить задачи сами по себе не меняют глубину. Для явного «полного аудита» или «полного отчёта» выбери Full. Для «максимально глубокого аудита», «проверь вообще всё применимое» или обхода всей карты с повторной сверкой выбери Exhaustive. Если к аудиту проекта просят отдельно разобрать тему, сохрани глубину аудита и включи этот разбор. Вопрос об одном риске ведёт к Focused, даже если для ответа надо проследить несколько компонентов.
 
 Выполни Quick сам без поручений. Для Focused и Standard достаточно ручного прохода. Для распределения выборки Standard доступен режим standard программы аудита. Для Deep, Full и Exhaustive построй карту и выполни программу. В комплекте praxislint-review открой references/standard.md для обычного аудита, references/factors.md для запроса I–XII или references/advanced.md для глубокого. Без автоматического запуска открой нужную инструкцию самостоятельно.
 
 При повторной проверке (Recheck) согласуй границы нового среза. Сначала зафиксируй результаты по нему, затем сопоставь обязательства и задачи с предыдущей ревизией. Запрос о порядке работы (Roadmap) допускает приоритизацию по уже собранным материалам. Не запускай новый аудит и не подменяй решения владельца.
 
-**English.** Use Quick for a PR, Focused for a topic and Standard for a general project audit. Choose Deep for a risk-based review across all areas, Full for an explicit full report and Exhaustive for the entire agreed map with revisits. A request for tasks alone does not change depth. For a plan, define acceptance first. For self-review, check the resulting change. For Recheck, establish the new observations before consulting prior results. For Roadmap, prioritize existing evidence. No mode grants permission to change files or delegate work.
+**English.** Use Quick for a PR, MR or small diff, Focused for a single topic and Standard for a general project audit. Use Deep for a deep audit and Full for a full audit or full report. For the deepest possible audit, “check everything applicable” or a complete map with revisits, choose Exhaustive. Preserve the overall depth when the request also singles out a topic. A request for tasks alone does not change depth. For a plan, define acceptance first. For self-review, check the resulting change. For Recheck, establish the new observations before consulting prior results. For Roadmap, prioritize existing evidence. No mode grants permission to change files or delegate work.
 
 Фиксируй базу, ревизию, окно событий и границы выборки. При запросе «только новые» сравни один сценарий на базе и новой ревизии. Сообщай лишь проблемы, причинно связанные с diff. Если базы нет, укажи, что новизна не установлена. Старый долг отмечай отдельно только в пределах запроса. В плане дай критерии, без утверждений о выполнении.
 
 Сопоставь два однострочных diff. Для исправления опечатки достаточно проверить сохранность смысла. При правке прав доступа проследи разрешённого и постороннего субъекта до чтения, записи и побочных эффектов. Ожидай отказ без раскрытия и изменения состояния. Удаление, платёж, миграция и публикация тоже требуют проверки прямых последствий независимо от размера diff. Это не повод переходить к полному аудиту.
 
 Ищи по операции, ожидаемой защите, фактам и событиям во всех связанных разделах. Проверяй также безусловные правила. Для diff ищи пересечение событий с правилом. Дефис снимает ограничение. При аудите состояния применяй product без фильтра событий. Для других видов с указанными событиями требуется хотя бы одно из них. При неполном окне без подтверждения события укажи UNKNOWN. Например, при повторе платежа сверь конкуренцию, защиту эффекта и целостность записи, даже если изменён только обработчик. Дубли объединяй после проверки свидетельств. Для полного аудита учитывай все ID отдельно по видам правил. Оценивай действия агента по наблюдаемому процессу.
+
+## Продолжение / Continuation
+
+Для Deep, Full и Exhaustive укажи выбранный режим явно на предварительной оценке и при старте. По умолчанию CLI использует Deep. Если времени мало, сначала проверь критические пути в заданной области. Сохрани карту, версию, состояние, фактический охват, открытые вопросы и следующий шаг. При доступном ресурсе продолжай выданные задания. После достижения конечного лимита назначений используй `--extend N` в пределах согласованного бюджета карты. Сверь порядок продолжения в praxislint-review, references/program.md. Изменение глубины требует нового запуска и отдельной сверки прежних свидетельств.
+
+Select the mode explicitly for preview and startup. The CLI defaults to Deep. Prioritize critical paths within scope. Continue pending jobs across batches. For a finite assignment limit use `--extend N` within the approved map budget. Keep the same revision, map, project, mode and checkpoint. A depth change requires a separate run with fresh verification. At a real stop report coverage, open work and the next step.
 
 ## Делегирование
 

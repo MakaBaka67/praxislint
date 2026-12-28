@@ -15,6 +15,8 @@ from revise import validate_projection
 FORMAT = 'praxislint-drift-1'
 DECIDED = ('PASS', 'FAIL', 'N/A')
 UNRESOLVED = ('UNKNOWN', 'PARTIAL', 'NOT_CHECKED')
+# Prefer the most specific blocker, independently of the order of parallel checks.
+REASONS = ('identity_unknown', 'conflict', 'source_missing', 'unknown', 'not_checked', 'partial')
 
 
 def configure(actions):
@@ -150,15 +152,17 @@ def snapshot(report, project_id, ambiguous=None):
                                            for k in ('status', 'level', 'basis', 'obligation'))
             if path and (not obj['entry']['component'] or fingerprint(obj['entry']) in ambiguous
                          or (proofs and proofs[0].get('path') != path)):
-                record['reason'] = 'identity_unknown'
-            elif conflict and record.get('reason') != 'identity_unknown':
-                record['reason'] = 'conflict'
-            elif reason:
-                record.setdefault('reason', reason)
+                cause = 'identity_unknown'
+            else:
+                cause = 'conflict' if conflict else reason
+            if cause:
+                record['reason'] = min(cause, record.get('reason', cause), key=REASONS.index)
             proofs.append(dict(observation, path=path))
-            if 'reason' in record:
-                record['status'] = {'not_checked': 'NOT_CHECKED', 'partial': 'PARTIAL'}.get(
-                    record['reason'], 'UNKNOWN')
+    for record in records.values():
+        record['evidence'].sort(key=lambda p: (p['key'], p['path']))
+        if 'reason' in record:
+            record['status'] = {'not_checked': 'NOT_CHECKED', 'partial': 'PARTIAL'}.get(
+                record['reason'], 'UNKNOWN')
     return revision, digest, records
 
 
@@ -171,27 +175,75 @@ def validate_record(record, key, project_id):
     status = record['status']
     require(status in DECIDED + UNRESOLVED, 'Unknown drift result')
     proofs = array(record['evidence'])
+    require(all(isinstance(p, dict) and p.get('status') in DECIDED + UNRESOLVED and
+                ('priorReason' not in p or (status in UNRESOLVED and p['priorReason'] in REASONS))
+                for p in proofs), 'Invalid drift evidence. Rebuild from the original reports')
     if status in DECIDED:
         require(proofs and 'reason' not in record, 'Missing drift evidence')
         for proof in proofs:
-            require(isinstance(proof, dict) and proof.get('status') == status,
-                    'Conflicting drift evidence')
+            require(proof['status'] == status, 'Conflicting drift evidence')
             text(proof.get('level'))
             text(proof.get('source'))
 
 
+def comparable(left, right):
+    return left['revision'] == right['revision'] and left['digest'] == right['digest']
+
+
+def assertions(record):
+    return {p['status'] for p in record['evidence'] if p['status'] in DECIDED}
+
+
+def same_revision_conflict(before, current):
+    """A gap can prevent a verdict without erasing a contrary assertion."""
+    if not before or not comparable(before, current):
+        return False
+    if current.get('reason') == 'conflict':
+        return True
+    answers = assertions(current)
+    if not answers:
+        return False
+    return (before.get('reason') == 'conflict' or len(assertions(before) | answers) > 1
+            or any(p.get('priorReason') == 'conflict' for p in before['evidence']))
+
+
+def continue_review(earlier, current):
+    """Keep contrary claims on a later revision separate from the older reference."""
+    if not comparable(earlier, current) or current.get('reason') == 'identity_unknown':
+        return current
+    if same_revision_conflict(earlier, current):
+        current = dict(current, status='UNKNOWN', reason='conflict')
+    elif assertions(current):
+        return current
+    # Only carry substantive answers or a projected conflict (two UNKNOWNs).
+    # Mark them so even a skipped check still shows exactly what was seen now.
+    seen = {fingerprint(p) for p in current['evidence']}
+    proofs = list(current['evidence'])
+    earlier_reason = earlier.get('reason', earlier['status'].lower())
+    for proof in earlier['evidence']:
+        reason = proof.get('priorReason', earlier_reason)
+        if proof['status'] not in DECIDED and reason != 'conflict':
+            continue
+        token = fingerprint({k:v for k,v in proof.items() if k != 'priorReason'})
+        if token not in seen or (reason == 'conflict' and current['reason'] != 'conflict'):
+            proofs.append(dict(proof, priorReason=reason))
+            seen.add(token)
+    return dict(current, evidence=proofs)
+
+
 def history(previous, project_id):
+    """Recover the reference and any open review on a different revision or catalog."""
     if previous is None:
-        return None, {}
+        return None, {}, {}
     require(isinstance(previous, dict), 'Expected previous snapshot')
     if previous.get('format') != FORMAT:
         revision, _, records = snapshot(previous, project_id)
-        return revision, records
+        return revision, records, {}
     fields(previous, 'format projectId revision previousRevision digest counts items seal', 'ambiguousEntries')
     require(previous['projectId'] == project_id, 'Wrong project')
     require(previous['seal'] == fingerprint({k:v for k,v in previous.items() if k != 'seal'}),
             'Drift snapshot changed. Rebuild from the original reports')
-    records = {}
+    records, pending = {}, {}
     for item in array(previous['items']):
         fields(item, 'key transition before current')
         key = text(item['key'])
@@ -202,19 +254,22 @@ def history(previous, project_id):
                 'Wrong drift revision or policy')
         if before is not None:
             validate_record(before, key, project_id)
-        # Carry a conclusive reference through any number of gaps. It is
-        # never presented as an observation of a later revision.
+        # Recheck the evidence even in sealed snapshots from older writers.
+        # Check keys are local to an export, so only deduplicate identical proofs.
         if current.get('reason') == 'identity_unknown':
             records[key] = current
-        elif item['transition'] == 'same_revision_conflict' or (
-                current.get('reason') == 'conflict' and before and before['revision'] == current['revision']):
-            records[key] = dict(current, status='UNKNOWN', reason='conflict')
+        elif same_revision_conflict(before, current):
+            proofs = {fingerprint(p): p for p in before['evidence'] + current['evidence']}
+            records[key] = dict(current, status='UNKNOWN', reason='conflict', evidence=list(proofs.values()))
         elif current['status'] in UNRESOLVED and before and (
-                before['status'] in DECIDED or before.get('reason') == 'identity_unknown'):
+                before['status'] in DECIDED or before.get('reason') in ('identity_unknown', 'conflict') or
+                (comparable(before, current) and assertions(before))):
             records[key] = before
+            if not comparable(before, current) and current['evidence']:
+                pending[key] = current
         else:
             records[key] = current
-    return text(previous['revision']), records
+    return text(previous['revision']), records, pending
 
 
 def policy(record):
@@ -223,6 +278,10 @@ def policy(record):
 
 
 def transition(before, current):
+    if current.get('reason') in ('identity_unknown', 'conflict'):
+        return current['reason']
+    if same_revision_conflict(before, current):
+        return 'same_revision_conflict'
     if 'reason' in current:
         return current['reason']
     if not before:
@@ -232,8 +291,6 @@ def transition(before, current):
         return 'policy_changed'
     if old in UNRESOLVED:
         return 'first_decision'
-    if old != new and before['revision'] == current['revision']:
-        return 'same_revision_conflict'
     if old == 'N/A':
         return 'still_excluded' if new == 'N/A' else 'now_applicable'
     if new == 'N/A':
@@ -249,7 +306,7 @@ def build(report, project, previous=None):
     """Project an export as a comparison. No task state changes here."""
     backlog.validate_project(project)
     project_id = project['id']
-    previous_revision, old = history(previous, project_id)
+    previous_revision, old, pending = history(previous, project_id)
     require(isinstance(report, dict), 'Expected audit or program export')
     ambiguous = continuity.ambiguities(report)
     if previous:
@@ -264,6 +321,8 @@ def build(report, project, previous=None):
         if current is None:
             current = dict(subject=before['subject'], revision=revision, digest=digest,
                            evidence=[], status='NOT_CHECKED', reason='not_checked')
+        if key in pending:
+            current = continue_review(pending[key], current)
         items.append(dict(key=key, transition=transition(before, current),
                           before=before, current=current))
     result = dict(format=FORMAT, projectId=project_id, previousRevision=previous_revision,

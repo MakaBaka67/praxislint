@@ -49,7 +49,8 @@ class WorkIdentity(unittest.TestCase):
             with self.subTest(field=field):
                 data = run('v1', None, a, dict(b, **{field:'other.py:5'}))
                 self.assertEqual(len(data['items']), 2)
-                self.assertTrue(all(i['readyForHandoff'] for i in data['items']))
+                distinct = field in ('fix', 'source', 'target')
+                self.assertEqual([i['readyForHandoff'] for i in data['items']], [distinct, distinct])
         card, = run('v1', None, a, dict(a, key='F7.1'))['items']
         self.assertTrue(card['readyForHandoff'])
         self.assertEqual(len(card['evidence']), 2)

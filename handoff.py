@@ -4,7 +4,7 @@ import re
 
 import flow_sources
 
-from assessment import fields, require, text
+from assessment import array, fields, require, text
 from discovery import fingerprint
 
 
@@ -66,9 +66,15 @@ def cited_addresses(source):
     return tuple(merged)
 
 
-def same_work(row):
+WORK_VERSION = 2
+
+
+def same_work(row, *, legacy=False):
     """A second rule does not create a second implementation task."""
-    fields = ('scope', 'target', 'cause', 'consequence', 'fix', 'acceptance')
+    # Compare the implementation independently of its grounds and tests.
+    fields = ('scope', 'target', 'fix')
+    if legacy:
+        fields = ('scope', 'target', 'cause', 'consequence', 'fix', 'acceptance')
     entries = row.get('profile', {}).get('entries', [])
     components = sorted(fingerprint([e.get('key'), e.get('component')]) for e in entries)
     location = cited_addresses(row['source']) or row['source']
@@ -76,23 +82,87 @@ def same_work(row):
             fingerprint([[text(row[k]) for k in fields], sorted(row['paths']), components, location]))
 
 
+def effect_identity(row, claim=None):
+    """The effect can be disputed even when a different remedy is suggested."""
+    claim = row if claim is None else claim
+    return (row['scope'], row['target'], tuple(sorted(row['paths'])),
+            text(claim.get('cause')), text(claim.get('consequence')))
+
+
+def checked_index(report):
+    """Validate the export before preparing a match, a brief or a handoff."""
+    for row in array(report.get('checks', [])):
+        require(isinstance(row, dict), 'Expected audit check')
+        if 'withheldWorkVersion' in row:
+            version = row['withheldWorkVersion']
+            require(type(version) is int and version == WORK_VERSION,
+                    'Unsupported withheld work version. Re-export the original session')
+        if any(k in row for k in ('withheldWork', 'withheldEffect', 'withheldWorkVersion')):
+            require(row.get('category') == 'question' and row.get('status') in ('UNKNOWN', 'PARTIAL'),
+                    'Suspended action must be an open question. Re-export the original session')
+    if 'causeRefVersion' in report:
+        from program import CAUSE_REF_VERSION
+        version = report['causeRefVersion']
+        require(type(version) is int and version == CAUSE_REF_VERSION,
+                'Unsupported cause references. Re-export the original session')
+    elif 'causeIndex' not in report and 'causeDigest' not in report:
+        return None
+    index = report.get('causeIndex')
+    require(isinstance(index, dict) and report.get('causeDigest') == fingerprint(index),
+            'Changed cause index. Export again')
+    return index
+
+
 def legacy_subject(row):
     return ('legacy', row['scope'], row['target'], tuple(sorted(row['paths'])))
 
 
-def reviews(items,questions,subjects,context,content_id,due):
+def effect_disputed(row):
+    # A sibling withheld by this objection is not a new independent objection.
+    review = row.get('independentReview', {})
+    require(isinstance(review, dict), 'Expected historical review')
+    return not row.get('heldBy') and review.get('decision') != 'confirmed'
+
+
+def withheld(row, claims):
+    """Find lost or inconsistent projection links before offering a merge."""
+    anchor = legacy_subject(row)
+    key = row.get('key')
+    if 'withheldWorkVersion' not in row:
+        # Old work hashes included acceptance, cause and effect. They cannot
+        # rule out the same implementation. An opportunity may have status
+        # PASS and no challenge, including when the conflicting check was N/A.
+        marked = any(k in row for k in ('withheldWork', 'withheldEffect', 'reportedAction'))
+        uncertain = claims is None and (row.get('reportedStatus') == 'PASS'
+                                       or row.get('decision') in ('pending', 'disputed', 'unknown'))
+        if (marked or uncertain or key in (claims or {}) or row.get('challenge')
+                or row.get('heldBy') or row.get('reportedStatus') == 'FAIL'):
+            yield anchor
+        return
+
+    work, effect = row.get('withheldWork'), row.get('withheldEffect')
+    claim = row.get('reportedAction') if claims is None else claims.get(key)
+    complete = all(isinstance(v, str) and re.fullmatch('[0-9a-f]{64}', v) for v in (work, effect))
+    if claims is not None or claim is not None:
+        complete = (complete and isinstance(claim, dict) and 'cause' in claim and 'consequence' in claim
+                    and effect == fingerprint(effect_identity(row, claim)))
+    if not complete:
+        yield anchor
+        return
+    # A correct projection already suspends these siblings. A mixed report
+    # must not release them on the strength of a version marker alone.
+    yield (*anchor, 'work', work)
+    if effect_disputed(row):
+        yield (*anchor, 'effect', effect)
+
+
+def reviews(items,questions,subjects,context,content_id,due,claims=None):
     """Index each subject once, even when many observations share it."""
     pending=defaultdict(list)
     address_questions=defaultdict(list)
     for index,row in enumerate(questions):
-        # A legacy conflict could remove the only copy of the remedy before
-        # duplicate detection. The original state is needed to disambiguate.
-        lost_effect = ('withheldEffect' not in row and 'reportedAction' not in row and
-                       row.get('independentReview', {}).get('decision') != 'confirmed')
-        if (('withheldWork' not in row or lost_effect) and
-                (row.get('reportedAction') or row.get('reportedStatus') == 'FAIL' or row.get('challenge')) and
-                (row.get('pendingObligations') or row.get('relatedChecks') or row.get('applicabilitySources'))):
-            pending[legacy_subject(row)].append(index)
+        for subject in withheld(row, claims):
+            pending[subject].append(index)
         if row['id'].startswith('location/') and row.get('flow'):
             for ref in row.get('evidenceKeys',[]):
                 address_questions[ref].append(index)
@@ -104,9 +174,11 @@ def reviews(items,questions,subjects,context,content_id,due):
         for pos,row in enumerate(rows):
             related=subjects([row])
             if row['category'] != 'initiative':
-                members[same_work(row)][key].append(pos)
-                if legacy_subject(row) in pending:
-                    related.add(legacy_subject(row))
+                work = same_work(row)
+                members[work][key].append(pos)
+                anchor = legacy_subject(row)
+                related.update((anchor, (*anchor, 'work', work[2]),
+                                (*anchor, 'effect', fingerprint(effect_identity(row)))))
             linked=address_questions.get(row.get('key'))
             if linked:
                 # Bind only the cited check, never a sibling with a different
@@ -163,7 +235,14 @@ def reviews(items,questions,subjects,context,content_id,due):
             # Confirmation binds the exact original evidence, even if the
             # human-facing reference survived a change of line numbers.
             exact=[(k,sorted(fingerprint(row) for row in items[k])) for k in sorted(links)]
-            group['mergeToken']=fingerprint(['merge-1',context,subject,exact])
+            binding = subject
+            if work:
+                # Keep an existing unambiguous confirmation valid. Newly
+                # overlapping participants must all be reviewed together.
+                prior = {same_work(row, legacy=True) for k in links for row in items[k]}
+                if len(prior) == 1:
+                    binding = prior.pop()
+            group['mergeToken']=fingerprint(['merge-1',context,binding,exact])
         groups.append(group)
     return groups
 
@@ -176,9 +255,9 @@ def verify_merges(confirmed,preview):
                 'Stale or incomplete merge confirmation. Rebuild without this merge and review all participants')
 
 
-def attach(items,questions,subjects,context,content_id,due):
+def attach(items,questions,subjects,context,content_id,due,claims=None):
     by_key={i['key']:i for i in items}
-    groups=reviews({k:i['evidence'] for k,i in by_key.items()},questions,subjects,context,content_id,due)
+    groups=reviews({k:i['evidence'] for k,i in by_key.items()},questions,subjects,context,content_id,due,claims)
     for item in items:
         item['reviewRefs']=[]
     for group in groups:
@@ -187,7 +266,7 @@ def attach(items,questions,subjects,context,content_id,due):
             item['reviewRefs'].append(group['ref'])
             if group['kind'] == 'work':
                 item['readyForHandoff'] = False
-                item['handoffBlockers'].append('Совпадают правка и приёмка · ' + group['ref'])
+                item['handoffBlockers'].append('Совпадает правка. Сверьте все условия приёмки · ' + group['ref'])
             if group['kind'] == 'legacy':
                 item['readyForHandoff'] = False
                 item['handoffBlockers'].append(group['nextCheck'])

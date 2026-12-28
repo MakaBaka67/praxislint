@@ -4,6 +4,9 @@
 
 ## Изменения
 
+- Для максимально глубокого аудита выберите Exhaustive. Продолжайте сохранённую очередь в пределах полномочий. Сверьте [окна событий](docs/program.md), в том числе при поздних требованиях.
+- [Передача](docs/backlog.md) учитывает одну правку с разными проверками. Спорное улучшение из старого отчёта требует повторного экспорта и сверки. В [Drift](docs/drift.md) пробел рядом с опровержением на прежней ревизии не восстанавливает основание для сравнения.
+
 - При неоднозначном входе сверьте исходную карту до переноса решения или подтверждения исправления. После противоречия на той же ревизии [Drift](docs/drift.md) требует нового основания. Поздние обязательства попадают в ведомость Exhaustive даже при неизвестной применимости. Приостановленная правка удерживает свой дубль. В Markdown переносы строк внутри полей показаны как `\n`.
 
 - Новое решение владельца по задаче B требует сверки объекта. Запишите `scope` из `ownerScope` только после подтверждения. См. [переход со старых данных](docs/backlog.md). Одинаковая работа по разным правилам удерживается до независимой сверки. Проверьте каждое проявление после объединения.
@@ -47,6 +50,8 @@ python3 praxislint.py program --export < "$out/paused.json" > "$out/partial.json
 Для запуска нужен синтаксис Python 3.10+, для чтения снимка нужен Git с --no-lazy-fetch. Испытания ограничены локальной средой macOS. Поддержка всех версий Python, ОС, оболочек, средств установки и автоматического запуска агентами не установлена. Сборка из доверенного Git-репозитория командой `python3 release.py /path/to/new-directory` берёт только последний локальный коммит, игнорирует незакоммиченные правки и создаёт два архива с SHA256SUMS.
 
 ## English
+
+Choose Exhaustive for the deepest possible audit. Continue across batches within authorized limits. Check conflicting event windows, including late obligations. Review the same proposed edit once and keep all its acceptance checks. Re-export old sessions to resolve disputed improvements. Rebuild Drift from the original reports when conflicting evidence and gaps coexist on the reference revision.
 
 Resolve ambiguous inputs before carrying decisions or accepting repairs. Drift needs a fresh baseline after conflicting results for the same revision. Exhaustive tracks late obligations even when applicability is uncertain. A suspended remedy also holds its duplicate. Markdown shows line breaks within fields as `\n`.
 

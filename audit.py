@@ -9,7 +9,7 @@ import depth
 from assessment import array, fields, match, obligations, observations, PRECEDENCE, resolve, require, strings, text
 from deep_audit import coverage
 from discovery import fingerprint
-from handoff import same_work
+from handoff import WORK_VERSION, effect_disputed, effect_identity as action_identity, same_work
 from waves import HIGH, index, issue, pack
 
 FORMAT = 'praxislint-audit-1'
@@ -303,7 +303,57 @@ def assess(job, reply, rules, facts, *, scenario_history=None, commitments=None)
     return rows, profiles
 
 
-def partition_observations(state, rows, pending):
+def window_conflicts(state, rules):
+    """A session fixes the revision, map and period. Citations identify sources.
+    Compare whole subjects even when their check lists are empty.
+    """
+    grouped = defaultdict(list)
+    for item in state['history']:
+        for subject in item['reply'].get('subjects', []):
+            complete = subject.get('complete', False)
+            if not complete and not subject.get('events'):
+                continue
+            events = sorted(pl.expand_events(strings(subject.get('events', []))))
+            target = text(subject['target'])
+            source = dict(job=item['job']['number'], target=target, source=subject['source'],
+                          eventSource=subject['eventSource'], events=events, complete=complete)
+            for path in subject.get('paths', []) or [None]:
+                grouped[subject_key(subject['scope'], target, path)].append(dict(source, path=path))
+
+    conflicts, affected = [], {}
+    paths = mapped_paths(state['plan'])
+    for obj, sources in sorted(grouped.items()):
+        full = [set(s['events']) for s in sources if s['complete']]
+        if not full:
+            continue
+        # A partial observation asserts presence only. Every reported event
+        # must be present in every exhaustive declaration on this object.
+        disputed = {e for s in sources for e in s['events']} - set.intersection(*full)
+        if not disputed:
+            continue
+        sources = [s for s in sources if s['complete'] or disputed.intersection(s['events'])]
+        sources.sort(key=lambda s: (s['job'], s['target'], s['source'], s['eventSource'],
+                                    s['complete'], s['events']))
+        scope = obj[0]
+        path = sources[0]['path']
+        # Keep the same audit gate as assessment.match. Product checks do
+        # not depend on a change event, even when their catalog row lists it.
+        keys = [key for key, rule in rules.items() if scope in rule['scopes']
+                and rule['kind'] != 'product' and disputed.intersection(rule['events'].split(','))]
+        record = dict(scope=scope, target=sources[0]['target'], paths=[path] if path else [],
+                      window=state['plan']['audit']['window'], events=sorted(disputed),
+                      sources=sources, rules=keys,
+                      nextCheck='Сверить границы окна и события по каждому источнику. '
+                                'Повторить проверку с согласованным окном в новой сессии.')
+        if path:
+            record.update(component=paths[path]['component'], target=paths[path]['operation'])
+        conflicts.append(record)
+        for key in keys:
+            affected[obj, key] = record
+    return conflicts, affected
+
+
+def partition_observations(state, rows, pending, rules):
     # An observation can acquire an exclusion and a local contract in either
     # order. Assign stable path keys once, before either can change a verdict.
     # Retain the original order from the immutable reply, not arrival order.
@@ -313,6 +363,7 @@ def partition_observations(state, rows, pending):
     separated={k.split('-other',1)[0] for k in linked.union(state.get('samples',[]))
                if '-other' in k}
     locked=set()
+    window_disputes=None
     for row in list(rows):
         paths=row['paths']
         if (len(paths)<2 or row['category'] in ACTION or row['status'] not in ('PASS','N/A')):
@@ -341,7 +392,12 @@ def partition_observations(state, rows, pending):
         disputed=sum(1 for p in paths
                      if (k:=(subject_key(row['scope'], row['target'], p), row['id'])) in pending
                      and row.get('obligation') != pending[k])
-        if not (saved or key in separated or 0<excluded<len(paths) or 0<disputed<len(paths)):
+        if window_disputes is None:
+            _,window_disputes=window_conflicts(state,rules)
+        contested=sum((subject_key(row['scope'],row['target'],p),row['id']) in window_disputes
+                      for p in paths)
+        if not (saved or key in separated or 0<excluded<len(paths) or 0<disputed<len(paths)
+                or 0<contested<len(paths)):
             continue
         entries={e['key']:e for e in row['profile']['entries']}
         for n,path in enumerate(paths):
@@ -399,7 +455,7 @@ def review_data(state, rules, facts):
                 identity=subject_key(row['scope'],row['target'],path),row['id']
                 if identity in declared and row.get('obligation')!=declared[identity]:
                     pending[identity]=declared[identity]
-    locked=partition_observations(state,rows,pending) if 'samples' in state else set()
+    locked=partition_observations(state,rows,pending,rules) if 'samples' in state else set()
     if pending:
         for row in list(rows):
             unresolved=[dict(pending[k],path=path) for path in row['paths'] or [None]
@@ -456,24 +512,25 @@ def revision_request(row):
                                     'Повторно проверить задачу независимо.'])
 
 
-def action_identity(row):
-    return (row['scope'],row['target'],tuple(sorted(row['paths'])),text(row['cause']),text(row['consequence']))
-
-
 def project(rows, decisions):
-    """Withhold unconfirmed proposals, including exact lower-priority duplicates."""
+    """Keep open effects and suspended remedies separate when projecting checks."""
+    def remember(index, identity, row):
+        # Keep every question. Choose a stable reference for the single heldBy field.
+        if identity not in index or row['key'] < index[identity]['key']:
+            index[identity] = row
+
     pending = {}
     suspended = {}
     for row in rows:
         if 'withheldWork' in row:
-            suspended[row['withheldWork']] = row
+            row['withheldWorkVersion'] = WORK_VERSION
+            if 'reportedAction' in row:
+                row['withheldEffect'] = fingerprint(action_identity(row, row['reportedAction']))
+            remember(suspended, row['withheldWork'], row)
             # A prior objection to the effect still holds even if a second
             # proposal suggests a different remedy for the same observation.
-            if row.get('independentReview', {}).get('decision') != 'confirmed':
-                if 'reportedAction' in row:
-                    pending[fingerprint(action_identity(dict(row, **row['reportedAction'])))] = row
-                elif 'withheldEffect' in row:
-                    pending[row['withheldEffect']] = row
+            if effect_disputed(row):
+                remember(pending, row['withheldEffect'], row)
         # A conflicting check is already a question. Keep its independent
         # review separate from the unresolved disagreement.
         if row['category'] in ACTION and needs_check(row):
@@ -486,24 +543,33 @@ def project(rows, decisions):
                 row['counterexample']=verdict['counterexample']
                 row['quality']=verdict['quality']
             if row['decision']!='confirmed':
-                pending[fingerprint(action_identity(row))] = row
-    for row in rows:
-        if row['category'] not in ACTION:
+                remember(pending, fingerprint(action_identity(row)), row)
+    if not pending and not suspended:
+        return
+    # A remedy withheld on one effect must not escape under another rule
+    # with different grounds or an additional acceptance check.
+    actions = [(row, fingerprint(action_identity(row)), same_work(row)[2])
+               for row in rows if row['category'] in ACTION]
+    for row, effect, work in actions:
+        if effect in pending:
+            remember(suspended, work, pending[effect])
+    for row, effect, work in actions:
+        blocker = pending.get(effect) or suspended.get(work)
+        if not blocker:
             continue
-        blocker = pending.get(fingerprint(action_identity(row)))
-        if not blocker and suspended:
-            blocker = suspended.get(same_work(row)[2])
-        if blocker:
-            if row.get('decision') in ('disputed','unknown','pending'):
-                blocker=row
-            reason=blocker.get('nextCheck') or blocker['verification']
-            if row['key']!=blocker['key']:
-                row['heldBy']=blocker['key']
-                reason=f"Сверить связанную причину {blocker['key']} · {reason}"
-            row.update(status='UNKNOWN',category='question',nextCheck=reason)
-            revision_request(row)
-            for k in DETAILS.split():
-                row.pop(k,None)
+        if row.get('decision') in ('disputed','unknown','pending'):
+            blocker = row
+        # revision_request extends nextCheck in place. Use the original
+        # verdict so the order of peers cannot change a sibling's reason.
+        reason = blocker.get('verification') or blocker['nextCheck']
+        if row['key'] != blocker['key']:
+            row['heldBy'] = blocker['key']
+            reason = f"Сверить связанную причину {blocker['key']} · {reason}"
+        row.update(status='UNKNOWN', category='question', nextCheck=reason,
+                   withheldWorkVersion=WORK_VERSION, withheldWork=work, withheldEffect=effect)
+        revision_request(row)
+        for k in DETAILS.split():
+            row.pop(k, None)
 
 
 def subject_key(scope,target,path):

@@ -276,9 +276,20 @@ def render(report):
                                  f'· {e(", ".join(cell["refs"]))}</p>')
                 parts.append('</details>')
             parts.append('</details>')
+        for conflict in report.get('windowConflicts', []):
+            target = ' · '.join(filter(None, [conflict.get('component'), conflict['target'],
+                                               *conflict['paths'], conflict['window']]))
+            parts.append(f'<details><summary>Спор об окне событий · {scope(conflict["scope"])} '
+                         f'· {e(target)}</summary>')
+            for source in conflict['sources']:
+                kind = 'полное окно' if source['complete'] else 'частичное окно'
+                events = ', '.join(source['events']) or 'нет событий'
+                parts.append(f'<p>Задание {e(source["job"])} · {e(source["source"])} · '
+                             f'{e(source["eventSource"])} · {kind} · {e(events)}</p>')
+            parts.append(f'<p>{e(conflict["nextCheck"])}</p></details>')
         if report.get('applicabilityConflicts'):
             parts.append(f'<p>Споры о применимости · {report["applicabilityConflicts"]}. '
-                         'Сверьте основания профиля в открытых вопросах.</p>')
+                         'Сверьте основания профиля и окна событий.</p>')
         if 'inventoryCheck' in report:
             inputs=report['inventoryCheck']
             cov=report['contractCoverage']

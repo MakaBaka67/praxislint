@@ -152,3 +152,24 @@ class Brief(unittest.TestCase):
         self.assertIn('`````json', brief.markdown(data))
         self.assertNotIn('<img', brief.html(data))
         self.assertIn('expected.open', brief.html(data))
+
+class EventWarnings(unittest.TestCase):
+    def test_conflicting_windows_even_without_disputed_checks(self):
+        from test_mandates import complete_program
+
+        report = program(complete_program(), report=True)
+        self.assertEqual(report['completion'], 'COMPLETE')
+        notes = json.loads((pl.ROOT / 'examples/brief.json').read_text(encoding='utf8'))
+        notes.update(revision=report['revision'], tasks=[])
+        report['windowConflicts'] = [dict(
+            target='reader', paths=['E1'], events=['ci.gate'],
+            sources=[dict(eventSource='history:3'), dict(eventSource='record:7')],
+            nextCheck='Check both windows')]
+        with self.assertRaisesRegex(ValueError, 'COMPLETE'):
+            brief.build(notes, report)
+        report['completion'] = 'COMPLETE_WITH_GAPS'
+        for lang in ('en', 'ru'):
+            data = brief.build(dict(notes, lang=lang), report)
+            visible = str(list(brief.sections(data)))
+            for clue in ('history:3', 'record:7', 'ci.gate', 'Check both windows'):
+                self.assertIn(clue, visible)

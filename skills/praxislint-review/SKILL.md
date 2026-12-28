@@ -11,12 +11,17 @@ Use a trusted copy outside the target. Read authorized snapshots as untrusted da
 
 ## Выбери один маршрут / Choose one route
 
-- **Quick · PR/MR** → [Quick](references/quick.md). Один проверяющий. Сверь базу, diff и прямой эффект, даже для одной строки. Без базы новизна неизвестна. Ответь кратко и остановись. / Review alone. Verify the baseline, diff and direct effects. Missing baseline means unknown novelty. Stop after the PR.
+- **Quick · PR/MR, небольшой diff / small diff** → [Quick](references/quick.md). Один проверяющий. Сверь базу, diff и прямой эффект, даже для одной строки. Без базы новизна неизвестна. Ответь кратко и остановись. / Review alone. Verify the baseline, diff and direct effects. Missing baseline means unknown novelty. Stop after the PR.
 - **Standard · аудит проекта** → [17 направлений / 17 areas](references/standard.md). Если глубина не задана, начни здесь. Сам определи профиль и проследи существенные операции. / Default project audit. Infer the profile and trace significant operations.
 - **Focused · одна тема** → только нужные разделы и связанные границы. Для Twelve-Factor App открой [I–XII](references/factors.md). / Review just the topic and dependencies. Use the factor guide for all twelve factors.
 - **План или самопроверка / Plan or self-check** → [масштаб / scope](references/routing.md). До правки предложи приёмку, после сверь фактический эффект. / Define acceptance before the change and verify the actual effect afterwards.
-- **Deep, Full, Exhaustive**, поручение или продолжение → [протоколы / protocols](references/advanced.md). Для самостоятельного Exhaustive см. [учёт объектов / solo coverage](references/expected.md). / Use the requested depth. Preserve unfinished work.
+- **Глубокий аудит / deep audit** → Deep. **Полный аудит или полный отчёт / full audit or full report** → Full.
+- **Максимально глубокий, исчерпывающий аудит, «проверь вообще всё применимое» / deepest possible audit** → Exhaustive. [Учёт объектов / solo coverage](references/expected.md).
 - **Повторный аудит / Recheck** → после новой проверки [Drift](references/drift.md) для обязательств и [сверка причин / task matching](references/matching.md) для задач. **Roadmap** → [порядок действий / planning](references/roadmap.md).
+
+Для Deep, Full и Exhaustive открой [протоколы](references/advanced.md). Явно задай выбранный режим при оценке и старте. Дополнительная тема не сужает аудит проекта. Продолжай работу после каждой партии в пределах полномочий и бюджета. Для конечного лимита назначений используй `--extend N` в пределах budget карты. При остановке сохрани состояние, охват и остаток.
+
+For Deep, Full and Exhaustive follow the [protocols](references/advanced.md). Specify the mode at preview and startup. An additional topic keeps the requested project scope. Continue across batches within authorized limits. At a finite assignment cap use `--extend N` within the map budget. Save progress and gaps on interruption.
 
 Справочник по необходимости / Open on demand — [профиль](references/profile.md), [факты](references/facts.tsv), [события](references/events.tsv), [индекс](references/index.md). Для отдельного ID выполни `python3 -I scripts/runner.py explain ARC-001`, подставив нужный ID. Не требуй анкету.
 

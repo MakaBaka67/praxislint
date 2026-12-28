@@ -53,3 +53,41 @@ class Routes(unittest.TestCase):
                     self.assertIn(notes['tldr'], output)
                     self.assertIn(notes['limits'], output)
                     self.assertIn(notes['gaps'][0], output)
+
+    def test_maximum_depth_and_continuation_in_both_entry_points(self):
+        files = dict(bundle.files())
+        guides = {name: files[bundle.REVIEW + '/' + name].decode()
+                  for name in ('SKILL.md', 'references/routing.md')}
+        guides['start.md'] = (bundle.ROOT / 'docs/start.md').read_text(encoding='utf8')
+        for name, guide in guides.items():
+            with self.subTest(page=name):
+                for phrase in ('максимально глубок', 'deepest possible'):
+                    self.assertTrue(any(phrase in line.lower() and 'Exhaustive' in line
+                                        for line in guide.splitlines()), phrase)
+                self.assertIn('--extend', guide)
+
+    def test_batch_boundary_preserves_depth_and_accepted_answers(self):
+        from program import program
+        from test_program import answer
+        from test_waves import plan
+
+        for mode in ('deep', 'full', 'exhaustive'):
+            with self.subTest(mode=mode):
+                audit_map = plan(4)
+                audit_map['budget'] = 8
+                initial = program(audit_map, mode=mode, width=1, size=1, limit=1)
+                receipt = answer(initial['jobs'][0])
+                checkpoint = program(initial, [receipt])
+                self.assertEqual(checkpoint['jobs'], [])
+                exported = program(checkpoint, report=True)
+                self.assertEqual(exported['completion'], 'INCOMPLETE')
+                self.assertEqual(exported, program(checkpoint, report=True))
+                for amount in (1, 2, 7):
+                    next_state = program(checkpoint, extend=amount)
+                    self.assertEqual(next_state['mode'], mode)
+                    self.assertEqual(next_state['history'], checkpoint['history'])
+                    self.assertEqual(next_state['jobs'][0]['number'], 2)
+                with self.assertRaises(ValueError):
+                    program(checkpoint, extend=8)
+                with self.assertRaises(ValueError):
+                    program(checkpoint, mode='exhaustive')

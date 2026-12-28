@@ -300,17 +300,21 @@ def subjects(rows):
 
 def amendment_holds(items):
     """A separate approval per observation cannot settle divergent edits to the same effect."""
-    from audit import action_identity
+    confirmed = {item['key'] for item in items if (item['merge'] or {}).get('confirmation')}
     duplicates = defaultdict(list)
     for item in items:
         for row in item['evidence']:
             if row.get('category') != 'initiative':
-                duplicates[action_identity(row)].append((item['key'],row))
+                duplicates[review_queue.effect_identity(row)].append((item['key'],row))
     held = set()
     for group in duplicates.values():
         if len(group)<2 or not any('originalAction' in row.get('amendment',{}) for _,row in group):
             continue
         keys = {k for k,_ in group}
+        # An independent merge binds all acceptance checks to one edit.
+        # Different remedies still need a decision about the implementation.
+        if len(keys) == 1 and keys <= confirmed and len({review_queue.same_work(r) for _,r in group}) == 1:
+            continue
         if len(keys)>1 or len({(r['fix'],r['acceptance']) for _,r in group})>1:
             held.update(keys)
     return held
@@ -662,6 +666,7 @@ def build(report, project, previous=None, *, match_plan=False, matches=None):
     require(report.get('projectId') in (None, project_id), 'Wrong project')
     from revise import validate_projection
     validate_projection(report)
+    claims = review_queue.checked_index(report)
     old = previous_items(previous, project_id)
     ambiguous = continuity.ambiguities(report)
     if previous:
@@ -741,7 +746,7 @@ def build(report, project, previous=None, *, match_plan=False, matches=None):
         # Validate against the original evidence. An owner decision on a
         # merged item cannot be evaluated against a single unmerged member.
         original={k:[dict(row,backlogKey=k) for row in rows] for k,rows in current.items()}
-        preview=review_queue.reviews(original,questions,subjects,binding_context,content_id,due)
+        preview=review_queue.reviews(original,questions,subjects,binding_context,content_id,due,claims)
         review_queue.verify_merges(confirmed,preview)
     aliases = {name: target for target, group in groups.items() for name in group['from']}
     links = {}
@@ -809,7 +814,7 @@ def build(report, project, previous=None, *, match_plan=False, matches=None):
             item['readyForHandoff']=False
             item['handoffBlockers'].append('Завершите сверку причин')
     unavailable=due | {i['key'] for i in items if INCOMPLETE_MERGE in i['reviewReasons']}
-    reviews=review_queue.attach(items,questions,subjects,binding_context,content_id,unavailable)
+    reviews=review_queue.attach(items,questions,subjects,binding_context,content_id,unavailable,claims)
     for item in items:
         before = old.get(item['key'])
         if item['change'] == 'unchanged' and 'handoffBlockers' in before:

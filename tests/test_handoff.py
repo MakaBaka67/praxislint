@@ -361,6 +361,16 @@ class AddressReview(unittest.TestCase):
                                         results=[dict(refs=['F1.1'], sourceIssues=[issue['key']])])
         board = backlog.build(data, project())
         self.assertEqual(len(board['items']), 2)
+        location, = [r for r in board['handoffReviews'] if r['kind'] == 'location']
+        work, = [r for r in board['handoffReviews'] if r['kind'] == 'work']
+        self.assertNotIn('mergeToken', work)
+        for item in board['items']:
+            self.assertIn(work['ref'], item['reviewRefs'])
+            self.assertEqual(location['ref'] in item['reviewRefs'], item['evidence'][0]['key'] == 'F1.1')
+            self.assertFalse(item['readyForHandoff'])
+        # The issue remains specific to that aspect when the edits differ.
+        second['fix'] = 'guard the preview'
+        board = backlog.build(data, project())
         for item in board['items']:
             held = item['evidence'][0]['key'] == 'F1.1'
             self.assertEqual(bool(item['reviewRefs']), held)
