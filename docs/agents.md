@@ -38,7 +38,7 @@ For 0.9.2, the distribution test checks files and runs the installed CLI in a te
 |---|---|---|
 | Ubuntu | 3.14 | Full deterministic suite, browser selector and distribution / все тесты, браузерный отбор и поставка |
 | Ubuntu | 3.10, 3.11 | Distribution and installer / поставка и установщик |
-| macOS | 3.13 | Distribution and installer / поставка и установщик |
+| macOS 15 Intel | 3.13 | Distribution and installer / поставка и установщик |
 | Windows | 3.12 | Distribution and installer / поставка и установщик |
 
 This table defines the matrix. A green job verifies only that combination and scope. The distribution check covers clean extraction, catalog and references, both skills, temporary Unicode paths, migration from 0.9.0 and 0.9.1, user changes, repeat install, doctor, reports, Drift and removal. Other combinations in 3.10–3.14 are expected to work but are untested unless explicitly reported. Python below 3.10 is unsupported. Git snapshot commands require `git --no-lazy-fetch --version` to succeed. On 3.10 review TOML manually. Native Windows shell examples and full Git workflows have less coverage than the CLI. Use a complete separate WSL environment if necessary.
