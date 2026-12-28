@@ -41,9 +41,9 @@ def question_id(row):
 
 def _citations(source, binding, historical):
     text(source)
-    if not historical:
+    if not historical or historical == 5:
         # Parse a whole observation so a comma does not end the explanation.
-        for address in flow_sources.addresses(source, {}, review=True, binding=binding):
+        for address in flow_sources.addresses(source, {}, review=True, binding=binding, previous=historical == 5):
             if address is not None:
                 yield address
         return
@@ -72,7 +72,7 @@ def cited_addresses(source, *, binding=False, historical=False):
     return tuple(merged)
 
 
-WORK_VERSION = 5
+WORK_VERSION = 6
 
 
 def action_target(row):
@@ -172,7 +172,7 @@ def checked_index(report):
         require(isinstance(row, dict), 'Expected audit check')
         if 'withheldWorkVersion' in row:
             version = row['withheldWorkVersion']
-            require(type(version) is int and version in (2, 3, 4, WORK_VERSION),
+            require(type(version) is int and version in (2, 3, 4, 5, WORK_VERSION),
                     'Unsupported withheld work version. Re-export the original session')
         if any(k in row for k in ('withheldWork', 'withheldEffect', 'withheldWorkVersion')):
             require(row.get('category') == 'question' and row.get('status') in ('UNKNOWN', 'PARTIAL'),
@@ -213,7 +213,7 @@ def withheld(row, claims, *, historical=False):
     """Find lost or inconsistent projection links before offering a merge."""
     anchor = legacy_subject(row)
     key = row.get('key')
-    if row.get('withheldWorkVersion') in (2,3,4):
+    if row.get('withheldWorkVersion') in (2,3,4,5):
         # A historical hash might exclude a valid citation before a time
         # interval in prose. It cannot safely disprove a shared remedy.
         if cited_addresses(row['source'], historical=row['withheldWorkVersion']) != cited_addresses(row['source']):

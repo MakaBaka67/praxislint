@@ -196,3 +196,15 @@ class BriefBinding(unittest.TestCase):
                     notes, report = self.select(state, '11:45')
                     with self.assertRaisesRegex(ValueError, 'Address absent'):
                         brief.build(notes,report,self.project)
+
+    def test_neither_a_label_nor_an_isolated_time_is_a_task_location(self):
+        import handoff
+        from itertools import product
+        for join, separator, example in product((' · ', ' — ', ' ', '\n', '; '),
+                                                 (', ', ',\u00a0', '; ', ' · ', '\n'),
+                                                 ('error at 10:15', 'status unknown', 'в 09:15')):
+            source='src/r.py:4'+join+example+separator+'11:45 UTC, cases.py:9'
+            with self.subTest(source=source):
+                for binding in (True, False):
+                    self.assertEqual(handoff.cited_addresses(source, binding=binding),
+                                     (('cases.py',9,9),('src/r.py',4,4)))

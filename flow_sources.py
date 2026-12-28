@@ -33,7 +33,7 @@ def looks_like_address(item, bounds, *, prose=False):
 REVIEW_SEPARATOR = re.compile(r'[,;·\n]\s*')
 
 
-def addresses(value, bounds, *, review=False, binding=False):
+def addresses(value, bounds, *, review=False, binding=False, previous=False):
     """Yield a range or None per item. Commas in a trailing note are prose."""
     note = False
     separator = REVIEW_SEPARATOR if review else SEPARATOR
@@ -45,11 +45,18 @@ def addresses(value, bounds, *, review=False, binding=False):
         note = False
         while True:
             path, _, suffix = item.partition(':')
+            if review and not previous and (path.isdecimal() or
+                    re.search(r'\s[0-9]{1,2}$', path) and re.match(r'[0-9]{2}\b', suffix)):
+                # A bare clock or a time at the end of a label cannot prove
+                # a file coordinate in an observation without an index.
+                note = True
+                break
             m = LINE.match(suffix) if evidence.safe_path(path) else None
             if not m:
                 yield None
                 if review:
                     # A suffix inside a malformed location is not proof.
+                    note = not previous
                     break
                 # A broken first line must not hide the following address.
                 _, _, rest = suffix.partition(' ')

@@ -522,7 +522,7 @@ def unresolved_remedy(prior, pending, affected):
                     if sites_now == review_queue.cited_addresses(source):
                         # A saved gap does not identify its address parser.
                         # Equal coordinates today need not mean equal old hashes.
-                        if any(sites_now != review_queue.cited_addresses(at, historical=v) for v in (3,4)):
+                        if any(sites_now != review_queue.cited_addresses(at, historical=v) for v in (3,4,5)):
                             return True
                         continue
                 if fix in (None, proposal) and review_queue.overlap(at, source):
