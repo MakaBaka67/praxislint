@@ -100,3 +100,20 @@ class RecheckWork(unittest.TestCase):
         self.assertFalse(item['readyForHandoff'])
         self.assertEqual(board['handoffReviews'][0]['kind'], 'legacy')
         self.assertTrue(run('v2', board, b)['items'][0]['readyForHandoff'])
+
+    def test_portable_positions_follow_the_drift_address(self):
+        for src, dest in (('commands.json#/0', 'commands.json#/1'),
+                          ('src/α:4', 'src/α:8'), ('commands.json#/0', 'commands.json#/0')):
+            for gap in (True, False):
+                a, b = pair()
+                a['profile']['entries'][0]['source'] = src
+                first = run('v1', None, a)
+                prior = run('v2', first) if gap else first
+                b.update(paths=['E7'])
+                b['profile']['entries'][0].update(key='E7', path='E7', source=dest)
+                proof = check(first['items'][0])
+                with self.subTest(src=src, dest=dest, gap=gap):
+                    with self.assertRaisesRegex(ValueError, 'conflicts with acceptance'):
+                        run('v3', prior, b, rechecks=[proof])
+                    b['profile']['entries'][0]['component'] = 'other worker'
+                    self.assertEqual(run('v3', prior, b, rechecks=[proof])['comparison']['fixed'], [proof])

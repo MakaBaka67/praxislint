@@ -200,3 +200,5 @@ For “Missing prior entry”, replay the backlog sequence with this version fro
 Статус changed отражает изменение связанного вопроса nextCheck или состава связей. Перенос ссылки gapAt и правка только описания source сами по себе не меняют статус карточки. Сверяй свидетельства отдельно по questions. Открытый вопрос продолжает блокировать передачу.
 
 Changing only gapAt or source on a linked question leaves the task status unchanged. Compare the evidence in questions separately. An unresolved question still blocks handoff.
+
+Для удержания приёмки используется тот же переносимый адрес, что и в Drift. Добавление команды в начало массива меняет индекс `#/0` на `#/1`, но само по себе не доказывает устранения другой команды или её дефекта. Перенос согласия владельца требует отдельной проверки всех оснований.

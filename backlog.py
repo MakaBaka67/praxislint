@@ -440,7 +440,7 @@ def remedy_inputs(row):
     entries = continuity.entries(row)
     if entries and all(map(continuity.identified, entries)):
         for entry in entries:
-            yield fingerprint([row['scope'], continuity.entry_identity(entry)])
+            yield fingerprint([row['scope'], continuity.entry_address(entry)])
     else:
         yield fingerprint([row['scope'], row['target']])
 
@@ -463,7 +463,7 @@ def acceptance_links(rows):
                  review_queue.same_work(row, version=2)[2],
                  fingerprint(review_queue.effect_identity(row, version=2)))
         for anchor in remedy_inputs(row):
-            yield ('remedy', 'portable', anchor, local, work, effect, action, impact, *prior)
+            yield ('remedy', 'address', anchor, local, work, effect, action, impact, *prior)
 
 
 def open_remedies(current, questions, claims):
@@ -671,7 +671,7 @@ def compare(previous, old, items, current, questions, project, revision, checks,
             affected = {tuple(map(text, array(s))) for s in array(last['subjects'])}
             require(not (active | uncertain).intersection(affected),
                     'An unresolved check conflicts with acceptance')
-            links = [s for s in affected if s[:2]==('remedy','portable')]
+            links = [s for s in affected if s[:2]==('remedy','address')]
             require(all(len(link)==11 for link in links), 'Invalid prior remedy')
             require(not unresolved_remedy(links, pending_work),
                     'An unresolved remedy conflicts with acceptance')
