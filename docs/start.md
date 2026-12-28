@@ -4,9 +4,9 @@
 
 ## Установка
 
-1. Получите локальный архив и сверьте его контрольную сумму с данными из доверенного источника. Распакуйте в новую пустую папку вне проекта. Не используйте копию из проверяемого PR. Откройте терминал в каталоге с README и `praxislint.py`. Нужны Python 3.10 или новее со стандартной библиотекой, для чтения полного снимка Git — поддержка `--no-lazy-fetch`. Для TOML в `map --registrations` нужен Python 3.11 или ручная сверка.
+1. Скачайте [релиз v0.9.0](https://github.com/wbe7/praxislint/releases/tag/v0.9.0). Для CLI и обоих навыков выберите `praxislint.zip`. Архив `praxislint-skills.zip` нужен отдельно, только если вы хотите получить одни навыки. [Сверьте контрольную сумму](../README.md) выбранного файла по `SHA256SUMS` до распаковки. Распакуйте в новую пустую папку вне проекта. Не используйте копию из проверяемого PR. Откройте терминал в каталоге с README и `praxislint.py`. Нужны Python 3.10 или новее со стандартной библиотекой, для чтения полного снимка Git — поддержка `--no-lazy-fetch`. Для TOML в `map --registrations` нужен Python 3.11 или ручная сверка.
 2. Выполните команды ниже в доверенном корне. При любой ошибке остановитесь и проверьте комплект. Первая команда проверяет каталог, вторая сравнивает архив навыков с содержимым этой поставки. В исходном дереве без архива сначала выполните `python3 bundle.py`. Для ручного аудита достаточно корня поставки и [чек-листа](standard.md).
-3. Для навыков распакуйте ZIP в новую приватную папку. В примере для POSIX используется временная папка. Сохраните её путь, пока работаете. Последняя команда должна вывести карточку ARC-001. В ней есть русский текст.
+3. Для навыков распакуйте ZIP в новую приватную папку. Если вы скачали только навыки, проверьте строку `praxislint-skills.zip` в `SHA256SUMS` и начните с команды `kit=$(mktemp -d)` в папке с архивом. В примере для POSIX используется временная папка. Сохраните её путь, пока работаете. Последняя команда должна вывести карточку ARC-001. В ней есть русский текст.
 
 ```sh
 (
@@ -61,9 +61,17 @@ python3 -I "$kit/praxislint-review/scripts/runner.py" explain ARC-001
 
 ### Install and verify
 
-Use the trusted local distribution. Verify the archive checksum against a trusted source before extraction. Extract into a fresh folder outside the project and open a terminal next to the README. Never run a kit supplied by a PR. Use Python 3.10 or newer with the standard library. Local Git snapshot commands need Git with `--no-lazy-fetch`. Review TOML manually on Python 3.10.
+Download `praxislint.zip` and `SHA256SUMS` from [v0.9.0](https://github.com/wbe7/praxislint/releases/tag/v0.9.0) to an empty directory outside the project. The full kit includes both skills. Choose the separate `praxislint-skills.zip` only for a skills-only install. The commands below use the full kit. Never run a kit supplied by a PR. Use Python 3.10 or newer with the standard library. Local Git snapshot commands need Git with `--no-lazy-fetch`. Review TOML manually on Python 3.10.
 
-Run the block below. It stops on errors. Expect `OK: 181 rules` with a digest. The second command checks the skills archive against this distribution and is silent on success. In a source checkout without the ZIP, first run `python3 bundle.py`. For a manual workflow, the source directory and [Standard](standard.md#english) are enough.
+In a POSIX shell, verify the checksum before extracting. On systems without `shasum`, use `sha256sum -c -` after the pipe. Stop if any step fails.
+
+```sh
+grep '  praxislint[.]zip$' SHA256SUMS | shasum -a 256 -c - &&
+python3 -I -m zipfile -e praxislint.zip . &&
+cd praxislint
+```
+
+Run the block below from the extracted directory. It stops on errors. Expect `OK: 181 rules` with a digest. The second command checks the skills archive against this distribution and is silent on success. In a source checkout without the ZIP, first run `python3 bundle.py`. For a manual workflow, the source directory and [Standard](standard.md#english) are enough.
 
 ```sh
 (
@@ -85,22 +93,9 @@ Provide a permitted snapshot, revision, read boundaries, available history and a
 
 > Use PraxisLint to audit this project. What works well, which risks matter most and what should we do first? Prepare a report and tasks for the team in English. Include evidence and limitations.
 
-The default [Standard audit](standard.md#english) follows significant operations and checks 17 areas. With no skills or delegation, follow that guide yourself. The CLI never calls a model. The reviewer reads the snapshot, tests the reasoning against counterexamples and prepares [brief](brief.md) notes in English with `"lang": "en"`. Set `out` to the authorized private directory containing `notes.json` before running these commands. From the trusted root, use the same notes and new private output paths.
+The default [Standard audit](standard.md#english) follows significant operations and checks 17 areas. With no skills or delegation, follow that guide yourself. The CLI never calls a model. The reviewer reads the snapshot, tests the reasoning against counterexamples and prepares [brief](brief.md) notes in English with `"lang": "en"`.
 
-```sh
-(
-set -eC
-test -n "$out"
-test -f "$out/notes.json"
-python3 -I runner.py brief < "$out/notes.json" > "$out/report.json"
-python3 -I runner.py brief --markdown < "$out/notes.json" > "$out/report.md"
-python3 -I runner.py brief --html < "$out/notes.json" > "$out/report.html"
-)
-```
-
-In the installed review skill directory replace `python3 -I runner.py` with `python3 -I scripts/runner.py`. Check each report for the same findings, evidence, proposed tasks and gaps.
-
-Here is a small example of `notes.json` for a single operation. Try it in a fresh directory before preparing your own notes. The example leaves recovery open and proposes no fix. In a Standard audit cover all 17 areas and explain exclusions.
+To try the workflow, save the example below as `notes.json` in a fresh private directory outside the project. The example leaves recovery open and proposes no fix. In a Standard audit cover all 17 areas and explain exclusions.
 
 ```json
 {
@@ -121,6 +116,31 @@ Here is a small example of `notes.json` for a single operation. Try it in a fres
   "roadmap": {"next": [], "later": []}
 }
 ```
+
+From the trusted kit root, set `out` to the absolute path of that directory and use new output paths.
+
+```sh
+(
+set -eC
+test -n "$out"
+test -f "$out/notes.json"
+python3 -I runner.py brief < "$out/notes.json" > "$out/report.json"
+python3 -I runner.py brief --markdown < "$out/notes.json" > "$out/report.md"
+python3 -I runner.py brief --html < "$out/notes.json" > "$out/report.html"
+)
+```
+
+In the installed review skill directory replace `python3 -I runner.py` with `python3 -I scripts/runner.py`. Check each report for the same findings, evidence, proposed tasks and gaps.
+
+### Try these requests
+
+- **Quick** — “Compare this small PR to its agreed base. Which caller can see a new failure? Show the before and after behavior.”
+- **Focused** — “Assess all twelve factors of the Twelve-Factor App for this service. Which ones need runtime evidence?”
+- **Exhaustive** — “Audit every applicable practice across the agreed map. Revisit missing inputs and save unfinished checks if the budget runs out.”
+- **Roadmap** — “Order the reviewed tasks by risk and dependencies. What can wait, and when should we reconsider?”
+- **Recheck and Drift** — “Verify the fix against its original acceptance criteria. Compare prior commitments and separate regressions from missing evidence.”
+
+An AI reviewer can miss applicable practices or misinterpret context. Reviews may differ. Completing a program cannot guarantee that every defect was found. Check the sources and refine proposed tasks before deciding what to accept. A `SAMPLE` report describes the supplied notes only. For program coverage inspect the checked objects, exclusions, remaining queue and evidence gaps. Check independent review and `readyForHandoff` in the backlog before forwarding any task.
 
 ### Other requests and limits
 

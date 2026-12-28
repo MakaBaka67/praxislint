@@ -6,7 +6,7 @@ import re
 from tempfile import NamedTemporaryFile
 from zipfile import ZipFile, ZipInfo
 
-from praxislint import CASE_FIELDS, CASE_TITLES, guidance, ROOT, CAT, LEVELS, VERSION, digest, expand_events, load
+from praxislint import CASE_FIELDS, CASE_TITLES, guidance, ROOT, CAT, LEVELS, PRODUCT_VERSION, VERSION, digest, expand_events, load
 
 
 INIT = 'praxislint-init'
@@ -40,7 +40,7 @@ def references(sources, rules, heading):
         for event in row['events'].split(','):
             events[event].append(key)
 
-    index = [f'# PraxisLint {VERSION} · {len(rules)} ID · {digest()}',
+    index = [f'# PraxisLint {PRODUCT_VERSION} · Каталог {VERSION} · {len(rules)} ID · {digest()}',
              '[Уровни](policy.md) · [Условия](profile.md) · [Замены ID](mapping.tsv)',
              'Ищи по фактам и событиям во всех разделах. Учитывай также * (всегда) '
              'и - (без ограничения события). Для неизвестных проверь возможные варианты. '

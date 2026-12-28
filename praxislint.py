@@ -10,7 +10,8 @@ from tempfile import NamedTemporaryFile
 
 ROOT = Path(__file__).resolve().parent
 CAT = ROOT / 'catalog'
-VERSION = '0.2'
+PRODUCT_VERSION = '0.9.0'
+VERSION = '0.2'  # Catalog edition, part of the digest and ID history.
 LEVELS = ('must', 'should', 'may')
 KINDS = ('product', 'change', 'agent', 'maturity')
 FIELDS = ['id', 'area', *LEVELS, 'requirement', 'check', 'sources', 'kind', 'events']
@@ -295,7 +296,7 @@ def render():
     marker = '/*CATALOG*/'
     if template.count(marker) != 1:
         raise ValueError('Expected exactly one catalog marker')
-    return template.replace(marker, payload.replace('<', r'\u003c'))
+    return template.replace('{{PRODUCT_VERSION}}', PRODUCT_VERSION).replace(marker, payload.replace('<', r'\u003c'))
 
 
 def build():
@@ -315,7 +316,7 @@ REVIEW_COMMANDS = (
 
 def review_main():
     if sys.argv[1:] in (['-h'], ['--help']):
-        print('PraxisLint review · runner.py COMMAND [OPTIONS]')
+        print(f'PraxisLint {PRODUCT_VERSION} review · runner.py COMMAND [OPTIONS]')
         print('Run runner.py COMMAND --help for command options.')
         print(' '.join(REVIEW_COMMANDS))
         return
@@ -325,7 +326,7 @@ def review_main():
 
 
 def main(*, review=False):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=f'PraxisLint {PRODUCT_VERSION} · Catalog {VERSION}')
     actions = parser.add_subparsers(dest='action', required=True)
     if not review:
         for name in ('check','build','plan','report'):

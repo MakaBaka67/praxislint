@@ -1,42 +1,30 @@
-# Локальный кандидат · Local candidate
+# PraxisLint v0.9.0 · 2026-12-28
 
-Номер выпуска не назначен. Ревизия поставки записана в REVISION. Редакция каталога 0.2 и идентификаторы сохранены. Лицензия Apache-2.0. Инструкции по [установке, обновлению и удалению](docs/start.md).
+Первый публичный релиз с известными ограничениями. [Скачать](https://github.com/wbe7/praxislint/releases/tag/v0.9.0) · [Установка и обновление](docs/start.md) · [English](#english)
 
-## Изменения
+Версия продукта указана в справке CLI. В `praxislint.zip` файл `REVISION` содержит SHA коммита. Редакция каталога 0.2 и идентификаторы сохранены. Лицензия [Apache-2.0](LICENSE).
 
-- При пересечении наборов входов сверяйте общую правку до передачи. Пересоберите бэклог из исходных данных, если раньше такая правка получила несколько допусков.
-- Check shared changes across overlapping input sets before handoff. Rebuild the backlog from the original data if the same change was previously approved twice.
+## Что входит в выпуск
 
-- При повторной приёмке сверяйте правку также по другим правилам. Совместимый audit и program приостанавливают выводы при несогласованных признаках и окнах.
+- [Quick](docs/quick.md) сравнивает два снимка изменения. [Standard](docs/standard.md) проводит проверяющего по существенным операциям и 17 направлениям. Для отдельной темы есть Focused, в том числе [Twelve-Factor App](docs/factors.md).
+- Deep, Full и [Exhaustive](docs/expected.md) позволяют управлять глубиной и покрытием. Для Exhaustive сначала сверьте план по объектам. Команда `program` сохраняет очередь, ответы и остаток. Для самостоятельной работы доступны групповые ответы `--solo`.
+- [Brief](docs/brief.md) оформляет наблюдения в JSON, Markdown и автономный HTML. [Бэклог](docs/backlog.md) связывает причины и проверенные задачи. [Дорожная карта](docs/roadmap.md) показывает порядок работы и условия возврата к отложенным решениям.
+- [Drift](docs/drift.md) сравнивает обязательства между ревизиями, в том числе выполненные без задач. [Повторная проверка](docs/matching.md) сопоставляет исправления с критериями приёмки.
 
-- Для максимально глубокого аудита выберите Exhaustive. Продолжайте сохранённую очередь в пределах полномочий. Сверьте [окна событий](docs/program.md), в том числе при поздних требованиях.
-- [Передача](docs/backlog.md) учитывает одну правку с разными проверками. Спорное улучшение из старого отчёта требует повторного экспорта и сверки. В [Drift](docs/drift.md) пробел рядом с опровержением на прежней ревизии не восстанавливает основание для сравнения.
+## Если вы пользовались предыдущими сборками
 
-- При неоднозначном входе сверьте исходную карту до переноса решения или подтверждения исправления. После противоречия на той же ревизии [Drift](docs/drift.md) требует нового основания. Поздние обязательства попадают в ведомость Exhaustive даже при неизвестной применимости. Приостановленная правка удерживает свой дубль. В Markdown переносы строк внутри полей показаны как `\n`.
+Сохраните исходную поставку, входные данные и сессии. Работайте с копиями. Не объединяйте сеансы разных версий. При смене ревизии, карты или политики начните новый аудит.
 
-- Новое решение владельца по задаче B требует сверки объекта. Запишите `scope` из `ownerScope` только после подтверждения. См. [переход со старых данных](docs/backlog.md). Одинаковая работа по разным правилам удерживается до независимой сверки. Проверьте каждое проявление после объединения.
-- [Brief](docs/brief.md) проверяет полный адрес и сохраняет прежнюю причину при позднем обязательстве. Для старого `ref` повторите экспорт и выберите новую ссылку после сверки компонента и основания. Перепроверьте условия и все зарегистрированные цели [обязательств](docs/expected.md).
+- **Передача задач.** При пересечении наборов входов сверяйте общую правку один раз с сохранением всех условий приёмки. Если раньше такая правка получила несколько допусков, пересоберите бэклог из исходных данных. Приостановленная правка удерживает и свой дубль. Спорное улучшение из старого отчёта требует повторного экспорта и независимой сверки. Сверьте проявления по другим правилам до закрытия.
+- **Идентичность.** При неоднозначном входе проверьте карту, компонент, основание и полный адрес до выбора нового `ref`. Для нового решения владельца по задаче B переносите `ownerScope` в `scope` только после подтверждения объекта. См. [переход со старых данных](docs/backlog.md).
+- **История.** Новые экспорты включают авторские черновики в `causeIndex`. Храните их приватно. Для истории добавьте `--previous` в `brief`. Совпадения номера недостаточно для связи. Экспорт Exhaustive без `expected` требует прежнего комплекта.
+- **Охват.** Проверьте [окна событий](docs/program.md), включая поздние требования и неизвестную применимость. Для обязательных процедур используйте `program --mandates`. Противоречивые признаки и окна приостанавливают вывод. Старый результат не подтверждает дополнительное покрытие.
+- **Сравнение.** Drift требует сверки при изменении хеша каталога. После противоречия на одной ревизии понадобится новое основание, даже если в старых данных рядом был пробел. При переименовании объекта или пропаже источника нужна ручная проверка.
+- **Входные данные.** Исправлены пакетный ввод `program --solo`, импорт индекса со счётчиком скрытых имён и фильтрация имён в истории. При `redacted` уточните границы выборки. Адреса строк в цепочках и `locate` следуют Git по LF. Старые курсоры поиска отклоняются. Создайте новую карту и проверьте имена файлов в старых отчётах перед передачей.
 
-- [Brief](docs/brief.md) связывает причины, предложения и проверенные задачи. Новые экспорты включают авторские черновики в causeIndex. Храните их приватно. Старые заметки читаются, связь по совпадению номера не устанавливается. Для истории добавьте --previous. Независимые ответы и решения владельца по-прежнему нужны отдельно.
-- Для [обязательных проверок](docs/expected.md) есть program --mandates. Перед завершением сверьте регламенты и поздние требования. Сохраняйте прежние сессии с их версией поставки. Старые результаты не подтверждают дополнительное покрытие.
+## Как попробовать Exhaustive
 
-- Исправлены пакетный ввод `program --solo`, импорт индекса со счётчиком скрытых имён и фильтрация имён в истории. Сопоставление строк в цепочках и `locate` следует адресам Git по LF. Старые курсоры поиска отклоняются. Храните исходный комплект рядом с незавершённым сеансом. Для повторной проверки скрытых путей и адресов начните с новой карты. Не передавайте прежние отчёты без проверки имён файлов.
-
-- [Quick](docs/quick.md) остаётся проверкой одного изменения. [Standard](docs/standard.md) начинает с операций и 17 направлений. Для отдельного запроса есть [12 факторов](docs/factors.md).
-- В новом Exhaustive проверяйте [план по объектам](docs/expected.md) до запуска. При работе без делегирования доступны групповые ответы --solo. Адреса и решение по каждому объекту сохраняются в экспорте. Очередь и результат проверки различаются.
-- [Brief](docs/brief.md) оформляет наблюдения инженера в JSON, Markdown и автономный HTML. [Drift](docs/drift.md) сравнивает обязательства, включая выполненные без задач.
-- Карта исключает потенциально чувствительные имена и метки. Счётчик redacted требует уточнить границы доступной выборки.
-
-## Примеры запросов
-
-| Режим | Запрос | Пример данных |
-|---|---|---|
-| Quick | Сравни этот PR с указанной базой. Что сломается у вызывающей стороны? | [Изменение](tests/fixtures/dispatch/change.diff) |
-| Standard | Проведи аудит проекта. Что сохранить и какие первые задачи обоснованы? | [Записи инженера](examples/brief.json) |
-| Exhaustive | Выполни всю доступную программу. Покажи проверки объектов, сценарии отказа, неизвестное и остаток. | [Карта](examples/exhaustive.json) |
-| Drift | Какие обязательства выполняются по-прежнему и что нужно подтвердить заново? | [Раньше](examples/drift-before.json) и [теперь](examples/drift-after.json) |
-
-Для учебной карты без репозитория проверьте первую волну и паузу в новой временной папке. Пример не содержит готовых ответов. Для реального Git-снимка добавьте --repo в preview и старт. Продолжайте по [программе](docs/program.md).
+Для учебной карты без репозитория проверьте первую волну и паузу в новой временной папке. Пример не содержит готовых ответов. Для реального Git-снимка добавьте `--repo "$repo"` при предварительном просмотре и запуске. Продолжайте по [программе](docs/program.md).
 
 ```sh
 out=$(mktemp -d) || exit 1
@@ -50,11 +38,13 @@ python3 praxislint.py program --export < "$out/paused.json" > "$out/partial.json
 
 Это локальный инструмент статической проверки. Инженер отвечает за смысл свидетельств, сопоставление обязательств и проверку адресов. Карта подсказывает возможные входы. Регистрации времени исполнения, внешние системы и отфильтрованные данные требуют отдельной проверки. Фильтры не гарантируют обезличивания. Обрабатывайте только разрешённый снимок, проверяйте данные перед передачей. Без независимой сверки предложения нельзя автоматически передавать как утверждённые задачи. Ни статус завершения, ни число строк не гарантируют выявления всех дефектов.
 
-Сохраняйте старый комплект и входные файлы. Не объединяйте сеансы разных версий. Запускайте новый аудит при смене ревизии, карты или политики. Экспорт Exhaustive без expected требует прежнего комплекта. Drift использует хеш всего каталога и требует сверки при его изменении. Переименование объекта или пропажа источника требуют проверки человеком.
-
-Для запуска нужен синтаксис Python 3.10+, для чтения снимка нужен Git с --no-lazy-fetch. Испытания ограничены локальной средой macOS. Поддержка всех версий Python, ОС, оболочек, средств установки и автоматического запуска агентами не установлена. Сборка из доверенного Git-репозитория командой `python3 release.py /path/to/new-directory` берёт только последний локальный коммит, игнорирует незакоммиченные правки и создаёт два архива с SHA256SUMS.
+Для запуска нужен Python 3.10+, для чтения снимка нужен Git с `--no-lazy-fetch`. Испытания ограничены локальной средой macOS. Поддержка всех версий Python, ОС, оболочек, средств установки и автоматического запуска агентами не установлена. Сборка из доверенного Git-репозитория командой `python3 release.py /path/to/new-directory` берёт только последний локальный коммит, игнорирует незакоммиченные правки и создаёт два архива с SHA256SUMS.
 
 ## English
+
+PraxisLint v0.9.0 is the first public release. The product version and catalog edition (0.2) are separate. See [installation and examples](docs/start.md#english). The full kit includes the release commit in `REVISION`.
+
+If upgrading an earlier build, check shared changes across overlapping inputs before handoff. Rebuild the backlog from the original data if a change was approved twice. During recheck, test all related criteria across rules.
 
 Choose Exhaustive for the deepest possible audit. Continue across batches within authorized limits. Check conflicting event windows, including late obligations. Review the same proposed edit once and keep all its acceptance checks. Re-export old sessions to resolve disputed improvements. Rebuild Drift from the original reports when conflicting evidence and gaps coexist on the reference revision.
 
@@ -62,8 +52,8 @@ Resolve ambiguous inputs before carrying decisions or accepting repairs. Drift n
 
 Re-export old program states on copies. Verify the component, contract and full source address before choosing a new task reference. A late obligation can suspend an observation while preserving its history. Identical work across rules requires independent review. For new owner decisions on B items, record `scope` from the reviewed item's `ownerScope` only after explicit approval. Check `lane`, `reviewReasons` and `readyForHandoff` before using the result.
 
-The local correction fixes solo packet input, redacted evidence imports and path filtering in history. Trace addresses and search use Git line numbers. Restart searches with a new cursor. Retain the original kit with its sessions. Regenerate maps before reassessing filtered paths or addresses, and check earlier reports for sensitive filenames before sharing.
+This release fixes solo packet input, redacted evidence imports and path filtering in history. Trace addresses and search use Git line numbers. Restart searches with a new cursor. Retain the original kit with its sessions. Regenerate maps before reassessing filtered paths or addresses, and check earlier reports for sensitive filenames before sharing.
 
-Use the [English start](docs/start.md#english) for installation, updates and requests. This local candidate keeps catalog edition 0.2. Find its commit in REVISION. Quick reviews one change. Standard covers significant operations and 17 areas. Exhaustive tracks expected checks by object. Brief renders your observations, and Drift compares prior commitments including positive evidence.
+Quick reviews one change. Standard covers significant operations and 17 areas. Exhaustive tracks expected checks by object. Brief renders your observations, and Drift compares prior commitments including positive evidence.
 
-Catalog text, advanced protocols and some CLI output remain in Russian. Static discovery can miss inputs. Filters cannot guarantee redaction. Keep reports private and verify addresses, exclusions, prior identities and task proposals independently. Retain the old kit for earlier sessions. Reassess after changes to project, map or policy. Local tests do not establish support for other platforms, runtimes or agent integrations.
+Catalog text, advanced protocols and some CLI output remain in Russian. Static discovery can miss inputs. AI reviewers can miss applicable practices or misread context. Independent reviews may differ, and proposed tasks can need refinement. Engineers decide which recommendations to accept. Filters cannot guarantee redaction. Keep reports private and verify addresses, exclusions, prior identities and task proposals independently. Retain the old kit for earlier sessions. Reassess after changes to project, map or policy. Local tests do not establish support for other platforms, runtimes or agent integrations.

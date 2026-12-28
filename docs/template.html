@@ -115,7 +115,7 @@ footer{margin-top:14px;overflow-wrap:anywhere}
 <main>
 <a class="skip" href="#q">К фильтрам</a>
 <header>
- <div><span>PRAXISLINT　/　0.2　/　ПРОЕКТ</span>
+ <div><span>PRAXISLINT {{PRODUCT_VERSION}}　/　КАТАЛОГ 0.2</span>
  <h1>Каталог инженерных практик</h1>
  <p>Выберите сценарий и событие, чтобы составить план проверки. Результаты аудита фиксируйте отдельно.</p></div>
  <aside><b id="total"></b>правил в каталоге</aside>
@@ -164,7 +164,7 @@ footer{margin-top:14px;overflow-wrap:anywhere}
  <tbody id="rows"></tbody>
 </table>
 <div id="empty" hidden>Нет совпадений. Измените фильтры.</div>
-<footer><small>PraxisLint 0.2 · SHA-256 <code id="digest"></code></small></footer>
+<footer><small>Каталог 0.2 · SHA-256 <code id="digest"></code></small></footer>
 </main>
 <script>
 'use strict';
@@ -372,7 +372,7 @@ function validate(data){
   Object.keys(facts).every(k=>v[k]===null||typeof v[k]==='boolean');
  const available=(id,v)=>Array.from($(id).options).some(o=>o.value===v);
  if(!object(data)||data.version!==version||data.digest!==digest)
-  throw Error('Нужна выгрузка PraxisLint 0.2 с тем же хешем каталога.');
+  throw Error('Нужна выгрузка каталога PraxisLint 0.2 с тем же хешем каталога.');
  if(!object(data.history)||Object.keys(data.history).length!==Object.keys(replacements).length||
     Object.entries(replacements).some(([id,ids])=>!Array.isArray(data.history[id])||
       data.history[id].length!==ids.length||ids.some((v,i)=>data.history[id][i]!==v)))
