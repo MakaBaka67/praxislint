@@ -1,97 +1,70 @@
 # PraxisLint
 
-*Engineering quality is not a state. It's a continuous practice.*
+**A linter for engineering practices, not just code.**  ·  [Русская версия](README.ru.md)
 
-PraxisLint помогает инженерам оценивать и улучшать практики разработки. Начните с небольшого PR или пройдите весь проект от точек входа до результата. Узнайте, что стоит сохранить, где риск выше всего и как проверить эффект исправления.
+[![Release](https://img.shields.io/badge/release-v0.9.1-08796d)](https://github.com/wbe7/praxislint/releases/tag/v0.9.1)
+[![Python](https://img.shields.io/badge/Python-3.10%E2%80%933.14-285778)](docs/agents.md)
+[![License](https://img.shields.io/badge/license-Apache--2.0-505969)](LICENSE)
+[![Compatibility](https://github.com/wbe7/praxislint/actions/workflows/compatibility.yml/badge.svg?branch=main)](https://github.com/wbe7/praxislint/actions/workflows/compatibility.yml)
 
-Инженер или AI-агент читает код и проверяет выводы. Локальный CLI подбирает практики по известным фактам, ведёт очередь проверок, собирает отчёт и помогает сравнить ревизии. Сам CLI не вызывает модель. Менять проект или CI для аудита не требуется.
+A store accepts one order. Its warehouse reserves stock twice. Would your review catch the gap between a database commit and a queue acknowledgement?
 
-**[Start in English](docs/start.md#english)** · Review a PR or audit a project, turn evidence into a prioritized plan and verify fixes. The English guide covers installation, skills and reporting. The catalog and detailed protocols remain in Russian.
+PraxisLint helps you or your AI agent trace the effect across components, decide which practices apply and turn evidence into a prioritized plan. Recheck fixes and spot regressions on the next revision.
 
-[Скачать v0.9.0 / Download](https://github.com/wbe7/praxislint/releases/tag/v0.9.0) · [Изменения / Changes](CHANGES.md) · Каталог 0.2 · 181 правило · 17 направлений · [Apache-2.0](LICENSE)
+**[Read the sample audit](examples/orders/report.en.md)** · [Download v0.9.1](https://github.com/wbe7/praxislint/releases/tag/v0.9.1) · [Install guide](docs/start.md#english)
 
-## Первый отчёт за несколько команд
+## Get started
 
-Скачайте [praxislint.zip](https://github.com/wbe7/praxislint/releases/download/v0.9.0/praxislint.zip) и [SHA256SUMS](https://github.com/wbe7/praxislint/releases/download/v0.9.0/SHA256SUMS) в пустую папку вне проверяемого проекта. Навыки уже внутри. Нужны Python 3.10+ и стандартная библиотека. Выполните в этой папке в POSIX-оболочке. Если проверка суммы не прошла, остановитесь.
+[Verify and extract the full kit](docs/start.md#english) outside your project. In its `praxislint` directory, run these commands with Python 3.10+.
 
 ```sh
-(
-set -e
-grep '  praxislint[.]zip$' SHA256SUMS | shasum -a 256 -c -
-python3 -I -m zipfile -e praxislint.zip .
-cd praxislint
-python3 praxislint.py check
-python3 praxislint.py brief --markdown < examples/brief.json
-)
+python3 praxislint.py install --agent codex
+python3 praxislint.py doctor
 ```
 
-В Linux без `shasum` используйте `sha256sum -c -` после `|`. Ожидайте `OK: 181 rules`, хеш каталога и отчёт по [учебному примеру](tests/fixtures/dispatch). После потери ответа принтер может выдать второй пропуск. В задаче T1 посмотрите, как предотвратить повтор печати и сохранить безопасный повтор чтения статуса. Метка `SAMPLE` означает, что отчёт собран из готовых наблюдений и не подтверждает покрытие проекта.
+Open a new Codex session in your project. Choose an authorized commit and ask for a read-only review.
 
-## Первый аудит
+> Use $praxislint-review for a Standard audit of this commit. Trace the main operation. What should we keep, what could fail and what should we fix first? Cite the evidence and gaps. Write the report in English.
 
-[Подключите навыки](docs/start.md) и укажите агенту распакованный `praxislint-review/SKILL.md`. Без агента следуйте [Standard](docs/standard.md). Задайте разрешённую ревизию, границы чтения и приватную папку для отчёта вне проекта. Работайте без запуска кода проекта, сетевых запросов и правок в репозитории. Не передавайте секреты.
+[Windows PowerShell](docs/start.md#windows) · [Other agents](docs/agents.md) · [Try it without AI](docs/start.md#offline) · [Update or uninstall](docs/start.md#maintenance)
 
-> Проведи комплексный инженерный аудит проекта с PraxisLint. Проследи основную операцию до результата. Что сохранить, где самый дорогой риск и с чего начать? Подготовь отчёт и задачи для команды. Укажи свидетельства, ограничения и условия пересмотра отложенных решений.
-
-## Как выбрать глубину
-
-| Что нужно / Goal | С чего начать / Route |
+| Choose | When you want to… |
 |---|---|
-| Подключение / Team setup | [Установка, обновление и удаление](docs/start.md) · `$praxislint-init` по явному запросу / explicit request |
-| План или самопроверка / Plan or self-check | [Границы работы](docs/routing.md) · критерии до правки, эффект после / acceptance and outcome |
-| PR или MR / Change review | [Quick](docs/quick.md) · один проверяющий, только diff и прямой эффект / one reviewer, diff and direct effects |
-| Аудит проекта / Project audit | [Standard](docs/standard.md) · существенные операции и 17 направлений / significant operations and 17 areas |
-| Одна тема / Focused | [Указанная граница и зависимости](docs/routing.md) · [Twelve-Factor App I–XII](docs/factors.md) |
-| Глубокий аудит / Deep audit | [Deep](docs/advanced.md) · все направления, выборка по риску / risk-based sampling across all areas |
-| Полный аудит или полный отчёт / Full audit or full report | [Full](docs/program.md) · группы практик, входы и сверка / practice groups, entries and review |
-| Максимально глубокий, исчерпывающий аудит / Deepest possible audit, check everything applicable | [Exhaustive](docs/expected.md) · согласованная карта, независимая сверка, повторные проходы и остаток / agreed map, independent checks, revisits and gaps |
-| Проверка изменений / Recheck | [Drift](docs/drift.md) для обязательств и [сверка причин](docs/matching.md) для задач / commitments and tasks |
-| Отчёт и приоритеты / Report and priorities | [brief](docs/brief.md) · [бэклог](docs/backlog.md) · [дорожная карта](docs/roadmap.md) |
+| [Quick](docs/quick.md) | Review a PR against its agreed base and trace new effects. |
+| [Standard](docs/standard.md#english) | Audit significant operations across 17 engineering areas. |
+| [Exhaustive](docs/expected.md) | Work through the agreed map, revisit gaps and track the remaining checks. |
 
-По умолчанию аудит проекта идёт в Standard. Если исчерпан лимит, сохраните очередь и покажите фактический охват. При обновлении [сверьте прежние ссылки и решения владельца](CHANGES.md).
+## From evidence to a working fix
 
-## Примеры запросов
+**Assessment → Improvement → Preservation**<br>
+Audit → Prioritize → Fix → Verify → Re-audit
 
-- **Quick.** «Проверь только новые проблемы PR от согласованной базы до текущей ревизии. Сверь прямой эффект и связанные инструкции». Без базы новизна неизвестна.
-- **Focused.** «Проверь сервис по всем 12 принципам Twelve-Factor App. Что подтверждено для каждой роли, где риски и что проверить дальше?»
-- **Exhaustive.** «Проведи максимально глубокий аудит. Пройди всю согласованную карту, найди пропущенные входы. Покажи результаты по объектам, пробелы, задачи и дорожную карту. При достижении лимита сохрани очередь». [Пример самостоятельного прохода](docs/expected.md).
-- **Roadmap.** «Составь план улучшений из проверенных задач. Что сделать первым и почему? Укажи зависимости и условия возврата к отложенным работам».
-- **Drift.** «Повторно проверь ранее подтверждённые обязательства на новой ревизии. Отдели регрессии от пропавших свидетельств. Сверь исправления с прежней приёмкой». [Пример двух снимков](docs/drift.md).
+[![HTML report for a synthetic order service](docs/images/report-en.png)](examples/orders/report.en.md)
 
-## Что делает CLI
+In [Parcel Desk](examples/orders/), retrying the HTTP request is safe. Replaying the queue message reserves another two units. See the [acceptance check](examples/orders/report.en.md#t1--p1), [twelve factors](examples/orders/factors.md) and [second revision](examples/orders/next.txt). The fix holds, but a release check has disappeared. [Drift](examples/orders/drift.json) captures both changes.
 
-Команды запускайте из доверенного корня. Для проверки на учебных данных не требуется доступ к другому проекту.
+<details>
+<summary>Browse 181 practices in the offline catalog</summary>
 
-```sh
-python3 praxislint.py explain ARC-001 --plan < examples/plan.json
-python3 praxislint.py explain REL-006 --plan < examples/obligations.json
-python3 praxislint.py drift --project examples/project.json --previous examples/drift-before.json < examples/drift-after.json
-```
+Open <code>catalog.html</code> locally. Choose a scenario and inspect how the evidence changes the suggested checks. Export annotations privately before closing the tab.
 
-Первый пример объясняет отбор по операциям. Во втором локальный договор усиливает практику для конкретного объекта. Третий показывает, как изменилось выполнение обязательств. CLI проверяет форму данных. Вывод о причинах и эффекте требует проверки первоисточника.
+![Interactive catalog with the data cleanup scenario](docs/images/catalog.png)
 
-## От находки до повторной проверки
+</details>
 
-1. Сверьте адрес, требование, наблюдаемый эффект и контрпример. Неизвестную применимость и нехватку свидетельств оставьте открытыми. В отчёте по программе проверьте, какие объекты изучены, что исключено и что осталось в очереди.
-2. Сопоставьте одну причину с [задачей](docs/backlog.md). Укажите минимальную правку и условия приёмки. Для общей правки сохраните проверки всех затронутых путей. Перед передачей проверьте независимую сверку и `readyForHandoff`. Перенос в трекер требует отдельного решения.
-3. Составьте [план](docs/roadmap.md). После исправления сначала зафиксируйте выводы на новой ревизии, затем сверьте критерии задачи и сравните обязательства через [Drift](docs/drift.md). Исчезновение строки из выборки не подтверждает исправление.
+## Where it works
 
-**Ограничения AI-анализа.** Агент может пропустить применимую практику, неверно понять контекст или предложить задачу, которую нужно уточнить. Независимые аудиты могут различаться. Даже завершённая программа не гарантирует обнаружения всех дефектов. Инженер проверяет основания и решает, какие рекомендации принять.
+| Environment | Scope |
+|---|---|
+| Python 3.10–3.14 | Standard library. Git with `--no-lazy-fetch` for local committed snapshots. |
+| Ubuntu · macOS · Windows | [Selected CI combinations and limits](docs/agents.md#platforms). |
+| Codex · Claude Code | Both skills discovered in isolated local sessions. |
+| OpenClaw · Cursor · Gemini CLI | Documented paths and local kit checks. [Agent setup](docs/agents.md). |
 
-[Справочник CLI](docs/usage.md) · [Команды и границы среды](docs/runtime.md) · [Формат задачи](docs/report.md)
+The CLI runs locally without an API key. Your agent may send context to its provider. Confirm permissions before opening private code. The catalog, rule cards and some advanced protocols are in Russian.
 
-## Как читать каталог
+AI reviewers can miss practices, misinterpret context or disagree. A finished checklist cannot guarantee all defects were found. Engineers verify evidence, refine tasks and decide what to accept.
 
-Откройте [catalog.html](catalog.html) локально. Данные встроены. Сравните сценарии «Локальный скрипт» и «Очистка данных». Введите `fact:http` для поиска по условию. В примерах остальные факты ложны, в режиме «Нет данных» они неизвестны. Комментарии общие для сценариев. Перед закрытием страницы сохраните JSON в приватном месте. Импорт требует совпадения редакции, хеша и истории ID.
+[Everyday workflows & FAQ](docs/guide.md) · [All modes](docs/guide.md#modes) · [Changes](CHANGES.md) · [Sources](docs/sources.md) · [Contributing](CONTRIBUTING.md) · [Apache-2.0](LICENSE)
 
-Для ARC-001 при подтверждённой внешней границе действует SHOULD. При неизвестной критичности возможен MUST. Уровень практики, тяжесть последствий и решение о выпуске оцениваются отдельно. Для продукта, изменения, действий агента и зрелости команды ведите разные итоги. Не распространяйте вывод на другие операции. При неполной истории отсутствие события не доказано.
-
-[Правила](catalog/rules.tsv) · [Масштабы](catalog/scopes.tsv) · [Профиль и события](docs/profile.md) · [Источники и границы](docs/sources.md) · [Изменения каталога 0.2](docs/review-0.2.md)
-
-## Для сопровождающих
-
-[Как предложить изменение](CONTRIBUTING.md) · [Редакционный стандарт](docs/authoring.md) · [Калибровка](docs/calibration.md)
-
-Отдельные учебные инструменты доступны для [слепых примеров](docs/benchmark.md), [испытаний на репозиториях](docs/trials.md), [передачи результатов](docs/transitions.md) и [повторных испытаний](docs/series.md). Они не входят в обычный аудит. Выборка не доказывает отсутствие всех дефектов или превосходство методики.
-
-Лицензия распространяется на оригинальные материалы и код проекта. Внешние публикации принадлежат их авторам.
+*Engineering quality is not a state. It's a continuous practice.*

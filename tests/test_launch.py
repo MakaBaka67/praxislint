@@ -73,7 +73,7 @@ class ReviewLaunch(unittest.TestCase):
         self.assertFalse(list(self.root.rglob('catalog.html')))
 
     def test_missing_runtime_gives_a_setup_error(self):
-        template = bundle.ROOT / 'skills' / bundle.REVIEW / 'scripts' / 'runner.py'
+        template = bundle.ROOT / 'skill-templates' / bundle.REVIEW / 'scripts' / 'runner.py'
         for entry in (self.source_runner, self.skill_runner, template):
             if entry != template:
                 (entry.parent / 'praxislint.py').unlink()

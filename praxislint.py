@@ -10,7 +10,7 @@ from tempfile import NamedTemporaryFile
 
 ROOT = Path(__file__).resolve().parent
 CAT = ROOT / 'catalog'
-PRODUCT_VERSION = '0.9.0'
+PRODUCT_VERSION = '0.9.1'
 VERSION = '0.2'  # Catalog edition, part of the digest and ID history.
 LEVELS = ('must', 'should', 'may')
 KINDS = ('product', 'change', 'agent', 'maturity')
@@ -326,7 +326,9 @@ def review_main():
 
 
 def main(*, review=False):
-    parser = argparse.ArgumentParser(description=f'PraxisLint {PRODUCT_VERSION} · Catalog {VERSION}')
+    parser = argparse.ArgumentParser(
+        description=f'PraxisLint {PRODUCT_VERSION} · Catalog {VERSION}',
+        epilog=None if review else 'Skills: install, doctor, update, uninstall. Run COMMAND --help or --version.')
     actions = parser.add_subparsers(dest='action', required=True)
     if not review:
         for name in ('check','build','plan','report'):
@@ -418,4 +420,10 @@ def main(*, review=False):
 
 
 if __name__ == '__main__':
-    main()
+    if sys.argv[1:] == ['--version']:
+        print(f'PraxisLint {PRODUCT_VERSION} · Catalog {VERSION}')
+    elif sys.argv[1:2] and sys.argv[1] in ('install', 'update', 'doctor', 'uninstall'):
+        from manage import main as manage_skills
+        raise SystemExit(manage_skills())
+    else:
+        main()

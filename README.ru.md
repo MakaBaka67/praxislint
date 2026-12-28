@@ -1,0 +1,70 @@
+# PraxisLint
+
+**Линтер инженерных практик**  ·  [English](README.md)
+
+[![Релиз](https://img.shields.io/badge/release-v0.9.1-08796d)](https://github.com/wbe7/praxislint/releases/tag/v0.9.1)
+[![Python](https://img.shields.io/badge/Python-3.10%E2%80%933.14-285778)](docs/agents.md)
+[![Лицензия](https://img.shields.io/badge/license-Apache--2.0-505969)](LICENSE)
+[![Совместимость](https://github.com/wbe7/praxislint/actions/workflows/compatibility.yml/badge.svg?branch=main)](https://github.com/wbe7/praxislint/actions/workflows/compatibility.yml)
+
+Магазин принял один заказ, а склад дважды зарезервировал товар. Что произойдёт, если обработчик остановится между записью в БД и подтверждением сообщения?
+
+PraxisLint помогает инженеру или AI-агенту проследить операцию через несколько компонентов, выбрать применимые практики и составить план улучшений. На следующей ревизии можно проверить исправления и заметить регрессии.
+
+**[Открыть пример аудита](examples/orders/report.ru.md)** · [Скачать v0.9.1](https://github.com/wbe7/praxislint/releases/tag/v0.9.1) · [Установка](docs/start.md)
+
+## Быстрый старт
+
+[Проверьте и распакуйте полную поставку](docs/start.md) вне проверяемого проекта. В каталоге `praxislint` выполните две команды с Python 3.10+.
+
+```sh
+python3 praxislint.py install --agent codex
+python3 praxislint.py doctor
+```
+
+Откройте новую сессию Codex в проекте. Укажите разрешённый коммит и попросите провести проверку в режиме чтения.
+
+> Используй $praxislint-review для аудита Standard на этом коммите. Проследи главную операцию. Что сохранить, где самый дорогой риск и с чего начать исправления? Приведи свидетельства и пробелы.
+
+[Windows PowerShell](docs/start.md#windows) · [Другие агенты](docs/agents.md) · [Попробовать без AI](docs/start.md#offline) · [Обновить или удалить](docs/start.md#maintenance)
+
+| Режим | Когда выбрать |
+|---|---|
+| [Quick](docs/quick.md) | Проверить небольшой PR и его прямые последствия относительно согласованной базы. |
+| [Standard](docs/standard.md) | Разобрать существенные операции проекта по 17 направлениям. |
+| [Exhaustive](docs/expected.md) | Пройти согласованную карту, вернуться к пробелам и проконтролировать остаток. |
+
+## От находки до проверки исправления
+
+**Assessment → Improvement → Preservation**<br>
+Аудит → Приоритеты → Исправление → Проверка → Повторный аудит
+
+[![Учебный HTML-отчёт по сервису заказов](docs/images/report-ru.png)](examples/orders/report.ru.md)
+
+В [учебном сервисе Parcel Desk](examples/orders/) повтор HTTP-запроса безопасен, а повторная доставка сообщения удваивает резерв. Посмотрите [задачу с приёмкой](examples/orders/report.ru.md#t1--p1), [разбор Twelve-Factor App](examples/orders/factors.md) и [следующую ревизию](examples/orders/next.txt). Дубль устранили, но при выпуске пропала проверка операции. [Drift](examples/orders/drift.json) показывает оба изменения.
+
+<details>
+<summary>Посмотреть интерактивный каталог из 181 практики</summary>
+
+Откройте <code>catalog.html</code> локально. Сравните сценарии «Локальный скрипт» и «Очистка данных». Введите <code>fact:http</code> для поиска по условию. В режиме «Нет данных» неизвестные признаки остаются открытыми. Комментарии общие для сценариев. Перед закрытием вкладки сохраните JSON приватно. Для импорта нужны та же редакция, хеш и история ID.
+
+![Интерактивный каталог с выбранным сценарием очистки](docs/images/catalog.png)
+
+</details>
+
+## Совместимость
+
+| Среда | Условия |
+|---|---|
+| Python 3.10–3.14 | Стандартная библиотека. Для чтения коммитов нужен Git с `--no-lazy-fetch`. |
+| Ubuntu · macOS · Windows | [Выбранные сочетания CI и ограничения](docs/agents.md#platforms). |
+| Codex · Claude Code | Обе среды обнаружили навыки в изолированных профилях. |
+| OpenClaw · Cursor · Gemini CLI | Проверены документация и локальный комплект. [Подключение](docs/agents.md). |
+
+CLI работает локально без API-ключей. Агент может отправлять контекст своему провайдеру. Для закрытого кода заранее проверьте разрешения.
+
+AI может упустить применимую практику или неверно понять контекст. Результаты независимых проверок могут различаться. Завершённая программа не гарантирует обнаружения всех дефектов. Инженер сверяет основания, уточняет задачи и решает, что принять.
+
+[Сценарии и FAQ](docs/guide.md#ru) · [Все режимы](docs/routing.md) · [Справочник CLI](docs/usage.md) · [Изменения](CHANGES.md) · [Источники](docs/sources.md) · [Как помочь](CONTRIBUTING.md) · [Apache-2.0](LICENSE)
+
+*Engineering quality is not a state. It's a continuous practice.*

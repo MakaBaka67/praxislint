@@ -1,0 +1,46 @@
+{
+  "format": "praxislint-report-1",
+  "projectId": "parcel-desk",
+  "revision": "parcel-1",
+  "digest": "afe27de298adfdca83f74109e89dcd2d2191ef9204634d28cec672291a1dca41",
+  "checks": [
+    {
+      "key": "F1.1",
+      "scope": "system",
+      "target": "reservation",
+      "paths": [],
+      "id": "DAT-001",
+      "level": "must",
+      "status": "FAIL",
+      "category": "defect",
+      "source": "service.txt:9 · Replay doubled the reservation.",
+      "priority": "P1",
+      "cause": "No unique order ID.",
+      "consequence": "Excess stock held.",
+      "fix": "Enforce one reservation per order.",
+      "acceptance": "Replay A holds two units. B adds two."
+    },
+    {
+      "key": "F1.2",
+      "scope": "system",
+      "target": "order-status",
+      "paths": [],
+      "id": "API-003",
+      "level": "must",
+      "status": "PASS",
+      "category": "observation",
+      "source": "service.txt:10 · Status is read-only."
+    },
+    {
+      "key": "F1.3",
+      "scope": "system",
+      "target": "promotion",
+      "paths": [],
+      "id": "DEL-002",
+      "level": "must",
+      "status": "PASS",
+      "category": "observation",
+      "source": "delivery.txt:9 · Reservation probe passed."
+    }
+  ]
+}

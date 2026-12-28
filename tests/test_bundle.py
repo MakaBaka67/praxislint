@@ -87,18 +87,18 @@ class Bundle(unittest.TestCase):
 
     def test_missing_skill_sources_abort_build(self):
         root = self.output.parent / 'source'
-        shutil.copytree(bundle.ROOT / 'skills', root / 'skills')
+        shutil.copytree(bundle.ROOT / 'skill-templates', root / 'skill-templates')
         shutil.copytree(bundle.ROOT / 'docs', root / 'docs')
         shutil.copyfile(bundle.ROOT / 'LICENSE', root / 'LICENSE')
         bundle.build(self.output)
         original = self.output.read_bytes()
-        for path in ('praxislint-review/SKILL.md', 'praxislint-init/agents/openai.yaml'):
-            src = root / 'skills' / path
+        for path in ('praxislint-review/SKILL.md.in', 'praxislint-init/agents/openai.yaml'):
+            src = root / 'skill-templates' / path
             src.unlink()
             with patch.object(bundle, 'ROOT', root), self.assertRaises(FileNotFoundError):
                 bundle.build(self.output)
             self.assertEqual(self.output.read_bytes(), original)
-            shutil.copyfile(bundle.ROOT / 'skills' / path, src)
+            shutil.copyfile(bundle.ROOT / 'skill-templates' / path, src)
 
     def test_detects_corrupt_staged_content(self):
         with ZipFile(self.output, 'w') as archive:

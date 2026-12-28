@@ -1,0 +1,141 @@
+{
+  "format": "praxislint-drift-1",
+  "projectId": "parcel-desk",
+  "previousRevision": "parcel-1",
+  "revision": "parcel-2",
+  "digest": "afe27de298adfdca83f74109e89dcd2d2191ef9204634d28cec672291a1dca41",
+  "items": [
+    {
+      "key": "D-73472ecbe893ba66b9e72813",
+      "transition": "regression",
+      "before": {
+        "subject": {
+          "scope": "system",
+          "target": "promotion",
+          "id": "DEL-002"
+        },
+        "revision": "parcel-1",
+        "digest": "afe27de298adfdca83f74109e89dcd2d2191ef9204634d28cec672291a1dca41",
+        "evidence": [
+          {
+            "key": "F1.3",
+            "status": "PASS",
+            "level": "must",
+            "source": "delivery.txt:9 · Reservation probe passed.",
+            "path": null
+          }
+        ],
+        "status": "PASS"
+      },
+      "current": {
+        "subject": {
+          "scope": "system",
+          "target": "promotion",
+          "id": "DEL-002"
+        },
+        "revision": "parcel-2",
+        "digest": "afe27de298adfdca83f74109e89dcd2d2191ef9204634d28cec672291a1dca41",
+        "evidence": [
+          {
+            "key": "F2.3",
+            "status": "FAIL",
+            "level": "must",
+            "source": "next.txt:5 · Promotion checks only HTTP health.",
+            "path": null
+          }
+        ],
+        "status": "FAIL"
+      }
+    },
+    {
+      "key": "D-93f11510740e67eece099b31",
+      "transition": "now_passing",
+      "before": {
+        "subject": {
+          "scope": "system",
+          "target": "reservation",
+          "id": "DAT-001"
+        },
+        "revision": "parcel-1",
+        "digest": "afe27de298adfdca83f74109e89dcd2d2191ef9204634d28cec672291a1dca41",
+        "evidence": [
+          {
+            "key": "F1.1",
+            "status": "FAIL",
+            "level": "must",
+            "source": "service.txt:9 · Replay doubled the reservation.",
+            "path": null
+          }
+        ],
+        "status": "FAIL"
+      },
+      "current": {
+        "subject": {
+          "scope": "system",
+          "target": "reservation",
+          "id": "DAT-001"
+        },
+        "revision": "parcel-2",
+        "digest": "afe27de298adfdca83f74109e89dcd2d2191ef9204634d28cec672291a1dca41",
+        "evidence": [
+          {
+            "key": "F2.1",
+            "status": "PASS",
+            "level": "must",
+            "source": "next.txt:3 · Replay kept two units, order B added two.",
+            "path": null
+          }
+        ],
+        "status": "PASS"
+      }
+    },
+    {
+      "key": "D-e06211d4d7aa8be6088274ba",
+      "transition": "preserved",
+      "before": {
+        "subject": {
+          "scope": "system",
+          "target": "order-status",
+          "id": "API-003"
+        },
+        "revision": "parcel-1",
+        "digest": "afe27de298adfdca83f74109e89dcd2d2191ef9204634d28cec672291a1dca41",
+        "evidence": [
+          {
+            "key": "F1.2",
+            "status": "PASS",
+            "level": "must",
+            "source": "service.txt:10 · Status is read-only.",
+            "path": null
+          }
+        ],
+        "status": "PASS"
+      },
+      "current": {
+        "subject": {
+          "scope": "system",
+          "target": "order-status",
+          "id": "API-003"
+        },
+        "revision": "parcel-2",
+        "digest": "afe27de298adfdca83f74109e89dcd2d2191ef9204634d28cec672291a1dca41",
+        "evidence": [
+          {
+            "key": "F2.2",
+            "status": "PASS",
+            "level": "must",
+            "source": "next.txt:4 · Status remains read-only.",
+            "path": null
+          }
+        ],
+        "status": "PASS"
+      }
+    }
+  ],
+  "counts": {
+    "regression": 1,
+    "now_passing": 1,
+    "preserved": 1
+  },
+  "seal": "270dd0f38d02b7f83b203e8289c9ea67ddc160d7521b54887a464c18903524b8"
+}

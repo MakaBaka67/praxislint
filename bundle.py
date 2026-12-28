@@ -81,8 +81,8 @@ def references(sources, rules, heading):
 def _files():
     _, sources, rules, _ = load()
     for skill in (INIT, REVIEW):
-        base = ROOT / 'skills' / skill
-        yield skill + '/SKILL.md', (base / 'SKILL.md').read_bytes()
+        base = ROOT / 'skill-templates' / skill
+        yield skill + '/SKILL.md', (base / 'SKILL.md.in').read_bytes()
         if skill == REVIEW:
             for name in RUNTIME:
                 source = base / 'scripts' if name == 'runner.py' else ROOT
@@ -95,7 +95,7 @@ def _files():
             yield skill + '/' + POLICY, (base / POLICY).read_bytes()
         yield skill + '/LICENSE', (ROOT / 'LICENSE').read_bytes()
         ref = skill + '/references/'
-        yield ref + 'policy.md', (ROOT / 'skills/policy.md').read_bytes()
+        yield ref + 'policy.md', (ROOT / 'skill-templates/policy.md').read_bytes()
         for name in TABLES:
             yield ref + name, (CAT / name).read_bytes()
         for name in COMMON:

@@ -17,3 +17,16 @@ python3 -c 'import bundle; bundle.verify("praxislint-skills.zip", dict(bundle.fi
 ```
 
 4. В PR покажите разницу выборки и способ проверки. Не включайте личные экспорты обсуждений и собранный архив. Вклад распространяется на условиях [Apache-2.0](LICENSE).
+
+## Distribution
+
+Build inputs live in `skill-templates/`. Edit a single `SKILL.md.in` per skill.
+`python3 bundle.py` generates both complete folders in the skills ZIP.
+`python3 release.py /path/to/new-directory` builds from committed HEAD only.
+Use a new path outside the checkout. Run `python3 tests/distribution.py /path/to/new-directory`
+to check the extracted distribution in a temporary home. Supply the official
+0.9.0 skills ZIP as a second argument to exercise migration. Rebuild the
+[synthetic reports](examples/orders/) from the notes when editing the example.
+[Compatibility](docs/agents.md) explains CI coverage.
+
+[Профиль](docs/profile.md) · [Калибровка](docs/calibration.md) · [Учебные проверки](docs/benchmark.md) · [Репозитории](docs/trials.md) · [Передача](docs/transitions.md) · [Повторные испытания](docs/series.md)

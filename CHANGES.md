@@ -1,3 +1,18 @@
+# PraxisLint v0.9.1 · 2026-12-28
+
+[Release](https://github.com/wbe7/praxislint/releases/tag/v0.9.1) · [Установка](docs/start.md) · [English setup](docs/start.md#english)
+
+- Управление навыками для пользователя без сети через `install`, `doctor`, `update` и `uninstall`. Версия доступна через `--version`. [Как перейти с 0.9.0](docs/start.md#maintenance).
+- Полная поставка содержит готовый каталог `skills/`, архив навыков и ведомость файлов. Шаблоны сборки отделены. В исходном дереве выполните `python3 bundle.py` для получения ZIP.
+- Два README, [учебный аудит сервиса заказов](examples/orders/), проверка исправления и Drift. Добавлены [инструкции для агентов и матрица CI](docs/agents.md).
+- Редакция каталога 0.2, алгоритмы аудита, форматы и правила передачи задач сохранены. Сохраните прежний комплект для незавершённых сеансов.
+
+### English release notes
+
+Install both skills offline, check versions and references, update a clean 0.9.0 pair or remove a managed install. Changes and unknown files block replacement. The full release includes ready-to-use `skills/`. A source checkout contains build templates. Explore [Parcel Desk](examples/orders/) in English or Russian and [check compatibility](docs/agents.md). Audit behavior, catalog edition 0.2 and data formats remain unchanged. Keep the original kit for pending sessions.
+
+---
+
 # PraxisLint v0.9.0 · 2026-12-28
 
 Первый публичный релиз с известными ограничениями. [Скачать](https://github.com/wbe7/praxislint/releases/tag/v0.9.0) · [Установка и обновление](docs/start.md) · [English](#english)

@@ -1,0 +1,58 @@
+name: Compatibility
+on:
+  push:
+    branches: [main, 'release/**']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  kit:
+    name: ${{ matrix.os }} · Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, python: '3.10'}
+          - {os: ubuntu-latest, python: '3.11'}
+          - {os: windows-latest, python: '3.12'}
+          - {os: macos-latest, python: '3.13'}
+          - {os: ubuntu-latest, python: '3.14', full: true}
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Build from the committed tree
+        run: python release.py "${{ runner.temp }}/release kit"
+      - uses: actions/checkout@v6
+        with:
+          ref: f1888a4dc0c53fa858d7b6b58c2d6e92dbc79ba2
+          path: baseline
+          persist-credentials: false
+      - name: Reconstruct v0.9.0 skills for migration
+        working-directory: baseline
+        run: python release.py "${{ runner.temp }}/baseline kit"
+      - name: Test the distribution in an isolated home
+        run: python tests/distribution.py "${{ runner.temp }}/release kit" "${{ runner.temp }}/baseline kit/praxislint-skills.zip"
+      - name: Installation safeguards
+        run: python -m unittest discover -s tests -p test_install.py -v
+      - name: Check catalog, CLI and browser
+        if: matrix.full
+        run: |
+          python praxislint.py build
+          git diff --exit-code -- catalog.html
+          python praxislint.py check
+          python bundle.py
+          python -c "import bundle; bundle.verify('praxislint-skills.zip', dict(bundle.files()))"
+          node tests/browser.cjs
+          python praxislint.py coverage < examples/deep.json > /dev/null
+      - name: Run all deterministic tests
+        if: matrix.full
+        run: python -m unittest discover -s tests -v

@@ -1,0 +1,6 @@
+SYNTHETIC • parcel-2 • changes and observations relative to parcel-1. Other source lines unchanged.
+After reconciling previous duplicates, add UNIQUE(order_id). Retry with the same units reuses the reservation. Different units require manual reconciliation.
+Repeat the crash before ACK on a fresh A. After restart, one reservation of 2 units. Order B adds 2. Total 4 across two orders.
+The GET status endpoint still performs no writes. POST retries still reuse the same order ID.
+Promotion now tests HTTP health only. No order-to-reservation probe before traffic shift. The original promotion requirement still applies.
+No new telemetry or evidence of recovery time was supplied.

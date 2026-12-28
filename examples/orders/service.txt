@@ -1,0 +1,12 @@
+SYNTHETIC • Parcel Desk • parcel-1 • one reservation per order, ready within five minutes.
+C4 context: store → Parcel Desk → warehouse. Support reads status through the store.
+Containers: store → HTTP API → PostgreSQL (orders + outbox) → relay → queue → worker → PostgreSQL (reservations). Warehouse reads reservations.
+POST /orders: authenticate store, enforce tenant on every query, require request ID. Return 202 and a status URL after commit.
+TX: insert order UNIQUE(store, request_id) and one outbox record. Reuse the committed order ID on retries.
+Relay retries until broker ACK. Delivery is at least once. Worker ACKs only after DB commit.
+reserve(event): INSERT INTO reservations(id, order_id, units) VALUES(random_uuid(), event.order_id, event.units); COMMIT; ACK
+Schema: primary key(id). No order_id uniqueness. Warehouse sums units from every row. No downstream deduplication.
+Trace: order A / 2 units → commit row r1 → crash before ACK → replay A → commit row r2 → ACK. Warehouse total 4.
+Control: order B / 2 units, same product and store as A, is a separate purchase. GET /orders/{id} only reads status.
+CI fixtures: duplicate POST, cross-tenant denial, GET with no write. No worker restart case.
+Signals: HTTP duration and errors, queue depth. No age of oldest outstanding work. Operations promises a warning before minute five.

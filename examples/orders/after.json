@@ -1,0 +1,46 @@
+{
+  "format": "praxislint-report-1",
+  "projectId": "parcel-desk",
+  "revision": "parcel-2",
+  "digest": "afe27de298adfdca83f74109e89dcd2d2191ef9204634d28cec672291a1dca41",
+  "checks": [
+    {
+      "key": "F2.1",
+      "scope": "system",
+      "target": "reservation",
+      "paths": [],
+      "id": "DAT-001",
+      "level": "must",
+      "status": "PASS",
+      "category": "observation",
+      "source": "next.txt:3 · Replay kept two units, order B added two."
+    },
+    {
+      "key": "F2.2",
+      "scope": "system",
+      "target": "order-status",
+      "paths": [],
+      "id": "API-003",
+      "level": "must",
+      "status": "PASS",
+      "category": "observation",
+      "source": "next.txt:4 · Status remains read-only."
+    },
+    {
+      "key": "F2.3",
+      "scope": "system",
+      "target": "promotion",
+      "paths": [],
+      "id": "DEL-002",
+      "level": "must",
+      "status": "FAIL",
+      "category": "defect",
+      "source": "next.txt:5 · Promotion checks only HTTP health.",
+      "priority": "P2",
+      "cause": "Reservation probe removed.",
+      "consequence": "Broken worker could pass promotion.",
+      "fix": "Restore reservation probe.",
+      "acceptance": "A broken worker blocks promotion. Healthy flow passes."
+    }
+  ]
+}

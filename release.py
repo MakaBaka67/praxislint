@@ -58,7 +58,13 @@ def build(output):
             subprocess.run([sys.executable, '-B', *cmd], cwd=work, check=True)
         skills = 'praxislint-skills.zip'
         items[skills] = (work / skills).read_bytes()
+        with ZipFile(work / skills) as archive:
+            for name in archive.namelist():
+                items['skills/' + name] = archive.read(name)
     items['REVISION'] = (revision + '\n').encode()
+    items['CONTENTS.sha256'] = ''.join(
+        f'{hashlib.sha256(data).hexdigest()}  {name}\n'
+        for name, data in sorted(items.items())).encode()
     output.mkdir(mode=0o700)
     package = output / 'praxislint.zip'
     with ZipFile(package, 'x') as z:
