@@ -283,7 +283,7 @@ def prior_records(previous,subjects,key):
             if name.startswith('B-') and name not in records:
                 # Missing historical facts must never be guessed from a title.
                 records[name]=dict(raw=name,revision=member['revision'],unavailable=True,
-                                   subjects=[s for s in member['subjects'] if s[0]!='root'],
+                                   subjects=[s for s in member['subjects'] if s[0] in ('check', 'entry')],
                                    evidence=[dict(title=member['title'])])
     return records
 

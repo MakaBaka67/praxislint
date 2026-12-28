@@ -87,7 +87,7 @@ def required_objects(plan, catalog, facts, profiles):
         yield ident, obj, selected
 
 
-def ledger(state, rows=(), profiles=(), *, window_disputes=()):
+def ledger(state, rows=(), profiles=(), *, window_disputes=(), profile_disputes=()):
     facts, _, catalog, _ = pl.load()
     evidence = defaultdict(list)
     for row in rows:
@@ -129,6 +129,8 @@ def ledger(state, rows=(), profiles=(), *, window_disputes=()):
                         cell['obligationTarget'] = info['obligationTarget']
             if (ident, key) in window_disputes:
                 cell.update(level='unknown', window='unknown', matched=[])
+            if (ident, key) in profile_disputes:
+                cell.update(level='unknown')
             checks[key] = cell
             counts[status] += 1
             kinds[kind[key]][status] += 1

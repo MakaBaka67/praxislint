@@ -217,7 +217,7 @@ def attach(data, report, project, rules, codes, previous):
             'blockers', 'untouched', 'missingVerdicts', 'criticalRemaining', 'unavailable')),
             'Outstanding work in a completed program')
     if report['completion'] == 'COMPLETE':
-        require(not any(report.get(k) for k in ('limitedEvidence', 'unconfirmed', 'gaps', 'windowConflicts', 'conflicts')),
+        require(not any(report.get(k) for k in ('limitedEvidence', 'unconfirmed', 'gaps', 'windowConflicts', 'profileConflicts', 'conflicts')),
                 'Evidence gaps in a COMPLETE program')
     if 'expected' in report:
         expected = report['expected']
@@ -297,6 +297,15 @@ def sections(data):
     yield label('Главные риски', 'Main risks'), listing(data['risks'])
     yield label('Направления в выборке', 'Sample by area'), list(data['areas'].items())
     yield label('Пробелы и следующие проверки', 'Gaps and next checks'), listing(data['gaps'])
+    if report and report.get('profileConflicts'):
+        warnings = []
+        for conflict in array(report['profileConflicts']):
+            require(isinstance(conflict, dict), 'Invalid fact conflict')
+            sources = array(conflict.get('sources'))
+            require(all(isinstance(s, dict) for s in sources), 'Invalid fact sources')
+            detail = [f"{text(s.get('fact'))}={s.get('value')} · {text(s.get('source'))}" for s in sources]
+            warnings.append((text(conflict.get('target')), ' · '.join(detail + [text(conflict.get('nextCheck'))])))
+        yield label('Противоречия в профиле', 'Conflicting profile facts'), warnings
     if report and report.get('windowConflicts'):
         warnings = []
         for conflict in array(report['windowConflicts']):

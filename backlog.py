@@ -435,13 +435,24 @@ def bind_owner(previous, before, evidence, content, context, decision, retired, 
     return scope, value, dict(key=identity, content=value), reason
 
 
+def acceptance_links(rows, *, historical=False):
+    # A loose legacy anchor matches only a question that lost its original
+    # remedy. Two current, distinct actions do not collide on that anchor.
+    for row in rows:
+        if row['category'] == 'initiative':
+            continue
+        links = review_queue.action_links(row, review_queue.same_work(row))
+        for link in links if historical else links[1:]:
+            yield ('remedy', fingerprint(link))
+
+
 def snapshot(item, revision):
     rows = array(item.get('evidence'))
     require(rows and all(isinstance(r, dict) for r in rows), 'Missing previous evidence')
     criteria = sorted({(key(r.get('backlogKey')), text(r.get('acceptance'))) for r in rows})
     entry = dict(key=item['key'], title=item['title'], content=item['content'], revision=revision,
                  criteria=[list(pair) for pair in criteria],
-                 subjects=[list(pair) for pair in sorted(subjects(rows))])
+                 subjects=[list(pair) for pair in sorted(subjects(rows).union(acceptance_links(rows, historical=True)))])
     inputs = continuity.input_addresses(rows)
     for row in rows:
         if 'guaranteeMembers' in row:
@@ -543,7 +554,7 @@ def validate_acceptance(last,criteria):
             'Invalid previous acceptance')
 
 
-def compare(previous, old, items, current, questions, project, revision, checks, ambiguous=()):
+def compare(previous, old, items, current, questions, project, revision, checks, ambiguous=(), claims=None):
     """Carry unresolved absences and successful rechecks across partial snapshots."""
     history = (previous or {}).get('history', {})
     require(isinstance(history, dict), 'Invalid backlog history')
@@ -577,6 +588,12 @@ def compare(previous, old, items, current, questions, project, revision, checks,
               for k in q.get('evidenceKeys', [])}
     uncertain = subjects(questions) | subjects(r for r in checks if r.get('key') in linked)
     active = subjects(r for rows in current.values() for r in rows)
+    if proofs:
+        for rows in current.values():
+            active.update(acceptance_links(rows))
+        for question in questions:
+            uncertain.update(('remedy', fingerprint(link))
+                             for link in review_queue.withheld(question, claims))
     live_contracts={s[-1] for s in active | uncertain
                     if s[0]=='check' and s[-1].startswith('project/')}
     fixed, returned, missing = [], [], []
@@ -607,6 +624,12 @@ def compare(previous, old, items, current, questions, project, revision, checks,
             affected = {tuple(map(text, array(s))) for s in array(last['subjects'])}
             require(not (active | uncertain).intersection(affected),
                     'An unresolved check conflicts with acceptance')
+            if not any(s[0]=='remedy' for s in affected):
+                # A gap written before remedy links cannot distinguish two
+                # implementations on the same object under different rules.
+                prior = {s[1:3] for s in affected if s[0]=='check'}
+                require(not any(s[0]=='check' and s[1:3] in prior for s in active | uncertain),
+                        'Missing prior work identity. Replay from the last observed backlog')
             # Old snapshots of already missing tasks lack entry evidence.
             # A different target name cannot prove that the contract differs.
             prior_ids={s[-1] for s in affected if s and s[0]=='check'}
@@ -823,7 +846,7 @@ def build(report, project, previous=None, *, match_plan=False, matches=None):
                 item['change'] = 'changed'
     revision = text(report.get('revision'))
     history, missing, fixed, returned = compare(previous, old, items, current, questions, project, revision,
-                                               report['checks'], ambiguous)
+                                               report['checks'], ambiguous, claims)
     if retired and not match_info:
         history['retiredDecisions'] = retired
     comparison = dict(previous=previous['revision'] if previous else None,

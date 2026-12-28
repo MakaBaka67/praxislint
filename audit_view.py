@@ -248,6 +248,27 @@ def render(report):
     parts = [HEAD, f'<header><b>PraxisLint · TL;DR</b><h1>Углублённый аудит</h1>'
              f'<p>Ревизия · {e(report["revision"])}</p><div class="metrics">{cards}</div>',
              f'<p>Без PASS или FAIL · <b>MUST {gaps["must"]}</b> · <b>SHOULD {gaps["should"]}</b></p>']
+    for conflict in report.get('profileConflicts', []):
+        target = ' · '.join([conflict['target'], *conflict['paths']])
+        parts.append(f'<details><summary>Спор о признаках · {e(target)}</summary>')
+        for source in conflict['sources']:
+            parts.append(f'<p>Задание {e(source["job"])} · {e(source["source"])} · '
+                         f'{e(source["fact"])}={e(source["value"])}</p>')
+        parts.append(f'<p>{e(conflict["nextCheck"])}</p></details>')
+    for conflict in report.get('windowConflicts', []):
+        target = ' · '.join(filter(None, [conflict.get('component'), conflict['target'],
+                                           *conflict['paths'], conflict['window']]))
+        parts.append(f'<details><summary>Спор об окне событий · {scope(conflict["scope"])} '
+                     f'· {e(target)}</summary>')
+        for source in conflict['sources']:
+            kind = 'полное окно' if source['complete'] else 'частичное окно'
+            events = ', '.join(source['events']) or 'нет событий'
+            parts.append(f'<p>Задание {e(source["job"])} · {e(source["source"])} · '
+                         f'{e(source["eventSource"])} · {kind} · {e(events)}</p>')
+        parts.append(f'<p>{e(conflict["nextCheck"])}</p></details>')
+    if report.get('applicabilityConflicts'):
+        parts.append(f'<p>Споры о применимости · {report["applicabilityConflicts"]}. '
+                     'Сверьте основания профиля и окна событий.</p>')
     if 'completion' in report:
         label={'INCOMPLETE':'Проверка не завершена','PAUSED':'Пауза',
                'COMPLETE_WITH_GAPS':'Обход завершён, есть неопределённость',
@@ -276,20 +297,6 @@ def render(report):
                                  f'· {e(", ".join(cell["refs"]))}</p>')
                 parts.append('</details>')
             parts.append('</details>')
-        for conflict in report.get('windowConflicts', []):
-            target = ' · '.join(filter(None, [conflict.get('component'), conflict['target'],
-                                               *conflict['paths'], conflict['window']]))
-            parts.append(f'<details><summary>Спор об окне событий · {scope(conflict["scope"])} '
-                         f'· {e(target)}</summary>')
-            for source in conflict['sources']:
-                kind = 'полное окно' if source['complete'] else 'частичное окно'
-                events = ', '.join(source['events']) or 'нет событий'
-                parts.append(f'<p>Задание {e(source["job"])} · {e(source["source"])} · '
-                             f'{e(source["eventSource"])} · {kind} · {e(events)}</p>')
-            parts.append(f'<p>{e(conflict["nextCheck"])}</p></details>')
-        if report.get('applicabilityConflicts'):
-            parts.append(f'<p>Споры о применимости · {report["applicabilityConflicts"]}. '
-                         'Сверьте основания профиля и окна событий.</p>')
         if 'inventoryCheck' in report:
             inputs=report['inventoryCheck']
             cov=report['contractCoverage']

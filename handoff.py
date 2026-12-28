@@ -117,6 +117,13 @@ def legacy_subject(row):
     return ('legacy', row['scope'], row['target'], tuple(sorted(row['paths'])))
 
 
+def action_links(row, work):
+    """Use identical links for a held handoff and a later acceptance."""
+    anchor = legacy_subject(row)
+    return (anchor, (*anchor, 'work', work[2]),
+            (*anchor, 'effect', fingerprint(effect_identity(row))))
+
+
 def effect_disputed(row):
     # A sibling withheld by this objection is not a new independent objection.
     review = row.get('independentReview', {})
@@ -176,9 +183,7 @@ def reviews(items,questions,subjects,context,content_id,due,claims=None):
             if row['category'] != 'initiative':
                 work = same_work(row)
                 members[work][key].append(pos)
-                anchor = legacy_subject(row)
-                related.update((anchor, (*anchor, 'work', work[2]),
-                                (*anchor, 'effect', fingerprint(effect_identity(row)))))
+                related.update(action_links(row, work))
             linked=address_questions.get(row.get('key'))
             if linked:
                 # Bind only the cited check, never a sibling with a different

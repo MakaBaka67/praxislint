@@ -303,6 +303,43 @@ def assess(job, reply, rules, facts, *, scenario_history=None, commitments=None)
     return rows, profiles
 
 
+def profile_conflicts(state, rules):
+    """Compare explicit facts across assignments, including checkless observations."""
+    grouped = defaultdict(lambda: defaultdict(list))
+    for item in state['history']:
+        for subject in item['reply'].get('subjects', []):
+            target = text(subject['target'])
+            for path in subject.get('paths', []) or [None]:
+                obj = subject_key(subject['scope'], target, path)
+                for fact, value in subject['facts'].items():
+                    if value is not None:
+                        grouped[obj][fact].append(dict(job=item['job']['number'], target=target,
+                                                      source=subject['source'], path=path,
+                                                      fact=fact, value=value))
+    records, affected = [], {}
+    paths = mapped_paths(state['plan'])
+    terms = {key: set(re.findall('[a-z0-9]+', ' '.join(rule[l] for l in pl.LEVELS)))
+             for key, rule in rules.items()}
+    for obj, facts in sorted(grouped.items()):
+        disputed = sorted(k for k, sources in facts.items() if len({s['value'] for s in sources}) > 1)
+        if not disputed:
+            continue
+        sources = sorted((s for k in disputed for s in facts[k]),
+                         key=lambda s: (s['fact'], s['job'], s['source'], s['target'], s['value']))
+        path = sources[0]['path']
+        keys = [k for k in rules if obj[0] in rules[k]['scopes'] and terms[k].intersection(disputed)]
+        record = dict(scope=obj[0], target=sources[0]['target'], paths=[path] if path else [],
+                      facts=disputed, sources=sources, rules=keys,
+                      nextCheck='Сверить признаки ' + ', '.join(disputed) +
+                                ' по обоим основаниям. Разделить разные операции и повторить проверку.')
+        if path:
+            record.update(component=paths[path]['component'], target=paths[path]['operation'])
+        records.append(record)
+        for key in keys:
+            affected[obj, key] = record
+    return records, affected
+
+
 def window_conflicts(state, rules):
     """A session fixes the revision, map and period. Citations identify sources.
     Compare whole subjects even when their check lists are empty.
@@ -363,7 +400,7 @@ def partition_observations(state, rows, pending, rules):
     separated={k.split('-other',1)[0] for k in linked.union(state.get('samples',[]))
                if '-other' in k}
     locked=set()
-    window_disputes=None
+    contested_keys=None
     for row in list(rows):
         paths=row['paths']
         if (len(paths)<2 or row['category'] in ACTION or row['status'] not in ('PASS','N/A')):
@@ -392,9 +429,10 @@ def partition_observations(state, rows, pending, rules):
         disputed=sum(1 for p in paths
                      if (k:=(subject_key(row['scope'], row['target'], p), row['id'])) in pending
                      and row.get('obligation') != pending[k])
-        if window_disputes is None:
-            _,window_disputes=window_conflicts(state,rules)
-        contested=sum((subject_key(row['scope'],row['target'],p),row['id']) in window_disputes
+        if contested_keys is None:
+            contested_keys = (window_conflicts(state, rules)[1].keys()
+                              | profile_conflicts(state, rules)[1].keys())
+        contested=sum((subject_key(row['scope'],row['target'],p),row['id']) in contested_keys
                       for p in paths)
         if not (saved or key in separated or 0<excluded<len(paths) or 0<disputed<len(paths)
                 or 0<contested<len(paths)):
@@ -772,9 +810,13 @@ def audit(payload,replies=(),limit=None,width=None,export=False):
     require(not (export and replies),'Save replies before exporting')
     for reply in replies:
         accept(state,reply)
-    data=review_data(state,rules,facts)
     if export:
-        return summarize(state,rules,data)
+        # Reuse the same conflict projection before handing an audit to
+        # backlog. The compatibility protocol has no sampled decisions.
+        from program import evaluated
+        view = dict(state, samples=[])
+        return evaluated(view, review_data(view, rules, facts), rules)
+    data=review_data(state,rules,facts)
     return advance(state,data[0])
 
 
