@@ -30,7 +30,7 @@ def looks_like_address(item, bounds, *, prose=False):
         (not prose and FILENAME.search(prefix+colon)))))
 
 
-def addresses(value, bounds):
+def addresses(value, bounds, *, binding=False):
     """Yield a range or None per item. Commas in a trailing note are prose."""
     note = False
     for item in SEPARATOR.split(value):
@@ -50,7 +50,10 @@ def addresses(value, bounds):
                 break
             first, last = int(m[1]), int(m[2] or m[1])
             tail = suffix[m.end():].strip()
-            if first > last or DANGLING.fullmatch(tail):
+            # A spaced dash followed immediately by a number may be an
+            # unfinished range. Do not authorize a task on that reading.
+            ambiguous = binding and re.match(r'[-–—]\s*[0-9]', tail)
+            if first > last or DANGLING.fullmatch(tail) or ambiguous:
                 yield None
             else:
                 yield path, first, last

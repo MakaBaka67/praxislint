@@ -190,3 +190,28 @@ class AdditionalEvidence(unittest.TestCase):
                                                  if s[:2]!=['remedy','extent']]
         with self.assertRaisesRegex(ValueError,'prior|acceptance'):
             run('v3',gap,b,rechecks=[proof])
+
+    def test_explanation_does_not_erase_a_valid_site(self):
+        import handoff
+        from test_backlog_p4 import check
+        from test_handoff import open_check
+        from discovery import fingerprint
+        a,b = pair()
+        a['source']='worker.py:30'
+        prior=run('v1',None,a)
+        proof=check(prior['items'][0])
+        for suffix in (' at 08:30 - 09:30', ' at 08:30 – 09:30', ' - 2 attempts', ''):
+            for sep in (', ', ',\u00a0', ';\n ', ' · '):
+                b.update(source='checks.py:1'+sep+a['source']+suffix,consequence='another symptom')
+                with self.subTest(source=b['source']):
+                    board=run('v1',None,a,b)
+                    self.assertFalse(any(i['readyForHandoff'] for i in board['items']))
+                    with self.assertRaisesRegex(ValueError,'conflicts with acceptance'):
+                        run('v3',prior,b,rechecks=[proof])
+        # A prior reader lost one of these two locations from its digest.
+        b['source']='checks.py:1, worker.py:30 at 08:30 - 09:30'
+        old=open_check(id=b['id'],basis=b['basis'],profile=b['profile'],source=b['source'],
+                       reportedStatus='FAIL',withheldWorkVersion=3,
+                       withheldWork=handoff.same_work(dict(b,source='checks.py:1'))[2],
+                       withheldEffect=fingerprint(handoff.effect_identity(b)))
+        self.assertFalse(run('v1',None,a,old)['items'][0]['readyForHandoff'])

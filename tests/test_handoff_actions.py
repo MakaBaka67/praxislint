@@ -236,7 +236,7 @@ class SuspendedAction(unittest.TestCase):
         prior = backlog.build(before, PROJECT)
         self.assertTrue(ready(backlog.build(report, PROJECT)))
         suspended = report['checks'][0]
-        self.assertEqual(suspended['withheldWorkVersion'], 3)
+        self.assertEqual(suspended['withheldWorkVersion'], 4)
         for bad in (None, True, 2.0, '2', 99):
             suspended['withheldWorkVersion'] = bad
             for plan in (False, True):

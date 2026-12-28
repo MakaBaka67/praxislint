@@ -39,25 +39,26 @@ def question_id(row):
                         if isinstance(guarantee,dict) else None])
 
 
-def _citations(source):
-    # Use the scenario grammar without a snapshot or a list of guessed filenames.
-    # Only restart after an explicit separator, never inside a malformed path.
+def _citations(source, binding, historical):
     text(source)
-    for part in re.split(r'[,;·\n][ \t]*', source):
-        # Leading whitespace could be part of the filename. A spaced range
-        # could be mistaken for a single line followed by prose.
-        if part[:1].isspace() or re.search(r':[0-9]+\s+[-–—]\s*[0-9]', part):
+    # Match the separators of narrative sources, including Unicode spaces.
+    # Retain the earlier parser solely to detect lost historical coordinates.
+    separator = r'[,;·\n][ \t]*' if historical else r'[,;·\n]\s*'
+    for part in re.split(separator, source):
+        if part[:1].isspace():
             continue
-        for address in flow_sources.addresses(part, {}):
+        if historical and re.search(r':[0-9]+\s+[-–—]\s*[0-9]', part):
+            continue
+        for address in flow_sources.addresses(part, {}, binding=binding):
             if address is None:
                 break
             yield address
 
 
-def cited_addresses(source):
+def cited_addresses(source, *, binding=False, historical=False):
     """Compare sets of lines without expanding large ranges."""
     merged = []
-    for name, first, last in sorted(_citations(source)):
+    for name, first, last in sorted(_citations(source, binding, historical)):
         if merged and merged[-1][0] == name and first <= merged[-1][2] + 1:
             _, start, end = merged[-1]
             merged[-1] = name, start, max(last, end)
@@ -66,7 +67,7 @@ def cited_addresses(source):
     return tuple(merged)
 
 
-WORK_VERSION = 3
+WORK_VERSION = 4
 
 
 def action_target(row):
@@ -166,7 +167,7 @@ def checked_index(report):
         require(isinstance(row, dict), 'Expected audit check')
         if 'withheldWorkVersion' in row:
             version = row['withheldWorkVersion']
-            require(type(version) is int and version in (2, WORK_VERSION),
+            require(type(version) is int and version in (2, 3, WORK_VERSION),
                     'Unsupported withheld work version. Re-export the original session')
         if any(k in row for k in ('withheldWork', 'withheldEffect', 'withheldWorkVersion')):
             require(row.get('category') == 'question' and row.get('status') in ('UNKNOWN', 'PARTIAL'),
@@ -207,6 +208,12 @@ def withheld(row, claims, *, historical=False):
     """Find lost or inconsistent projection links before offering a merge."""
     anchor = legacy_subject(row)
     key = row.get('key')
+    if row.get('withheldWorkVersion') in (2,3):
+        # A historical hash might exclude a valid citation before a time
+        # interval in prose. It cannot safely disprove a shared remedy.
+        if cited_addresses(row['source'], historical=True) != cited_addresses(row['source']):
+            yield anchor
+            return
     if row.get('withheldWorkVersion') == 2 and not historical:
         # Version 2 bound a free-form name even on a mapped path.
         # An alias cannot be ruled out from a digest of a hidden fix.

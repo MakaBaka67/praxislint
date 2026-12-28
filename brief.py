@@ -141,7 +141,7 @@ def reconcile(data):
             if 'independentReview' in row:
                 link['priorReview'] = deepcopy(row['independentReview'])
         if task:
-            addresses = cited_addresses(row['source'])
+            addresses = cited_addresses(row['source'], binding=True)
             path, _, number = task['at'].rpartition(':')
             require(any(path == name and first <= int(number) <= last for name, first, last in addresses),
                     'Address absent from this observation')
