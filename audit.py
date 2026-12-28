@@ -9,7 +9,7 @@ import depth
 from assessment import array, fields, match, obligations, observations, PRECEDENCE, resolve, require, strings, text
 from deep_audit import coverage
 from discovery import fingerprint
-from handoff import WORK_VERSION, effect_disputed, effect_identity as action_identity, same_work
+from handoff import WORK_VERSION, work_groups, effect_disputed, effect_identity as action_identity, same_work
 from waves import HIGH, index, issue, pack
 
 FORMAT = 'praxislint-audit-1'
@@ -588,11 +588,16 @@ def project(rows, decisions):
     # with different grounds or an additional acceptance check.
     actions = [(row, fingerprint(action_identity(row)), same_work(row)[2])
                for row in rows if row['category'] in ACTION]
+    families = work_groups((row for row, _, _ in actions), rows)
+    held = suspended
+    suspended = {}
+    for work, blocker in held.items():
+        remember(suspended, families.get(work, work), blocker)
     for row, effect, work in actions:
         if effect in pending:
-            remember(suspended, work, pending[effect])
+            remember(suspended, families[work], pending[effect])
     for row, effect, work in actions:
-        blocker = pending.get(effect) or suspended.get(work)
+        blocker = pending.get(effect) or suspended.get(families[work])
         if not blocker:
             continue
         if row.get('decision') in ('disputed','unknown','pending'):

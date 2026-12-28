@@ -321,7 +321,7 @@ def amendment_holds(items):
         keys = {k for k,_ in group}
         # An independent merge binds all acceptance checks to one edit.
         # Different remedies still need a decision about the implementation.
-        if len(keys) == 1 and keys <= confirmed and len({review_queue.same_work(r) for _,r in group}) == 1:
+        if len(keys) == 1 and keys <= confirmed and len(set(review_queue.work_groups(r for _,r in group).values())) == 1:
             continue
         if len(keys)>1 or len({(r['fix'],r['acceptance']) for _,r in group})>1:
             held.update(keys)
@@ -453,7 +453,7 @@ def remedy_inputs(row):
         yield fingerprint([row['scope'], row['target']])
 
 
-def acceptance_links(rows):
+def acceptance_links(rows, *, extents=False):
     # Keep the local hashes too. A suspended projection intentionally
     # withholds its proposed fix and cannot reconstruct a portable one.
     for row in rows:
@@ -472,14 +472,18 @@ def acceptance_links(rows):
                  fingerprint(review_queue.effect_identity(row, version=2)))
         for anchor in remedy_inputs(row):
             yield ('remedy', 'address', anchor, local, work, effect, action, impact, *prior)
+            if extents:
+                yield ('remedy', 'extent', anchor, action, fingerprint(text(row['fix'])), row['source'])
 
 
 def open_remedies(current, questions, claims):
     """Index unresolved work once. A match can only withhold a recheck."""
     pending = defaultdict(list)
     for rows in current.values():
-        for _, _, anchor, _, _, _, action, impact, *_ in acceptance_links(rows):
-            pending[anchor].append((None, None, {('action', action), ('impact', impact)}))
+        for row in rows:
+            for _, _, anchor, _, _, _, action, impact, *_ in acceptance_links([row]):
+                bindings = {('action', action), ('impact', impact)}
+                pending[anchor].append((None, None, bindings, fingerprint(text(row['fix'])), row['source']))
     for row in questions:
         links = list(review_queue.withheld(row, claims, historical=True))
         if not links:
@@ -489,20 +493,34 @@ def open_remedies(current, questions, claims):
         # An old or ambiguous projection only establishes the input.
         bindings = {(link[-2], link[-1]) for link in links if len(link)==6}
         for anchor in remedy_inputs(row):
-            pending[anchor].append((version, local, bindings))
+            pending[anchor].append((version, local, bindings, None, row['source']))
     return pending
 
 
-def unresolved_remedy(prior, pending):
+def unresolved_remedy(prior, pending, affected):
+    extents = defaultdict(list)
+    for link in affected:
+        if link[:2] == ('remedy', 'extent'):
+            require(len(link)==6, 'Invalid prior work extent')
+            extents[link[2:4]].append(link[4:])
     for link in prior:
         anchor, action, impact = link[2], link[6], link[7]
-        for version, other, bindings in pending.get(anchor, []):
+        for version, other, bindings, fix, source in pending.get(anchor, []):
             local, work, effect = link[8:] if version == 2 else link[3:6]
             identities = {('work', work), ('effect', effect), ('action', action), ('impact', impact)}
             # After renumbering a withheld local hash no longer rules out
             # the original remedy. Re-export after settling the objection.
             if other not in (None, local) or not bindings or bindings.intersection(identities):
                 return True
+            # Older gaps cannot exclude a supplemental citation. A hidden
+            # proposal can be distinguished by its digest only at equal sites.
+            sites = extents[anchor,action]
+            require(sites, 'Missing prior work extent. Replay from the last observed backlog')
+            for proposal, at in sites:
+                if fix is None and review_queue.cited_addresses(at) == review_queue.cited_addresses(source):
+                    continue
+                if fix in (None, proposal) and review_queue.overlap(at, source):
+                    return True
     return False
 
 
@@ -512,7 +530,7 @@ def snapshot(item, revision):
     criteria = sorted({(key(r.get('backlogKey')), text(r.get('acceptance'))) for r in rows})
     entry = dict(key=item['key'], title=item['title'], content=item['content'], revision=revision,
                  criteria=[list(pair) for pair in criteria],
-                 subjects=[list(pair) for pair in sorted(subjects(rows).union(acceptance_links(rows)))])
+                 subjects=[list(pair) for pair in sorted(subjects(rows).union(acceptance_links(rows, extents=True)))])
     inputs = continuity.input_addresses(rows)
     for row in rows:
         if 'guaranteeMembers' in row:
@@ -681,7 +699,7 @@ def compare(previous, old, items, current, questions, project, revision, checks,
                     'An unresolved check conflicts with acceptance')
             links = [s for s in affected if s[:2]==('remedy','address')]
             require(all(len(link)==11 for link in links), 'Invalid prior remedy')
-            require(not unresolved_remedy(links, pending_work),
+            require(not unresolved_remedy(links, pending_work, affected),
                     'An unresolved remedy conflicts with acceptance')
             if not any(s[0]=='mapped' for s in affected) and last.get('inputs'):
                 rules = {s[-1] for s in affected if s[0]=='check' and not s[-1].startswith('project/')}

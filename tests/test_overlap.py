@@ -67,7 +67,9 @@ class Intersections(unittest.TestCase):
             with self.subTest(address=address):
                 board = run('x', None, a, dict(b, source=address))
                 self.assertFalse(any(i['readyForHandoff'] for i in board['items']))
-        separate = run('x', None, a, dict(b, source='lib.py:2, lib.py:4'))
+        subset = run('x', None, a, dict(b, source='lib.py:2, lib.py:4'))
+        self.assertFalse(any(i['readyForHandoff'] for i in subset['items']))
+        separate = run('x', None, a, dict(b, source='lib.py:1, lib.py:5'))
         self.assertTrue(all(i['readyForHandoff'] for i in separate['items']))
 
     def test_same_review_new_merge_token(self):
@@ -144,3 +146,47 @@ class Intersections(unittest.TestCase):
                 entries=[dict(entry, path='E3', key='E3', label='format')]))
             separate = run('v1',None,question,independent)
             self.assertTrue(separate['items'][0]['readyForHandoff'])
+
+
+class AdditionalEvidence(unittest.TestCase):
+    def test_review_all_connected_citations_without_auto_merge(self):
+        from itertools import permutations
+        a, b = pair()
+        a.update(source='worker.py:3-5')
+        b.update(source='worker.py:5, cases.py:8', acceptance='verify cancellations too')
+        for rows in permutations([a,b]):
+            board = run('v1', None, *rows)
+            self.assertEqual(len(board['items']),2)
+            self.assertFalse(any(i['readyForHandoff'] for i in board['items']))
+            review, = board['handoffReviews']
+            merged = run('v1', board, *rows, merges=[confirmed(review)])
+            card, = merged['items']
+            self.assertTrue(card['readyForHandoff'])
+            self.assertEqual({r['acceptance'] for r in card['evidence']},{a['acceptance'],b['acceptance']})
+        for extra in (dict(source='worker.py:6, cases.py:8'), dict(fix='another implementation')):
+            self.assertTrue(all(i['readyForHandoff'] for i in run('v1',None,a,dict(b,**extra))['items']))
+
+    def test_overlapping_evidence_cannot_close_open_work(self):
+        import handoff
+        from discovery import fingerprint
+        from test_backlog_p4 import check
+        from test_handoff import open_check
+        a,b = pair()
+        a['source']='worker.py:3-5'
+        b.update(source='cases.py:44, worker.py:3-5', consequence='more detail',cause='another view')
+        q = open_check(id=b['id'],basis=b['basis'],profile=b['profile'],source=b['source'],
+                       reportedStatus='FAIL',withheldWorkVersion=handoff.WORK_VERSION,
+                       withheldWork=handoff.same_work(b)[2],
+                       withheldEffect=fingerprint(handoff.effect_identity(b)))
+        self.assertFalse(run('v1',None,a,q)['items'][0]['readyForHandoff'])
+        start = run('v1', None, a)
+        proof=check(start['items'][0])
+        gap=run('v2',start)
+        for prior in (start,gap):
+            for row in (b,q):
+                with self.assertRaisesRegex(ValueError,'conflicts with acceptance'):
+                    run('v3',prior,row,rechecks=[proof])
+        gap['history']['absent'][0]['subjects']=[s for s in gap['history']['absent'][0]['subjects']
+                                                 if s[:2]!=['remedy','extent']]
+        with self.assertRaisesRegex(ValueError,'prior|acceptance'):
+            run('v3',gap,b,rechecks=[proof])

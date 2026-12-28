@@ -88,6 +88,70 @@ def same_work(row, *, legacy=False, version=WORK_VERSION):
     return ('work', target, fingerprint([values, sorted(row['paths']), components, location]))
 
 
+def overlap(left, right):
+    """Compare normalized source intervals without enumerating line numbers."""
+    a, b = cited_addresses(left), cited_addresses(right)
+    i = j = 0
+    while i < len(a) and j < len(b):
+        name, start, end = a[i]
+        other, first, last = b[j]
+        if (name, end) < (other, first):
+            i += 1
+        elif (other, last) < (name, start):
+            j += 1
+        else:
+            return True
+    return False
+
+
+def work_groups(rows, questions=()):
+    """Index connected citations for review only. Keep exact evidence for consent."""
+    parent = {}
+    seen = set()
+    spans = defaultdict(list)
+    hidden = defaultdict(list)
+    for q in questions:
+        if q.get('withheldWork'):
+            hidden[legacy_subject(q)].append(q)
+
+    def find(key):
+        while parent[key] != key:
+            parent[key] = parent[parent[key]]
+            key = parent[key]
+        return key
+
+    def join(left, right):
+        left, right = find(left), find(right)
+        parent[max(left,right)] = min(left,right)
+
+    for row in rows:
+        key = same_work(row)[2]
+        if key in seen:
+            continue
+        seen.add(key)
+        parent.setdefault(key,key)
+        # Compare remedies within the same object and implementation only.
+        family = same_work(dict(row,source='*'))[2]
+        for name, start, end in cited_addresses(row['source']):
+            spans[family,name].append((start,end,key))
+        # A suspended proposal has no cleartext fix. Test the live proposal
+        # against the original digest using the suspended evidence addresses.
+        for q in hidden.get(legacy_subject(row), ()):
+            digest = q['withheldWork']
+            if overlap(row['source'], q['source']) and same_work(dict(row,source=q['source']))[2] == digest:
+                parent.setdefault(digest,digest)
+                join(key,digest)
+    for intervals in spans.values():
+        limit = 0
+        for start, end, key in sorted(intervals):
+            if start > limit:
+                leader, limit = key, end
+            else:
+                join(leader,key)
+                limit = max(limit,end)
+    return {key:find(key) for key in parent}
+
+
 def effect_identity(row, claim=None, *, version=WORK_VERSION):
     """The effect can be disputed even when a different remedy is suggested."""
     claim = row if claim is None else claim
@@ -178,10 +242,14 @@ def withheld(row, claims, *, historical=False):
 
 def reviews(items,questions,subjects,context,content_id,due,claims=None):
     """Index each subject once, even when many observations share it."""
+    families = work_groups((row for rows in items.values() for row in rows
+                            if row['category'] != 'initiative'), questions)
     pending=defaultdict(list)
     address_questions=defaultdict(list)
     for index,row in enumerate(questions):
         for subject in withheld(row, claims):
+            if len(subject)==6 and subject[-2]=='work':
+                subject = (*subject[:-1], families.get(subject[-1], subject[-1]))
             pending[subject].append(index)
         if row['id'].startswith('location/') and row.get('flow'):
             for ref in row.get('evidenceKeys',[]):
@@ -195,6 +263,7 @@ def reviews(items,questions,subjects,context,content_id,due,claims=None):
             related=subjects([row])
             if row['category'] != 'initiative':
                 work = same_work(row)
+                work = (*work[:2], families[work[2]])
                 members[work][key].append(pos)
                 related.update(action_links(row, work))
             linked=address_questions.get(row.get('key'))
