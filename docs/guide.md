@@ -21,6 +21,10 @@ Give the reviewer the approved snapshot and full commit ID, readable paths, comp
 
 ## FAQ
 
+**Why does the report list 17 areas?** It uses the catalog index. SKIPPED marks an omitted note. SAMPLE has no verified program coverage. Expand the program appendix when available. In recent browsers use Tab, arrow keys and Space for themes, priority filters and details. Print includes every card and appendix.
+
+**The version folder already exists.** The [setup block](start.md#maintenance) preserves it. For a previously verified kit, enter that folder, check `python3 -B praxislint.py --version` and retry the local command. Preserve unknown content. Use a fresh directory for a new download. For checksum errors discard the suspect download and recheck the source.
+
 **Do I need a model or API key?** No. Open `catalog.html`, follow the [manual checklist](standard.md#english), then adapt [sample notes](../examples/orders/notes.en.json). The local CLI selects rules, checks input, tracks work and renders notes. A human or agent investigates evidence and tests causation. Agent subscriptions, storage and inference are separate.
 
 **Can I use a private repository?** Only under your project's rules. Files read, diffs, paths, tool output and reports may enter the agent's context and reach its provider. For local-only work omit the agent. Never share secrets. The CLI prints to stdout. Redirect to new private files. Export browser annotations before closing the tab.
@@ -62,6 +66,10 @@ Give the reviewer the approved snapshot and full commit ID, readable paths, comp
 **Внедрение в AGENTS.md.** «Используй $praxislint-init. Покажи минимальный diff для проверки эффекта и документации перед сдачей. Объясни конфликты. Файлы не меняй». Сохраните исходные байты, сверьте вложенные правила и отдельно согласуйте применение. После изменения повторный просмотр должен вернуть пустой diff.
 
 ### Частые вопросы
+
+**Почему в отчёте 17 направлений?** Это указатель каталога. SKIPPED означает пропуск записи. У SAMPLE нет подтверждённого покрытия программы. Если есть приложение program, раскройте его для сверки. В современных браузерах для темы, фильтра и подробностей используйте Tab, стрелки и пробел. В печать попадут все задачи и приложения.
+
+**Каталог версии уже есть.** [Блок установки](start.md#maintenance) сохраняет его. Для ранее проверенного комплекта перейдите в эту папку, сверьте `python3 -B praxislint.py --version` и повторите нужную локальную команду. Сохраните неизвестные файлы и используйте пустую папку для новой загрузки. При несовпадении суммы не запускайте скачанное, сверьте источник.
 
 **Нужны ли модель и ключи?** Для локального CLI нет. Откройте `catalog.html`, пройдите [чек-лист](standard.md), адаптируйте [заметки](../examples/orders/notes.ru.json). CLI подбирает практики, проверяет форму, ведёт очередь и собирает отчёт. Источники и причинную связь проверяет инженер или агент.
 

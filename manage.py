@@ -23,6 +23,12 @@ LEGACY = ('7afb8619e17f5395fdf18e220b334b62879d7214f8c0faddb67830a383495fc2',
           '3b71d9ceace27ef1c72ce39727050d9c665b9bec09df9eb1f090bc162d791b9e')
 
 
+# Both trees are identical for a manual copy and the user installer in v0.9.1.
+PREVIOUS = ('25cbc53d98cacad3df7c8d4212363dcbb68bf4c0676822d8e254137b4b9a83bf',
+            '00f96dc21e4eb4ddb573c3b9b2c45895f446262184c6500fcd626750787b4e13')
+PREVIOUS_MARK = b'PraxisLint 0.9.1\n'
+
+
 def check_type(path, directory):
     info = path.lstat()
     if (getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
@@ -37,20 +43,22 @@ def digest(files):
     return result.hexdigest()
 
 
-def fingerprint(folder):
+def fingerprint(folder, *, omit_cache=False):
     """Hash names and content. Refuse links, special files and extra empty folders."""
     files = {}
 
     def visit(path):
         check_type(path, True)
         entries = list(path.iterdir())
-        if not entries:
+        if not entries and not (omit_cache and path == folder / 'scripts/__pycache__'):
             raise ValueError(f'Empty folder: {path}. Keep your copy and use another --dir.')
         for child in entries:
             if stat.S_ISDIR(child.lstat().st_mode):
                 visit(child)
             else:
                 check_type(child, False)
+                if omit_cache and path == folder / 'scripts/__pycache__' and child.suffix == '.pyc':
+                    continue
                 files[child.relative_to(folder).as_posix()] = child.read_bytes()
 
     visit(folder)
@@ -167,10 +175,19 @@ def manage(root, action, items, preview):
             return
         if action != 'install':
             raise ValueError('No skills here. Run install with the same --agent or --dir.')
-    elif current == LEGACY and marker is None:
-        print('Original manual installation 0.9.0. Keep the old kit for pending sessions.')
+    elif ((current == PREVIOUS and marker in (None, PREVIOUS_MARK))
+          or (current == LEGACY and marker is None)):
+        kind = 'managed' if marker else 'manual'
+        version = '0.9.1' if current == PREVIOUS else '0.9.0'
+        print(f'Verified {kind} installation {version}. Keep the old kit for pending sessions.')
         if action != 'update':
             raise ValueError('Use update from this kit to migrate both skills together.')
+    elif (marker is None and current[0] == LEGACY[0] and current[1]
+          and fingerprint(root / bundle.REVIEW, omit_cache=True) == LEGACY[1]):
+        # Diagnostics only. Never authorize a replacement based on a partial hash.
+        raise ValueError('0.9.0 differs only by scripts/__pycache__ (.pyc cache paths). '
+                         'Nothing removed. Move the entire cache folder outside skills, '
+                         'keep it as a backup, then retry update --dry-run.')
     else:
         raise ValueError('Modified, incomplete or foreign installation. Compare both folders '
                          'with the original kit. Keep your files and use a fresh --dir.')
@@ -193,7 +210,9 @@ def manage(root, action, items, preview):
             if ((work / 'old').exists() and any((work / 'old').iterdir())
                     or (work / 'new').exists() and
                     (inventory(work / 'new') != wanted or receipt(work / 'new') != MARK)):
-                print(f'Recovery files retained in {work}. Inspect before retrying.', file=sys.stderr)
+                print(f'Recovery files retained in {work}. Save both old/ and new/. '
+                      'Restore original folders and receipt from old/ only to vacant paths '
+                      'before retrying.', file=sys.stderr)
             else:
                 shutil.rmtree(work)
             raise

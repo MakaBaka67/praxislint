@@ -1,6 +1,5 @@
 """Render an engineer's findings and, optionally, an unchanged program export."""
 from copy import deepcopy
-from html import escape
 import json
 from pathlib import Path
 import re
@@ -416,40 +415,13 @@ def appendices(data):
 
 
 def markdown(data):
-    lines = ['# PraxisLint', '']
-    for title, pairs in sections(data):
-        lines.extend(['## ' + title, ''])
-        for key, value in pairs:
-            lines.append('- ' + ('**' + backlog.literal(key) + '** · ' if key else '') + backlog.literal(value))
-        lines.append('')
-    for name, raw in appendices(data):
-        fence = '`' * max(3, 1 + max(map(len, re.findall('`+', raw)), default=0))
-        lines.extend(['## ' + name, '', fence + 'json', raw, fence, ''])
-    return '\n'.join(lines)
+    import brief_view
+    return brief_view.markdown(data, sections(data), appendices(data))
 
 
 def html(data):
-    body = list(sections(data))
-    parts = [
-        '<!doctype html><html lang="' + data['lang'] + '"><meta charset="utf-8">',
-        '<meta name="viewport" content="width=device-width,initial-scale=1">',
-        '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">',
-        '<title>PraxisLint</title><style>body{max-width:52rem;margin:auto;padding:1rem;'
-        'font:1rem/1.55 system-ui;color:#152b39;overflow-wrap:anywhere}h2{font-size:1.25rem;'
-        'border-top:1px solid #b8cccf;padding-top:1rem}a{color:#005c76}nav{display:flex;'
-        'flex-wrap:wrap;gap:.35rem 1rem}p{white-space:pre-wrap;margin:.5rem 0}b{color:#30576b}'
-        'pre{white-space:pre-wrap}summary{cursor:pointer;padding:1rem 0}</style>',
-        '<body><h1>PraxisLint</h1><nav>']
-    parts.extend(f'<a href="#s{i}">{escape(title)}</a>' for i, (title, _) in enumerate(body))
-    parts.append('</nav>')
-    for i, (title, pairs) in enumerate(body):
-        parts.append(f'<h2 id="s{i}">{escape(title)}</h2>')
-        for key, value in pairs:
-            heading = f'<b>{escape(key)}</b> · ' if key else ''
-            parts.append(f'<p>{heading}{escape(value)}</p>')
-    for name, raw in appendices(data):
-        parts.append(f'<details><summary>{name} · JSON</summary><pre>{escape(raw)}</pre></details>')
-    return ''.join(parts) + '</body></html>'
+    import brief_view
+    return brief_view.html(data, dict(sections(data)), appendices(data))
 
 
 def configure(actions):

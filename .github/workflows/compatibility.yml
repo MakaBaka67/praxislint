@@ -39,8 +39,16 @@ jobs:
       - name: Reconstruct v0.9.0 skills for migration
         working-directory: baseline
         run: python release.py "${{ runner.temp }}/baseline kit"
+      - uses: actions/checkout@v6
+        with:
+          ref: 5de28f256aa9af4fe895d0945baf942bf628151a
+          path: previous
+          persist-credentials: false
+      - name: Reconstruct v0.9.1 installer and skills
+        working-directory: previous
+        run: python release.py "${{ runner.temp }}/previous kit"
       - name: Test the distribution in an isolated home
-        run: python tests/distribution.py "${{ runner.temp }}/release kit" "${{ runner.temp }}/baseline kit/praxislint-skills.zip"
+        run: python tests/distribution.py "${{ runner.temp }}/release kit" "${{ runner.temp }}/baseline kit/praxislint-skills.zip" "${{ runner.temp }}/previous kit/praxislint.zip"
       - name: Installation safeguards
         run: python -m unittest discover -s tests -p test_install.py -v
       - name: Check catalog, CLI and browser

@@ -2,7 +2,7 @@
 
 **Линтер инженерных практик**  ·  [English](README.md)
 
-[![Релиз](https://img.shields.io/badge/release-v0.9.1-08796d)](https://github.com/wbe7/praxislint/releases/tag/v0.9.1)
+[![Релиз](https://img.shields.io/badge/release-v0.9.2-08796d)](https://github.com/wbe7/praxislint/releases/tag/v0.9.2)
 [![Python](https://img.shields.io/badge/Python-3.10%E2%80%933.14-285778)](docs/agents.md)
 [![Лицензия](https://img.shields.io/badge/license-Apache--2.0-505969)](LICENSE)
 [![Совместимость](https://github.com/wbe7/praxislint/actions/workflows/compatibility.yml/badge.svg?branch=main)](https://github.com/wbe7/praxislint/actions/workflows/compatibility.yml)
@@ -11,16 +11,11 @@
 
 PraxisLint помогает инженеру или AI-агенту проследить операцию через несколько компонентов, выбрать применимые практики и составить план улучшений. На следующей ревизии можно проверить исправления и заметить регрессии.
 
-**[Открыть пример аудита](examples/orders/report.ru.md)** · [Скачать v0.9.1](https://github.com/wbe7/praxislint/releases/tag/v0.9.1) · [Установка](docs/start.md)
+**[Открыть пример аудита](examples/orders/report.ru.md)** · [Скачать v0.9.2](https://github.com/wbe7/praxislint/releases/tag/v0.9.2) · [Установка](docs/start.md)
 
 ## Быстрый старт
 
-[Проверьте и распакуйте полную поставку](docs/start.md) вне проверяемого проекта. В каталоге `praxislint` выполните две команды с Python 3.10+.
-
-```sh
-python3 praxislint.py install --agent codex
-python3 praxislint.py doctor
-```
+**Установка для Codex** · Скопируйте один блок для [macOS / Linux](docs/start.md#posix) или [PowerShell](docs/start.md#windows). Нужен Python 3.10–3.14. Уже есть 0.9.1? [Посмотрите план обновления](docs/start.md#maintenance).
 
 Откройте новую сессию Codex в проекте. Укажите разрешённый коммит и попросите провести проверку в режиме чтения.
 
@@ -41,6 +36,8 @@ python3 praxislint.py doctor
 
 [![Учебный HTML-отчёт по сервису заказов](docs/images/report-ru.png)](examples/orders/report.ru.md)
 
+Откройте `examples/orders/report.ru.html` из комплекта. Отберите задачи по приоритету, проверьте основания и распечатайте полный отчёт без сети.
+
 В [учебном сервисе Parcel Desk](examples/orders/) повтор HTTP-запроса безопасен, а повторная доставка сообщения удваивает резерв. Посмотрите [задачу с приёмкой](examples/orders/report.ru.md#t1--p1), [разбор Twelve-Factor App](examples/orders/factors.md) и [следующую ревизию](examples/orders/next.txt). Дубль устранили, но при выпуске пропала проверка операции. [Drift](examples/orders/drift.json) показывает оба изменения.
 
 <details>
@@ -58,7 +55,7 @@ python3 praxislint.py doctor
 |---|---|
 | Python 3.10–3.14 | Стандартная библиотека. Для чтения коммитов нужен Git с `--no-lazy-fetch`. |
 | Ubuntu · macOS · Windows | [Выбранные сочетания CI и ограничения](docs/agents.md#platforms). |
-| Codex · Claude Code | Обе среды обнаружили навыки в изолированных профилях. |
+| Codex · Claude Code | В 0.9.1 проверено обнаружение, в 0.9.2 — файлы и CLI. |
 | OpenClaw · Cursor · Gemini CLI | Проверены документация и локальный комплект. [Подключение](docs/agents.md). |
 
 CLI работает локально без API-ключей. Агент может отправлять контекст своему провайдеру. Для закрытого кода заранее проверьте разрешения.

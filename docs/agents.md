@@ -28,6 +28,8 @@ Discovery checks used temporary profiles and no model calls. Discovery in OpenCl
 
 Списки проверяли в изолированных профилях без обращений к моделям. Обнаружение в OpenClaw, Cursor и Gemini CLI не проверялось. Автоматический выбор навыка не гарантирован.
 
+For 0.9.2, the distribution test checks files and runs the installed CLI in a temporary home. It does not start an agent. Для 0.9.2 проверяем файлы и запуск CLI в отдельном профиле. Данные об обнаружении выше относятся к 0.9.1.
+
 ## Platforms
 
 [Compatibility runs](https://github.com/wbe7/praxislint/actions/workflows/compatibility.yml) · [CI definition](../.github/workflows/compatibility.yml)
@@ -39,6 +41,6 @@ Discovery checks used temporary profiles and no model calls. Discovery in OpenCl
 | macOS | 3.13 | Distribution and installer / поставка и установщик |
 | Windows | 3.12 | Distribution and installer / поставка и установщик |
 
-This table defines the matrix. A green job verifies only that combination and scope. The distribution check covers clean extraction, catalog and references, both skills, temporary Unicode paths, migration from 0.9.0, user changes, repeat install, doctor, reports, Drift and removal. Other combinations in 3.10–3.14 are expected to work but are untested unless explicitly reported. Python below 3.10 is unsupported. Git snapshot commands require `git --no-lazy-fetch --version` to succeed. On 3.10 review TOML manually. Native Windows shell examples and full Git workflows have less coverage than the CLI. Use a complete separate WSL environment if necessary.
+This table defines the matrix. A green job verifies only that combination and scope. The distribution check covers clean extraction, catalog and references, both skills, temporary Unicode paths, migration from 0.9.0 and 0.9.1, user changes, repeat install, doctor, reports, Drift and removal. Other combinations in 3.10–3.14 are expected to work but are untested unless explicitly reported. Python below 3.10 is unsupported. Git snapshot commands require `git --no-lazy-fetch --version` to succeed. On 3.10 review TOML manually. Native Windows shell examples and full Git workflows have less coverage than the CLI. Use a complete separate WSL environment if necessary.
 
-Матрица задаёт программу. Зелёная строка подтверждает указанные сочетание и объём. Проверка поставки включает распаковку, справочники, оба навыка, пути с Unicode, переход с 0.9.0, сохранение правок, повторную установку, doctor, отчёты, Drift и удаление. Остальные сочетания 3.10–3.14 ожидаемо совместимы, но без отдельного результата не проверены. Python ниже 3.10 не поддерживается. Для снимков нужен Git с `--no-lazy-fetch`. На 3.10 сверяйте TOML вручную. Для Windows проверка оболочки и полного набора Git-сценариев ограничена. При необходимости используйте отдельную установку в WSL.
+Матрица задаёт программу. Зелёная строка подтверждает указанные сочетание и объём. Проверка поставки включает распаковку, справочники, оба навыка, пути с Unicode, переход с 0.9.0 и 0.9.1, сохранение правок, повторную установку, doctor, отчёты, Drift и удаление. Остальные сочетания 3.10–3.14 ожидаемо совместимы, но без отдельного результата не проверены. Python ниже 3.10 не поддерживается. Для снимков нужен Git с `--no-lazy-fetch`. На 3.10 сверяйте TOML вручную. Для Windows проверка оболочки и полного набора Git-сценариев ограничена. При необходимости используйте отдельную установку в WSL.

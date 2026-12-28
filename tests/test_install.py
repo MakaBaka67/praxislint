@@ -45,11 +45,25 @@ class Installation(unittest.TestCase):
             self.skipTest('Host does not permit symbolic links')
         with self.assertRaises(ValueError):
             self.call('uninstall')
+        with self.assertRaises(ValueError):
+            self.call('update')
+        self.assertTrue(self.first.is_symlink())
         self.assertTrue(other.exists())
 
     def test_failed_second_swap_restores_original_pair(self):
         self.call('install')
-        (self.dest / manage.RECEIPT).unlink()
+        self.exercise_rollback(None)
+
+    def test_failed_managed_upgrade_restores_receipt_and_pair(self):
+        self.call('install')
+        self.exercise_rollback(manage.PREVIOUS_MARK)
+
+    def exercise_rollback(self, marker):
+        receipt = self.dest / manage.RECEIPT
+        if marker:
+            receipt.write_bytes(marker)
+        else:
+            receipt.unlink()
         old = manage.inventory(self.dest)
         self.items = {k: b'updated' for k in self.items}
         rename = Path.rename
@@ -59,11 +73,13 @@ class Installation(unittest.TestCase):
                 raise OSError('simulated update error')
             return rename(path, target)
 
-        with patch.object(manage, 'LEGACY', old), patch.object(Path, 'rename', fail):
+        with patch.object(manage, 'PREVIOUS' if marker else 'LEGACY', old), patch.object(Path, 'rename', fail):
             with self.assertRaisesRegex(OSError, 'simulated'):
                 self.call('update')
         self.assertEqual(manage.inventory(self.dest), old)
-        self.assertEqual(set(p.name for p in self.dest.iterdir()), set(manage.NAMES))
+        self.assertEqual(manage.receipt(self.dest), marker)
+        expected = set(manage.NAMES) | ({manage.RECEIPT} if marker else set())
+        self.assertEqual(set(p.name for p in self.dest.iterdir()), expected)
 
     def test_extra_files_and_empty_directories_are_not_owned(self):
         self.call('install')

@@ -2,7 +2,7 @@
 
 **A linter for engineering practices, not just code.**  ·  [Русская версия](README.ru.md)
 
-[![Release](https://img.shields.io/badge/release-v0.9.1-08796d)](https://github.com/wbe7/praxislint/releases/tag/v0.9.1)
+[![Release](https://img.shields.io/badge/release-v0.9.2-08796d)](https://github.com/wbe7/praxislint/releases/tag/v0.9.2)
 [![Python](https://img.shields.io/badge/Python-3.10%E2%80%933.14-285778)](docs/agents.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-505969)](LICENSE)
 [![Compatibility](https://github.com/wbe7/praxislint/actions/workflows/compatibility.yml/badge.svg?branch=main)](https://github.com/wbe7/praxislint/actions/workflows/compatibility.yml)
@@ -11,16 +11,11 @@ A store accepts one order. Its warehouse reserves stock twice. Would your review
 
 PraxisLint helps you or your AI agent trace the effect across components, decide which practices apply and turn evidence into a prioritized plan. Recheck fixes and spot regressions on the next revision.
 
-**[Read the sample audit](examples/orders/report.en.md)** · [Download v0.9.1](https://github.com/wbe7/praxislint/releases/tag/v0.9.1) · [Install guide](docs/start.md#english)
+**[Read the sample audit](examples/orders/report.en.md)** · [Download v0.9.2](https://github.com/wbe7/praxislint/releases/tag/v0.9.2) · [Install guide](docs/start.md#english)
 
 ## Get started
 
-[Verify and extract the full kit](docs/start.md#english) outside your project. In its `praxislint` directory, run these commands with Python 3.10+.
-
-```sh
-python3 praxislint.py install --agent codex
-python3 praxislint.py doctor
-```
+**Install for Codex** · Copy one verified-download block for [macOS / Linux](docs/start.md#posix) or [PowerShell](docs/start.md#windows). Requires Python 3.10–3.14. Already on 0.9.1? [Preview the upgrade](docs/start.md#maintenance).
 
 Open a new Codex session in your project. Choose an authorized commit and ask for a read-only review.
 
@@ -41,6 +36,8 @@ Audit → Prioritize → Fix → Verify → Re-audit
 
 [![HTML report for a synthetic order service](docs/images/report-en.png)](examples/orders/report.en.md)
 
+Open `examples/orders/report.en.html` from the kit. Filter proposals by priority, inspect sources and print the complete report offline.
+
 In [Parcel Desk](examples/orders/), retrying the HTTP request is safe. Replaying the queue message reserves another two units. See the [acceptance check](examples/orders/report.en.md#t1--p1), [twelve factors](examples/orders/factors.md) and [second revision](examples/orders/next.txt). The fix holds, but a release check has disappeared. [Drift](examples/orders/drift.json) captures both changes.
 
 <details>
@@ -58,7 +55,7 @@ Open <code>catalog.html</code> locally. Choose a scenario and inspect how the ev
 |---|---|
 | Python 3.10–3.14 | Standard library. Git with `--no-lazy-fetch` for local committed snapshots. |
 | Ubuntu · macOS · Windows | [Selected CI combinations and limits](docs/agents.md#platforms). |
-| Codex · Claude Code | Both skills discovered in isolated local sessions. |
+| Codex · Claude Code | Discovery checked on 0.9.1. File and CLI checks on 0.9.2. |
 | OpenClaw · Cursor · Gemini CLI | Documented paths and local kit checks. [Agent setup](docs/agents.md). |
 
 The CLI runs locally without an API key. Your agent may send context to its provider. Confirm permissions before opening private code. The catalog, rule cards and some advanced protocols are in Russian.

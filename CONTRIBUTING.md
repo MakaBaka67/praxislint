@@ -25,7 +25,10 @@ Build inputs live in `skill-templates/`. Edit a single `SKILL.md.in` per skill.
 `python3 release.py /path/to/new-directory` builds from committed HEAD only.
 Use a new path outside the checkout. Run `python3 tests/distribution.py /path/to/new-directory`
 to check the extracted distribution in a temporary home. Supply the official
-0.9.0 skills ZIP as a second argument to exercise migration. Rebuild the
+0.9.0 skills ZIP as a second argument and the full 0.9.1 ZIP as a third
+to exercise migration from both releases. The setup test uses local files
+instead of GitHub. Keep the two Python snippets in docs/start.md aligned.
+Rebuild the
 [synthetic reports](examples/orders/) from the notes when editing the example.
 [Compatibility](docs/agents.md) explains CI coverage.
 

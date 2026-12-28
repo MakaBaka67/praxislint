@@ -1,3 +1,18 @@
+# PraxisLint v0.9.2 · 2026-12-29
+
+[Release](https://github.com/wbe7/praxislint/releases/tag/v0.9.2) · [Установка](docs/start.md) · [English setup](docs/start.md#english) · [0.9.1 → 0.9.2](docs/start.md#maintenance)
+
+- В [отчёте](examples/orders/) сначала видны вывод, действие, сильные стороны и границы проверки. Карточки показывают обоснование приоритета, условия приёмки и допуск к передаче. Добавлены фильтр, светлая и тёмная темы, мобильный вид и печать с приложениями. HTML работает без JavaScript и сети. В Markdown обычный текст читается без сплошного моноширинного оформления.
+- Один блок для POSIX или PowerShell проверяет SHA-256, сохраняет новый комплект отдельно, устанавливает навыки Codex и запускает диагностику.
+- Обновление сверяет оба дерева 0.9.1, включая ручную пару. Для 0.9.0 сохранена проверка чистой пары и добавлена подсказка о кеше. Продолжайте незавершённые аудиты старым комплектом.
+- Ядро аудита, каталог 0.2, JSON, Drift и правила передачи задач не изменились.
+
+### English release notes
+
+Read the decision first in [Parcel Desk](examples/orders/). Explore evidence, filter tasks by priority, switch themes and print the full report with appendices. HTML stays offline and script-free. Markdown keeps prose readable. The [setup blocks](docs/start.md#english) verify SHA-256 and install both Codex skills. Preview an upgrade from an intact managed or manual 0.9.1 pair, or a clean manual 0.9.0 pair. Keep the previous kit for unfinished audits. No changes to the audit engine, catalog 0.2, JSON, Drift or handoff decisions.
+
+---
+
 # PraxisLint v0.9.1 · 2026-12-28
 
 [Release](https://github.com/wbe7/praxislint/releases/tag/v0.9.1) · [Установка](docs/start.md) · [English setup](docs/start.md#english)

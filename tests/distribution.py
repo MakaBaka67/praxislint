@@ -1,4 +1,4 @@
-"""Exercise the exact release ZIP in a clean home, optionally with the v0.9.0 skills ZIP."""
+"""Exercise the exact release ZIP in a clean home, optionally migrating both earlier releases."""
 import hashlib
 import json
 import os
@@ -9,7 +9,27 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 
-def check(build, home, previous=None):
+def setup_example(kit, guide, profile, *, preview=False):
+    """Run the published command for this OS with a local release URL."""
+    profile.mkdir(exist_ok=True)
+    env = dict(os.environ, HOME=str(profile), USERPROFILE=str(profile))
+    shell, language, name = (('pwsh', 'powershell', 'install.ps1') if os.name == 'nt'
+                             else ('sh', 'sh', 'install.sh'))
+    block = guide.read_text(encoding='utf8').split('```' + language + '\n', 1)[1].split('```', 1)[0]
+    url = 'https://github.com/wbe7/praxislint/releases/download/v0.9.2/'
+    if block.count(url) != 1:
+        raise AssertionError('Unexpected download location')
+    command = profile / name
+    command.write_text(block.replace(url, kit.as_uri() + '/'), encoding='utf8')
+    cmd = [shell, '-NoProfile', '-File', command] if os.name == 'nt' else [shell, command]
+    result = subprocess.run(cmd, cwd=profile, env=env, capture_output=True)
+    expected = b'Preview only' if preview else b'Both skills match 0.9.2'
+    assert result.returncode == 0 and expected in result.stdout, result
+    assert (profile / '.local/share/praxislint/0.9.2/praxislint.py').is_file()
+    assert (profile / '.agents/skills/praxislint-review/scripts/runner.py').is_file()
+
+
+def check(build, home, previous=None, managed=None):
     for line in (build / 'SHA256SUMS').read_text().splitlines():
         digest, name = line.split('  ')
         assert hashlib.sha256((build / name).read_bytes()).hexdigest() == digest
@@ -18,6 +38,7 @@ def check(build, home, previous=None):
         archive.extractall(home)
     root = home / 'praxislint'
     env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), PYTHONUTF8='1')
+    setup_example(build, root / 'docs/start.md', home / 'setup')
     dest = home / '.agents' / 'skills'
     dest.mkdir(parents=True)
     other = dest / 'unrelated'
@@ -81,6 +102,67 @@ def check(build, home, previous=None):
         run('doctor')
         run('uninstall')
         assert notes.read_bytes() == b'mine'
+    if managed:
+        with ZipFile(managed) as archive:
+            assert hashlib.sha256(archive.read('praxislint/praxislint-skills.zip')).hexdigest() == (
+                '5562da60b1d5c9db16f93bb86fe91381e353ec862edaf3f4720d1964b16a2bca')
+            archive.extractall(home / 'previous')
+        old = home / 'previous/praxislint/praxislint.py'
+        marker = dest / '.praxislint-installed'
+        guide = dest / 'praxislint-init/SKILL.md'
+        extra = guide.parent / 'personal.txt'
+        neighbor = dest / 'notes.txt'
+        neighbor.write_bytes(b'keep me')
+        run('install', '--agent', 'codex', entry=old)
+        assert marker.read_bytes() == b'PraxisLint 0.9.1\n'
+        assert 'ARC-001' in run('explain', 'ARC-001', entry=runner)
+        baseline = json.loads(run('brief', data=source, entry=runner))
+        model = (old.parent / 'examples/exhaustive.json').read_bytes()
+        paused = run('program', '--pause', data=run(
+            'program', '--mode', 'exhaustive', data=model, entry=old).encode(), entry=old).encode()
+
+        def snapshot():
+            return {p: (p.stat().st_mtime_ns, p.read_bytes() if p.is_file() else None)
+                    for p in [dest, *dest.rglob('*')]}
+
+        for file, change in [(guide, b'edit'), (extra, b'mine'), (marker, b'unknown'), (guide, None)]:
+            saved = file.read_bytes() if file.exists() else None
+            if change is None:
+                file.unlink()
+            else:
+                file.write_bytes(change)
+            before = snapshot()
+            run('update', error=True)
+            assert snapshot() == before
+            if saved is None:
+                file.unlink()
+            else:
+                file.write_bytes(saved)
+        before = snapshot()
+        setup_example(build, root / 'docs/start.md', home, preview=True)
+        assert 'managed installation 0.9.1' in run('update', '--dry-run')
+        assert snapshot() == before
+        run('update')
+        assert 'Both skills match 0.9.2' in run('doctor')
+        assert marker.read_bytes() == b'PraxisLint 0.9.2\n'
+        assert 'ARC-001' in run('explain', 'ARC-001', entry=runner)
+        assert json.loads(run('brief', data=source, entry=runner)) == baseline
+        assert 'id="tasks"' in run('brief', '--html', data=source, entry=runner)
+        before = snapshot()
+        run('update')
+        assert snapshot() == before
+        run('uninstall')
+        assert set(dest.iterdir()) == {neighbor, other}
+        assert neighbor.read_bytes() == b'keep me' and notes.read_bytes() == b'mine'
+        run('program', '--resume', '--revision', 'a'*40, '--expect-map',
+            old.parent / 'examples/exhaustive.json', data=paused, entry=old)
+        neighbor.unlink()
+        with ZipFile(old.parent / 'praxislint-skills.zip') as archive:
+            archive.extractall(dest)
+        assert 'manual installation 0.9.1' in run('update')
+        run('doctor')
+        run('uninstall')
+        print('Managed and manual v0.9.1 migration, unchanged JSON and old session OK')
     (root / 'skills/praxislint-init/references/index.md').unlink()
     run('install', error=True)
     assert list(dest.iterdir()) == [other]
@@ -90,4 +172,5 @@ def check(build, home, previous=None):
 if __name__ == '__main__':
     with TemporaryDirectory(prefix='PraxisLint пример ') as tmp:
         check(Path(sys.argv[1]).resolve(), Path(tmp).resolve(),
-              Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else None)
+              Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else None,
+              Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else None)
