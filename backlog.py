@@ -517,8 +517,14 @@ def unresolved_remedy(prior, pending, affected):
             sites = extents[anchor,action]
             require(sites, 'Missing prior work extent. Replay from the last observed backlog')
             for proposal, at in sites:
-                if fix is None and review_queue.cited_addresses(at) == review_queue.cited_addresses(source):
-                    continue
+                if fix is None:
+                    sites_now = review_queue.cited_addresses(at)
+                    if sites_now == review_queue.cited_addresses(source):
+                        # A saved gap does not identify its address parser.
+                        # Equal coordinates today need not mean equal old hashes.
+                        if any(sites_now != review_queue.cited_addresses(at, historical=v) for v in (3,4)):
+                            return True
+                        continue
                 if fix in (None, proposal) and review_queue.overlap(at, source):
                     return True
     return False

@@ -215,3 +215,34 @@ class AdditionalEvidence(unittest.TestCase):
                        withheldWork=handoff.same_work(dict(b,source='checks.py:1'))[2],
                        withheldEffect=fingerprint(handoff.effect_identity(b)))
         self.assertFalse(run('v1',None,a,old)['items'][0]['readyForHandoff'])
+
+    def test_prose_is_not_shared_implementation_evidence(self):
+        from test_backlog_p4 import check
+        a,b = pair()
+        a.update(source='worker.py:30 failed at 9:15, 11:45 UTC')
+        b.update(source='preview.py:30 failed at 10:15, 11:45 UTC',consequence='no preview')
+        self.assertTrue(all(i['readyForHandoff'] for i in run('v1',None,a,b)['items']))
+        prior = run('v1',None,a)
+        proof=check(prior['items'][0])
+        self.assertEqual(run('v3',prior,b,rechecks=[proof])['comparison']['fixed'],[proof])
+
+    def test_gap_from_old_parser_does_not_disprove_a_disputed_remedy(self):
+        import handoff
+        from discovery import fingerprint
+        from test_backlog_p4 import check
+        from test_handoff import open_check
+        a,b = pair()
+        a['source']='checks.py:1, worker.py:30 after 08:10 - 09:40'
+        b.update(source=a['source'], consequence='second impact')
+        prior = run('v1',None,a)
+        gap = run('v2',prior)
+        proof = check(prior['items'][0])
+        for s in gap['history']['absent'][0]['subjects']:
+            if s[:2]==['remedy','address']:
+                s[4]=handoff.same_work(dict(a,source='checks.py:1'))[2]
+        q=open_check(id=b['id'],basis=b['basis'],profile=b['profile'],source=b['source'],
+                     reportedStatus='FAIL',withheldWorkVersion=handoff.WORK_VERSION,
+                     withheldWork=handoff.same_work(b)[2],
+                     withheldEffect=fingerprint(handoff.effect_identity(b)))
+        with self.assertRaisesRegex(ValueError,'conflicts with acceptance'):
+            run('v3',gap,q,rechecks=[proof])

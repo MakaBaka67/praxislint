@@ -30,10 +30,16 @@ def looks_like_address(item, bounds, *, prose=False):
         (not prose and FILENAME.search(prefix+colon)))))
 
 
-def addresses(value, bounds, *, binding=False):
+REVIEW_SEPARATOR = re.compile(r'[,;·\n]\s*')
+
+
+def addresses(value, bounds, *, review=False, binding=False):
     """Yield a range or None per item. Commas in a trailing note are prose."""
     note = False
-    for item in SEPARATOR.split(value):
+    separator = REVIEW_SEPARATOR if review else SEPARATOR
+    for item in separator.split(value):
+        if review and item[:1].isspace():
+            continue
         if note and not looks_like_address(item, bounds):
             continue
         note = False
@@ -42,6 +48,9 @@ def addresses(value, bounds, *, binding=False):
             m = LINE.match(suffix) if evidence.safe_path(path) else None
             if not m:
                 yield None
+                if review:
+                    # A suffix inside a malformed location is not proof.
+                    break
                 # A broken first line must not hide the following address.
                 _, _, rest = suffix.partition(' ')
                 if looks_like_address(rest, bounds):
@@ -55,6 +64,8 @@ def addresses(value, bounds, *, binding=False):
             ambiguous = binding and re.match(r'[-–—]\s*[0-9]', tail)
             if first > last or DANGLING.fullmatch(tail) or ambiguous:
                 yield None
+                if review:
+                    break
             else:
                 yield path, first, last
             if not looks_like_address(tail, bounds):

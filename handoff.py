@@ -41,13 +41,18 @@ def question_id(row):
 
 def _citations(source, binding, historical):
     text(source)
-    # Match the separators of narrative sources, including Unicode spaces.
+    if not historical:
+        # Parse a whole observation so a comma does not end the explanation.
+        for address in flow_sources.addresses(source, {}, review=True, binding=binding):
+            if address is not None:
+                yield address
+        return
     # Retain the earlier parser solely to detect lost historical coordinates.
-    separator = r'[,;·\n][ \t]*' if historical else r'[,;·\n]\s*'
+    separator = r'[,;·\n][ \t]*' if historical < 4 else r'[,;·\n]\s*'
     for part in re.split(separator, source):
         if part[:1].isspace():
             continue
-        if historical and re.search(r':[0-9]+\s+[-–—]\s*[0-9]', part):
+        if historical < 4 and re.search(r':[0-9]+\s+[-–—]\s*[0-9]', part):
             continue
         for address in flow_sources.addresses(part, {}, binding=binding):
             if address is None:
@@ -67,7 +72,7 @@ def cited_addresses(source, *, binding=False, historical=False):
     return tuple(merged)
 
 
-WORK_VERSION = 4
+WORK_VERSION = 5
 
 
 def action_target(row):
@@ -167,7 +172,7 @@ def checked_index(report):
         require(isinstance(row, dict), 'Expected audit check')
         if 'withheldWorkVersion' in row:
             version = row['withheldWorkVersion']
-            require(type(version) is int and version in (2, 3, WORK_VERSION),
+            require(type(version) is int and version in (2, 3, 4, WORK_VERSION),
                     'Unsupported withheld work version. Re-export the original session')
         if any(k in row for k in ('withheldWork', 'withheldEffect', 'withheldWorkVersion')):
             require(row.get('category') == 'question' and row.get('status') in ('UNKNOWN', 'PARTIAL'),
@@ -208,10 +213,10 @@ def withheld(row, claims, *, historical=False):
     """Find lost or inconsistent projection links before offering a merge."""
     anchor = legacy_subject(row)
     key = row.get('key')
-    if row.get('withheldWorkVersion') in (2,3):
+    if row.get('withheldWorkVersion') in (2,3,4):
         # A historical hash might exclude a valid citation before a time
         # interval in prose. It cannot safely disprove a shared remedy.
-        if cited_addresses(row['source'], historical=True) != cited_addresses(row['source']):
+        if cited_addresses(row['source'], historical=row['withheldWorkVersion']) != cited_addresses(row['source']):
             yield anchor
             return
     if row.get('withheldWorkVersion') == 2 and not historical:

@@ -180,3 +180,19 @@ class BriefBinding(unittest.TestCase):
         notes, _ = self.select(self.pending([custom()]), 'routes.py:4')
         with self.assertRaisesRegex(ValueError, '--program'):
             brief.build(notes)
+
+    def test_task_binding_does_not_restart_in_prose(self):
+        import handoff
+        import flow_sources
+        for delimiter in (', ', '; ', ',\u00a0', ',\n ', ';\u2009'):
+            for trailing in ('', delimiter+'also late', delimiter+'tests.py:3'):
+                source = 'reader.py:4 failed at 09:15'+delimiter+'11:45 UTC'+trailing
+                expected = tuple(sorted(a for a in flow_sources.addresses(source,{}) if a))
+                with self.subTest(source=source):
+                    self.assertNotIn(('11',45,45), expected)
+                    self.assertEqual(handoff.cited_addresses(source),expected)
+                    self.assertEqual(handoff.cited_addresses(source,binding=True),expected)
+                    state = self.pending([custom(source=source)])
+                    notes, report = self.select(state, '11:45')
+                    with self.assertRaisesRegex(ValueError, 'Address absent'):
+                        brief.build(notes,report,self.project)
