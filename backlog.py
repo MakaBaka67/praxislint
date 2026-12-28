@@ -284,7 +284,7 @@ def subjects(rows):
             result.add(('check', *(text(row.get(k)) for k in ('scope', 'target', 'id'))))
         for subject in array(row.get('priorSubjects',[])):
             values=tuple(text(s) for s in array(subject))
-            require(len(values) in (4,5) and (values[0],len(values)) in (('check',4),('entry',5)),
+            require(values and (values[0],len(values)) in (('check',4),('entry',5),('mapped',7)),
                     'Invalid prior subject')
             result.add(values)
         # A local question can refer to the same contract under a second
@@ -292,6 +292,14 @@ def subjects(rows):
         if row.get('id','').startswith('project/') and 'profile' in row:
             for operation,label,source in entry_keys(row):
                 result.add(('entry',operation,label,'@'+source,row['id']))
+        elif row.get('category') != 'initiative':
+            # A question does not need to propose a remedy. Preserve its
+            # binding even when another author labels the same path differently.
+            for entry in continuity.entries(row):
+                if continuity.identified(entry):
+                    e = continuity.entry_address(entry)
+                    result.add(('mapped', row['scope'], e['component'], e['operation'],
+                                e['label'], '@'+e['source'], row['id']))
         root = root_cause(row)
         if root:
             result.add(('root', *root))
@@ -675,6 +683,12 @@ def compare(previous, old, items, current, questions, project, revision, checks,
             require(all(len(link)==11 for link in links), 'Invalid prior remedy')
             require(not unresolved_remedy(links, pending_work),
                     'An unresolved remedy conflicts with acceptance')
+            if not any(s[0]=='mapped' for s in affected) and last.get('inputs'):
+                rules = {s[-1] for s in affected if s[0]=='check' and not s[-1].startswith('project/')}
+                related = [r for rows in current.values() for r in rows if r.get('id') in rules]
+                related.extend(q for q in questions if q['id'] in rules)
+                require(not set(last['inputs']).intersection(continuity.input_addresses(related)),
+                        'An unresolved check conflicts with acceptance. Replay the last observed backlog')
             if not links:
                 # A gap written before remedy links cannot distinguish two
                 # implementations on the same object under different rules.

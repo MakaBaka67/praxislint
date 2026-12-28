@@ -117,3 +117,23 @@ class RecheckWork(unittest.TestCase):
                         run('v3', prior, b, rechecks=[proof])
                     b['profile']['entries'][0]['component'] = 'other worker'
                     self.assertEqual(run('v3', prior, b, rechecks=[proof])['comparison']['fixed'], [proof])
+
+    def test_ordinary_question_on_the_same_input_blocks_handoff_and_acceptance(self):
+        for status in ('PARTIAL', 'UNKNOWN'):
+            a, _ = pair()
+            before = run('v1', None, a)
+            proof = check(before['items'][0])
+            question = open_check(target='publish elsewhere', status=status, profile=a['profile'])
+            self.assertFalse(run('v1', None, question, a)['items'][0]['readyForHandoff'])
+            with self.assertRaisesRegex(ValueError, 'conflicts with acceptance'):
+                run('v3', before, question, rechecks=[proof])
+            gap = run('v2', before)
+            missing, = gap['history']['absent']
+            missing['subjects'] = [s for s in missing['subjects'] if s[0]!='mapped']
+            with self.assertRaisesRegex(ValueError, 'conflicts with acceptance'):
+                run('v3', gap, question, rechecks=[proof])
+            entry, = a['profile']['entries']
+            unrelated = dict(question, paths=['E6'], profile=dict(entries=[
+                dict(entry, component='other', key='E6', path='E6')]))
+            self.assertTrue(run('v1', None, unrelated, a)['items'][0]['readyForHandoff'])
+            self.assertEqual(run('v3', before, unrelated, rechecks=[proof])['comparison']['fixed'], [proof])

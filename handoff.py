@@ -225,6 +225,7 @@ def reviews(items,questions,subjects,context,content_id,due,claims=None):
                 continue
         names={'location':('key',),'root':('boundary','mechanism'), 'check':('scope','target','id'),
                'work':('target',), 'legacy':('scope','target'),
+               'mapped':('scope','component','operation','label','source','id'),
                'entry':('operation','label','source','id')}
         criteria=dict(zip(names[subject[0]],subject[1:]))
         members_list=[dict(key=k,evidence=links[k]) for k in sorted(links)]
@@ -311,7 +312,7 @@ def describe(group,compact=False):
         members.append(link['key']+' evidence['+indices+']')
     members.extend('questions['+str(n)+']' for n in group['questions'])
     title={'location':'Ссылка проверки','root':'Общая причина','check':'Общая проверка',
-           'entry':'Общий вход','work':'Повтор правки','legacy':'Прежний экспорт'}[group['kind']]
+           'mapped':'Проверка одного входа','entry':'Общий вход','work':'Повтор правки','legacy':'Прежний экспорт'}[group['kind']]
     values=[group['ref'],*group['match'].values(),*members]
     if not compact:
         values.append(group['nextCheck'])

@@ -202,3 +202,5 @@ For “Missing prior entry”, replay the backlog sequence with this version fro
 Changing only gapAt or source on a linked question leaves the task status unchanged. Compare the evidence in questions separately. An unresolved question still blocks handoff.
 
 Для удержания приёмки используется тот же переносимый адрес, что и в Drift. Добавление команды в начало массива меняет индекс `#/0` на `#/1`, но само по себе не доказывает устранения другой команды или её дефекта. Перенос согласия владельца требует отдельной проверки всех оснований.
+
+Открытый вопрос по тому же правилу на том же входе удерживает передачу и повторную приёмку, даже если другой проверяющий изменил подпись цели. Для такого вопроса не требуется предлагаемая правка. Сверьте область, компонент, операцию, метку и источник в группе `mapped`.
