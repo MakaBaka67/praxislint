@@ -9,7 +9,8 @@ import depth
 from assessment import array, fields, match, obligations, observations, PRECEDENCE, resolve, require, strings, text
 from deep_audit import coverage
 from discovery import fingerprint
-from handoff import WORK_VERSION, work_groups, effect_disputed, effect_identity as action_identity, same_work
+from handoff import (WORK_VERSION, work_groups, effect_disputed, effect_identity as action_identity,
+                     same_work, partial_objections, legacy_subject)
 from waves import HIGH, index, issue, pack
 
 FORMAT = 'praxislint-audit-1'
@@ -596,6 +597,10 @@ def project(rows, decisions):
     for row, effect, work in actions:
         if effect in pending:
             remember(suspended, families[work], pending[effect])
+    objections = [(row, [(*legacy_subject(row), 'effect', effect)]) for effect, row in pending.items()]
+    objections.extend((row, [(*legacy_subject(row), 'work', work)]) for work, row in held.items())
+    for row, blocker, _ in partial_objections((r for r, _, _ in actions), objections):
+        remember(suspended, families[same_work(row)[2]], blocker)
     for row, effect, work in actions:
         blocker = pending.get(effect) or suspended.get(families[work])
         if not blocker:

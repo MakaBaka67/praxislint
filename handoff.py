@@ -110,6 +110,47 @@ def overlap(left, right):
     return False
 
 
+def input_parts(row):
+    """One local coordinate per mapped input. Never use a subset for consent."""
+    components = {e.get('key'): e.get('component')
+                  for e in row.get('profile', {}).get('entries', [])}
+    for path in row.get('paths', []):
+        yield row['scope'], path, components.get(path)
+
+
+def partial_objections(rows, objections):
+    """Match a wider or narrower suspended action against its own original binding."""
+    by_path = defaultdict(list)
+    wider = defaultdict(list)
+    for index, (q, links) in enumerate(objections):
+        for scope, path, component in input_parts(q):
+            record = index, q, component, links
+            by_path[scope, path].append(record)
+            if len(q['paths']) > 1:
+                wider[scope, path].append(record)
+    for row in rows:
+        candidates = by_path if len(row['paths']) > 1 else wider
+        if not candidates:
+            continue
+        seen = set()
+        for scope, path, component in input_parts(row):
+            for index, q, other, links in candidates.get((scope, path), ()):
+                if index in seen or (component and other and component != other):
+                    continue
+                seen.add(index)
+                if set(q['paths']) == set(row['paths']):
+                    continue
+                for link in links:
+                    if len(link) == 4:  # Ambiguous historical projection.
+                        yield row, q, link
+                    elif link[-2] == 'effect':
+                        if fingerprint(effect_identity(q, row)) == link[-1]:
+                            yield row, q, link
+                    elif (row['source'] == q['source'] or overlap(row['source'], q['source'])):
+                        if same_work(dict(q, fix=row['fix']))[2] == link[-1]:
+                            yield row, q, link
+
+
 def work_groups(rows, questions=()):
     """Index connected citations for review only. Keep exact evidence for consent."""
     parent = {}
@@ -130,6 +171,8 @@ def work_groups(rows, questions=()):
         left, right = find(left), find(right)
         parent[max(left,right)] = min(left,right)
 
+    rows = list(rows)
+    multiple = any(len(r['paths']) > 1 for r in rows)
     for row in rows:
         key = same_work(row)[2]
         if key in seen:
@@ -138,8 +181,14 @@ def work_groups(rows, questions=()):
         parent.setdefault(key,key)
         # Compare remedies within the same object and implementation only.
         family = same_work(dict(row,source='*'))[2]
-        for name, start, end in cited_addresses(row['source']):
+        sites = cited_addresses(row['source'])
+        for name, start, end in sites:
             spans[family,name].append((start,end,key))
+        if multiple:
+            for part in input_parts(row):
+                for name, start, end in sites or [(None, 1, 1)]:
+                    source = name if sites else (None, row['source'])
+                    spans[part, text(row['fix']), source].append((start,end,key))
         # A suspended proposal has no cleartext fix. Test the live proposal
         # against the original digest using the suspended evidence addresses.
         for q in hidden.get(legacy_subject(row), ()):
@@ -254,20 +303,33 @@ def withheld(row, claims, *, historical=False):
 
 def reviews(items,questions,subjects,context,content_id,due,claims=None):
     """Index each subject once, even when many observations share it."""
-    families = work_groups((row for rows in items.values() for row in rows
-                            if row['category'] != 'initiative'), questions)
+    actions = [row for rows in items.values() for row in rows if row['category'] != 'initiative']
+    families = work_groups(actions, questions)
+    targets = defaultdict(set)
+    for row in actions:
+        targets[families[same_work(row)[2]]].update(row['paths'])
     pending=defaultdict(list)
     address_questions=defaultdict(list)
+    objections = []
     for index,row in enumerate(questions):
+        links = []
         for subject in withheld(row, claims):
+            links.append(subject)
             if len(subject)==6 and subject[-2]=='work':
                 subject = (*subject[:-1], families.get(subject[-1], subject[-1]))
             pending[subject].append(index)
+        if links:
+            objections.append((row, links))
         if row['id'].startswith('location/') and row.get('flow'):
             for ref in row.get('evidenceKeys',[]):
                 address_questions[ref].append(index)
         for subject in subjects([row]):
             pending[subject].append(index)
+    shared = defaultdict(set)
+    for row, _, link in partial_objections(actions, objections):
+        if len(link) == 6 and link[-2] == 'work':
+            link = (*link[:-1], families.get(link[-1], link[-1]))
+        shared[families[same_work(row)[2]]].add(link)
     members=defaultdict(lambda:defaultdict(list))
     blocked=set(due)
     for key,rows in items.items():
@@ -275,9 +337,11 @@ def reviews(items,questions,subjects,context,content_id,due,claims=None):
             related=subjects([row])
             if row['category'] != 'initiative':
                 work = same_work(row)
-                work = (*work[:2], families[work[2]])
+                family = families[work[2]]
+                work = ('work', ', '.join(sorted(targets[family])) or work[1], family)
                 members[work][key].append(pos)
                 related.update(action_links(row, work))
+                related.update(shared[family])
             linked=address_questions.get(row.get('key'))
             if linked:
                 # Bind only the cited check, never a sibling with a different
