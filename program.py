@@ -251,6 +251,24 @@ def unconfirmed_paths(paths):
             if not path.get('context',{}).get('source')]
 
 
+def search_reserve(slots,known=0):
+    # Keep one slot for possible findings until only the last slot remains.
+    return max(known,1) if slots>1 else known
+
+
+def initial_waves(total,width,available):
+    if available is None:
+        return (total+width-1)//width
+    # Count only dispatchable work, assuming no findings from earlier waves.
+    waves=0
+    while total and available:
+        count=min(width,total,available-search_reserve(available))
+        total-=count
+        available-=count
+        waves+=1
+    return waves
+
+
 def preview(state):
     counts=Counter(t['intent'] for t in state['queue'])
     limit=state['limit']
@@ -279,7 +297,7 @@ def preview(state):
                 depth=depth.preview(state['depthPlan']) if 'depthPlan' in state else None,
                 available=available,scenarios=state.get('flows',{}).get('scenarios',0),
                 initialOverflow=0 if limit is None else max(0,state['initial']-available),
-                initialWaves=(state['initial']+state['width']-1)//state['width'],
+                initialWaves=initial_waves(state['initial'],state['width'],available),
                 mode=state['mode'],revision=state['plan']['audit']['revision'],
                 paths=len(paths),critical=state['critical'],
                 reused=state['reused'],initial=dict(counts),initialTotal=state['initial'],
@@ -725,9 +743,7 @@ def advance(state,data,rules):
         verifying=bool(state['queue']) and state['queue'][0]['role']=='verify'
         if not verifying and slots is not None:
             # Reserve enough slots for currently known important findings.
-            reserve=len(verification(dict(state),data[0]))
-            if slots>1 and state['queue']:
-                reserve=max(1,reserve)
+            reserve=search_reserve(slots,len(verification(dict(state),data[0])))
             if slots<=reserve and reserve and state['queue']:
                 state['deferredPhase']=phase
                 state['deferred']=state['queue']
