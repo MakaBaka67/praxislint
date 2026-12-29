@@ -256,13 +256,13 @@ def search_reserve(slots,known=0):
     return max(known,1) if slots>1 else known
 
 
-def initial_waves(total,width,available):
+def initial_waves(total,width,available,known=0):
     if available is None:
         return (total+width-1)//width
-    # Count only dispatchable work, assuming no findings from earlier waves.
+    # Keep existing verification work reserved; assume no new findings.
     waves=0
-    while total and available:
-        count=min(width,total,available-search_reserve(available))
+    while total and available>known:
+        count=min(width,total,available-search_reserve(available,known))
         total-=count
         available-=count
         waves+=1
@@ -273,6 +273,11 @@ def preview(state):
     counts=Counter(t['intent'] for t in state['queue'])
     limit=state['limit']
     available=None if limit is None else limit-state['reused']
+    known=0
+    if state['reused'] and available:
+        _,data=review_inputs(state)
+        # As in advance(), sample on a copy so preview does not select checks.
+        known=len(verification(dict(state),data[0]))
     sources={}
     if 'depthPlan' in state and 'flows' in state:
         sources['flowSources']=flow_sources.check_map(state['flows'],state['depthPlan']['bounds'])
@@ -297,7 +302,7 @@ def preview(state):
                 depth=depth.preview(state['depthPlan']) if 'depthPlan' in state else None,
                 available=available,scenarios=state.get('flows',{}).get('scenarios',0),
                 initialOverflow=0 if limit is None else max(0,state['initial']-available),
-                initialWaves=initial_waves(state['initial'],state['width'],available),
+                initialWaves=initial_waves(state['initial'],state['width'],available,known),
                 mode=state['mode'],revision=state['plan']['audit']['revision'],
                 paths=len(paths),critical=state['critical'],
                 reused=state['reused'],initial=dict(counts),initialTotal=state['initial'],

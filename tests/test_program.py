@@ -60,6 +60,27 @@ class Programs(unittest.TestCase):
                 self.assertEqual((preview['initialTotal'],preview['initialOverflow']),(2,overflow))
                 self.assertEqual(preview['initialWaves'],waves)
 
+    def test_preview_reserves_reused_pass_without_sampling_it(self):
+        p=plan(2)
+        for sampled,limit,waves in [(True,4,0),(True,5,1),(False,5,2)]:
+            with self.subTest(sampled=sampled,limit=limit):
+                old=audit.audit(p,limit=5,width=3)
+                old=audit.audit(old,[practice(j,sample()) if sampled and 'ARC' in j['areas']
+                                     else practice(j) for j in old['jobs']])
+                opts=dict(mode='exhaustive',reuse=old,size=1,width=2,limit=limit)
+                state=engine.start(p,**opts)
+                before=deepcopy(state)
+                preview=engine.preview(state)
+                self.assertEqual(state,before)
+                self.assertEqual((preview['reused'],preview['initial']),(3,dict(trace=2)))
+                self.assertEqual((preview['initialTotal'],preview['initialOverflow']),(2,5-limit))
+                dispatched=program(p,**opts)
+                for _ in range(waves):
+                    self.assertEqual([j['intent'] for j in dispatched['jobs']],['trace'])
+                    dispatched=program(dispatched,[dict(token=dispatched['jobs'][0]['token'],subjects=[])])
+                self.assertEqual([j['role'] for j in dispatched['jobs']],['verify'] if sampled else [])
+                self.assertEqual(preview['initialWaves'],waves)
+
     def test_preview_and_map_ceiling(self):
         p=plan(101)
         preview=program(p,estimate=True,mode='exhaustive',size=2,critical=['E1'])
